@@ -1,0 +1,72 @@
+//! Random multitree generation for tests, fuzzing and demos.
+//!
+//! Ref: Frieze & Pegden, "Multitrees in random graphs" (arXiv:2110.08876) —
+//! neighbouring random model; here we sample a valid multitree directly by
+//! rejection (each candidate link must pass [`crate::model::Graph::validate_new_link`]).
+
+use crate::model::{Graph, Node, NodeId};
+
+/// xorshift64* PRNG (deterministic, no external dependency).
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.0 = x;
+        x.wrapping_mul(0x2545F4914F6CDD1D)
+    }
+
+    /// Uniform float in [0, 1).
+    fn f64(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// Generates a random valid multitree with `n` nodes (ids 1..=n): for each
+/// pair i < j, a link i -> j is attempted with probability `p` and kept only if
+/// it preserves the multitree invariants (no cycle, no diamond).
+pub fn random_multitree(n: usize, p: f64, seed: u64) -> Graph {
+    let mut g = Graph::new();
+    for i in 1..=n {
+        g.add_node(Node::new(i as NodeId, format!("n{i}")));
+    }
+    let mut rng = Rng(seed | 1);
+    for i in 1..=n {
+        for j in (i + 1)..=n {
+            if rng.f64() < p {
+                let _ = g.link(i as NodeId, j as NodeId);
+            }
+        }
+    }
+    g
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generated_graph_is_a_valid_multitree() {
+        for seed in 1..=20 {
+            let g = random_multitree(30, 0.15, seed);
+            assert!(
+                g.check_invariants().is_empty(),
+                "seed {seed}: {:?}",
+                g.check_invariants()
+            );
+            assert_eq!(g.topological_order().len(), 30);
+        }
+    }
+
+    #[test]
+    fn generator_is_deterministic() {
+        let a = random_multitree(10, 0.3, 42);
+        let b = random_multitree(10, 0.3, 42);
+        assert_eq!(a.topological_order(), b.topological_order());
+        assert_eq!(a.check_invariants(), b.check_invariants());
+    }
+}
