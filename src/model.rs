@@ -18,24 +18,24 @@ pub const DAY_START_OFFSET_HOURS: i64 = 4;
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 /// A task node of the multitree.
 pub struct Node {
-    /// ? (see source).
+    /// Unique node identifier.
     pub id: NodeId,
-    /// ? (see source).
+    /// Display name (not a `YYYY-MM-DD` date unless root date node).
     pub name: String,
-    /// ? (see source).
+    /// Optional short alias.
     pub alias: Option<String>,
-    /// ? (see source).
+    /// Creation time (Unix seconds).
     pub created: i64,
-    /// ? (see source).
+    /// Completion time (Unix seconds), `None` if not completed.
     pub completed: Option<i64>,
-    /// ? (see source).
+    /// Parent ids. Do not mutate directly — use `Graph::link`/`unlink`.
     pub parents: Vec<NodeId>,
-    /// ? (see source).
+    /// Child ids. Do not mutate directly — use `Graph::link`/`unlink`.
     pub children: Vec<NodeId>,
 }
 
 impl Node {
-    /// Create the TUI state for a view.
+    /// Create a node with the given id and name (no links yet).
     pub fn new(id: NodeId, name: impl Into<String>) -> Self {
         Node {
             id,
@@ -83,6 +83,7 @@ impl Node {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 /// Node completion status.
 pub enum Status {
     /// All descendants completed.
@@ -114,7 +115,9 @@ impl Status {
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
-/// Link validation error.
+#[non_exhaustive]
+/// Link validation error. `#[non_exhaustive]`: new variants may be added in
+/// future releases without a major bump.
 pub enum LinkError {
     #[error("{}", "link already exists")]
     /// Link already exists.
@@ -135,7 +138,7 @@ pub enum LinkError {
     /// Selector or node not found.
     NotFound,
     #[error("{}", format!("node not found: {}", .0))]
-    /// ? (see source).
+    /// A referenced node id does not exist in the graph.
     NodeNotFound(NodeId),
 }
 
@@ -148,8 +151,10 @@ pub enum LinkError {
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(bound = "")]
 pub struct Graph<C: Constraints = Multitree> {
-    /// ? (see source).
-    pub nodes: HashMap<NodeId, Node>,
+    /// Node storage. Private on purpose: mutating it directly would bypass link
+    /// validation and could break the constraint invariants. Use `nodes()` to
+    /// read, and `link`/`unlink`/`add_node` to modify.
+    nodes: HashMap<NodeId, Node>,
     /// Constraint-set marker (zero-sized).
     #[serde(skip)]
     _constraints: PhantomData<C>,
@@ -170,6 +175,13 @@ impl<C: Constraints> fmt::Debug for Graph<C> {
         f.debug_struct("Graph").field("nodes", &self.nodes).finish()
     }
 }
+
+impl<C: Constraints> PartialEq for Graph<C> {
+    fn eq(&self, other: &Self) -> bool {
+        self.nodes == other.nodes
+    }
+}
+impl<C: Constraints> Eq for Graph<C> {}
 
 impl<C: Constraints> Default for Graph<C> {
     fn default() -> Self {
@@ -199,6 +211,12 @@ impl<C: Constraints> Graph<C> {
         Graph::default()
     }
 
+    /// Read-only access to the node map. Do not mutate through this reference
+    /// in ways that would bypass link validation (see `link`/`unlink`).
+    pub fn nodes(&self) -> &HashMap<NodeId, Node> {
+        &self.nodes
+    }
+
     /// add_node (see source).
     pub fn add_node(&mut self, node: Node) {
         self.nodes.insert(node.id, node);
@@ -215,6 +233,7 @@ impl<C: Constraints> Graph<C> {
     }
 
     /// Whether `origin -> child` link exists.
+    #[must_use]
     pub fn has_child(&self, origin: NodeId, dest: NodeId) -> bool {
         self.get(origin)
             .map(|n| n.children.contains(&dest))
@@ -222,6 +241,7 @@ impl<C: Constraints> Graph<C> {
     }
 
     /// All node ids, sorted by id ascending.
+    #[must_use]
     pub fn all_ids(&self) -> Vec<NodeId> {
         let mut ids: Vec<NodeId> = self.nodes.keys().copied().collect();
         ids.sort_unstable();
@@ -229,6 +249,7 @@ impl<C: Constraints> Graph<C> {
     }
 
     /// Root node ids (no parents), sorted by id ascending.
+    #[must_use]
     pub fn root_ids(&self) -> Vec<NodeId> {
         let mut roots: Vec<NodeId> = self
             .nodes
@@ -242,6 +263,7 @@ impl<C: Constraints> Graph<C> {
 
     /// Flat list of descendants (excluding the node itself), deduplicated and
     /// sorted by id.
+    #[must_use]
     pub fn descendant_ids(&self, id: NodeId) -> Vec<NodeId> {
         let mut seen = HashSet::from([id]);
         let mut out = Vec::new();
@@ -262,6 +284,7 @@ impl<C: Constraints> Graph<C> {
 
     /// Flat list of ancestors (excluding the node itself), deduplicated and
     /// sorted by id.
+    #[must_use]
     pub fn ancestor_ids(&self, id: NodeId) -> Vec<NodeId> {
         let mut seen = HashSet::from([id]);
         let mut out = Vec::new();
@@ -281,6 +304,7 @@ impl<C: Constraints> Graph<C> {
     }
 
     /// Leaf descendants (excluding the node itself), sorted by id.
+    #[must_use]
     pub fn leaf_ids(&self, id: NodeId) -> Vec<NodeId> {
         self.descendant_ids(id)
             .into_iter()
@@ -317,6 +341,7 @@ impl<C: Constraints> Graph<C> {
     /// path between any two comparable nodes.
     /// Ref: Kirsh, CHI'94 ("Celebrating Interdependence"); ancestry labeling
     /// schemes: Fraigniaud, arXiv:0909.2733 / arXiv:1407.5011.
+    #[must_use]
     pub fn is_ancestor(&self, a: NodeId, b: NodeId) -> bool {
         a != b && self.reachable(a, b)
     }
@@ -328,6 +353,7 @@ impl<C: Constraints> Graph<C> {
     /// path between comparable nodes, Kirsh CHI'94), so the result has length
     /// 0 or 1; this function doubles as a path-query validation tool.
     /// Ref: arXiv:2208.04216 (learning multitrees with path queries).
+    #[must_use]
     pub fn paths_between(&self, a: NodeId, b: NodeId) -> Vec<Vec<NodeId>> {
         let mut paths = Vec::new();
         let mut path = vec![a];
@@ -367,6 +393,7 @@ impl<C: Constraints> Graph<C> {
     /// induce a tree (duality, Kirsh CHI'94). BFS upward from `b`; the first
     /// node that is also an ancestor of `a` is a lowest common ancestor.
     /// Ref: Aho, Hopcroft & Ullman 1973 (LCA problem); Kirsh CHI'94.
+    #[must_use]
     pub fn lowest_common_ancestor(&self, a: NodeId, b: NodeId) -> Option<NodeId>
     where
         C: UniquePath,
@@ -408,6 +435,7 @@ impl<C: Constraints> Graph<C> {
     /// can exist — this is exactly the strict/general realizability
     /// dichotomy of arXiv:2511.07965 (Lindeberg et al., extending Aho et al.
     /// from trees to DAGs).
+    #[must_use]
     pub fn lowest_common_ancestors(&self, a: NodeId, b: NodeId) -> Vec<NodeId> {
         if a == b {
             return self.get(a).map(|_| vec![a]).unwrap_or_default();
@@ -429,6 +457,7 @@ impl<C: Constraints> Graph<C> {
     }
 
     /// Common ancestors of `a` and `b`, sorted by id.
+    #[must_use]
     pub fn common_ancestors(&self, a: NodeId, b: NodeId) -> Vec<NodeId> {
         let aa: HashSet<NodeId> = self.ancestor_ids(a).into_iter().collect();
         let mut out: Vec<NodeId> = self
@@ -442,6 +471,7 @@ impl<C: Constraints> Graph<C> {
 
     /// Depth of `id`: length of the longest directed path from any root to `id`
     /// (0 for a root). Computed over a topological order (Kahn), O(V + E).
+    #[must_use]
     pub fn depth(&self, id: NodeId) -> usize {
         if self.get(id).is_none() {
             return 0;
@@ -480,6 +510,7 @@ impl<C: Constraints> Graph<C> {
 
     /// Height of `id`: length of the longest directed path from `id` down to a
     /// leaf (0 for a leaf). Memoized DFS, O(V + E).
+    #[must_use]
     pub fn height(&self, id: NodeId) -> usize {
         let mut memo: HashMap<NodeId, usize> = HashMap::new();
         self.height_rec(id, &mut memo)
@@ -506,6 +537,7 @@ impl<C: Constraints> Graph<C> {
     }
 
     /// Number of nodes in the subtree rooted at `id` (including `id`).
+    #[must_use]
     pub fn subtree_size(&self, id: NodeId) -> usize {
         self.descendant_ids(id).len() + 1
     }
@@ -514,16 +546,18 @@ impl<C: Constraints> Graph<C> {
     /// nodes and links restricted to that set. Any subset of a multitree is
     /// itself a multitree, so the result is always valid.
     /// Ref: Wikipedia, "Multitree" (reachable subgraph induces a tree).
+    #[must_use]
     pub fn induced_subtree(&self, root: NodeId) -> Graph<C> {
         let mut sub: HashSet<NodeId> = HashSet::from([root]);
         sub.extend(self.descendant_ids(root));
-        self.filter(&|n| sub.contains(&n.id))
+        self.filter(|n| sub.contains(&n.id))
     }
 
     /// Sub-multitree induced by a node predicate: keeps the nodes for which
     /// `pred` holds and the links whose both endpoints are kept.
     /// Ref: Furnas & Zacks, CHI'94 (reusing hierarchical structure).
-    pub fn filter(&self, pred: &dyn Fn(&Node) -> bool) -> Graph<C> {
+    #[must_use]
+    pub fn filter(&self, pred: impl Fn(&Node) -> bool) -> Graph<C> {
         let mut out = Graph::new();
         for (&id, n) in &self.nodes {
             if pred(n) {
@@ -598,6 +632,7 @@ impl<C: Constraints> Graph<C> {
 
     /// Difference between the subtrees rooted at `a` and `b` (by node/edge sets).
     /// Ref: arXiv:2208.04216 (comparing/reconstructing multitrees).
+    #[must_use]
     pub fn diff_subtrees(&self, a: NodeId, b: NodeId) -> SubtreeDiff {
         let sa = self.induced_subtree(a);
         let sb = self.induced_subtree(b);
@@ -631,6 +666,7 @@ impl<C: Constraints> Graph<C> {
 
     /// Topological order of all nodes (Kahn's algorithm), parents before
     /// children, ties broken by ascending id. O(V + E).
+    #[must_use]
     pub fn topological_order(&self) -> Vec<NodeId> {
         let mut indeg: HashMap<NodeId, usize> = HashMap::new();
         for &n in self.nodes.keys() {
@@ -669,6 +705,7 @@ impl<C: Constraints> Graph<C> {
     /// removes redundant edges. Useful as a test invariant:
     /// `assert_eq!(g, g.transitive_reduction())`.
     /// Ref: Kirsh CHI'94 (no diamond ⟺ unique path).
+    #[must_use]
     pub fn transitive_reduction(&self) -> Graph<C> {
         let mut out = Graph::new();
         for (&id, n) in &self.nodes {
@@ -700,6 +737,7 @@ impl<C: Constraints> Graph<C> {
     /// between comparable nodes (equivalent to no diamond, Kirsh CHI'94), and
     /// that every link endpoint exists.
     /// Ref: arXiv:1709.05709 (diamond detection in multitrees).
+    #[must_use]
     pub fn check_invariants(&self) -> Vec<String>
     where
         C: UniquePath,
@@ -776,6 +814,7 @@ impl<C: Constraints> Graph<C> {
     /// colours is returned. Sufficient to compare multitrees up to structure
     /// (the multitree property makes WL-1 adequate here).
     /// Ref: arXiv:2208.04216 (canonical reconstruction of multitrees).
+    #[must_use]
     pub fn canonical_hash(&self) -> u64 {
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
@@ -814,6 +853,7 @@ impl<C: Constraints> Graph<C> {
     }
 
     /// status (see source).
+    #[must_use]
     pub fn status(&self, id: NodeId) -> Status {
         let Some(n) = self.get(id) else {
             return Status::Inactive;
@@ -901,6 +941,7 @@ impl<C: Constraints> Graph<C> {
 
     /// True if the directed graph contains a back edge (a cycle). Each root
     /// gets a fresh DFS state, as in the Go original.
+    #[must_use]
     pub fn has_back_edge(&self) -> bool {
         let mut roots = self.root_ids();
         if roots.is_empty() && !self.nodes.is_empty() {
@@ -935,6 +976,7 @@ impl<C: Constraints> Graph<C> {
     /// True if the DAG contains a diamond (a node reachable by two directed
     /// paths from a common ancestor, detected as a black node revisited
     /// within a single root's DFS).
+    #[must_use]
     pub fn has_diamond(&self) -> bool {
         for r in self.root_ids() {
             let mut state: HashMap<NodeId, u8> = HashMap::new();
@@ -1114,14 +1156,14 @@ pub fn today() -> String {
 /// A tree parsed from indented text lines (for `import`), before insertion.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeSpec {
-    /// ? (see source).
+    /// Node name.
     pub name: String,
-    /// ? (see source).
+    /// Child specs.
     pub children: Vec<TreeSpec>,
 }
 
 impl TreeSpec {
-    /// Create the TUI state for a view.
+    /// Create an empty tree spec with the given root name.
     pub fn new(name: impl Into<String>) -> Self {
         TreeSpec {
             name: name.into(),
@@ -1414,7 +1456,7 @@ mod tests {
         assert_eq!(sub.subtree_size(2), 3); // 2,4,5
         assert!(sub.get(1).is_none());
         // filter: keep only nodes with odd id -> sub-multitree stays valid
-        let odd = g.filter(&|n| n.id % 2 == 1);
+        let odd = g.filter(|n| n.id % 2 == 1);
         let ids = odd.all_ids();
         assert_eq!(ids, vec![1, 3, 5, 7]);
         assert!(odd.get(5).is_some_and(|n| n.parents == vec![3])); // 4 filtered out

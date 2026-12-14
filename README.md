@@ -59,6 +59,10 @@ Migration from 0.1.0: none — `Graph` without a type parameter is still the
 strict multitree; only code that named the type explicitly in a signature
 needs `Graph<Multitree>`.
 
+Migration from 0.2.x (0.3.0, breaking): `Graph::nodes` is now **private** — use
+the read-only `nodes()` accessor; `LinkError`, `Status` and `SortMode` are
+`#[non_exhaustive]` (add a wildcard arm when matching).
+
 ## License
 
 MIT — same as grit-rs.

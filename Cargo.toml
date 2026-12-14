@@ -1,11 +1,13 @@
 [package]
 name = "mirt-core"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.89"
 description = "MIRT (Multitree Is a Recursive Tree): a multitree library with constraints — DAG with no cycles and no diamonds; query, manipulation and validation algorithms grounded in the scientific literature (CHI'94)."
 license = "MIT"
 repository = "https://github.com/Ciriol/mirt"
+readme = "README.md"
+documentation = "https://docs.rs/mirt-core"
 homepage = "https://github.com/Ciriol/mirt"
 keywords = ["multitree", "dag", "graph", "tree", "data-structure"]
 categories = ["data-structures", "algorithms"]
@@ -14,3 +16,10 @@ categories = ["data-structures", "algorithms"]
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 time = { version = "0.3", default-features = false, features = ["std", "macros", "parsing", "formatting", "local-offset"] }
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"

@@ -59,6 +59,8 @@ fn split_chunks(s: &str) -> Vec<&str> {
     out
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+/// Children ordering mode used by `Graph::sort_children`.
 pub enum SortMode {
     /// Natural sort on the name (upstream default).
     Name,
