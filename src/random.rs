@@ -4,6 +4,7 @@
 //! neighbouring random model; here we sample a valid multitree directly by
 //! rejection (each candidate link must pass [`crate::model::Graph::validate_new_link`]).
 
+use crate::constraints::Dag;
 use crate::model::{Graph, Node, NodeId};
 
 /// xorshift64* PRNG (deterministic, no external dependency).
@@ -44,6 +45,27 @@ pub fn random_multitree(n: usize, p: f64, seed: u64) -> Graph {
     g
 }
 
+/// Generates a random DAG with `n` nodes (ids 1..=n) under [`Dag`]
+/// constraints: each pair i < j gets a link i -> j with probability `p`.
+/// Edges only go from lower to higher ids, so the result is acyclic by
+/// construction; diamonds are allowed (unlike [`random_multitree`]).
+pub fn random_dag(n: usize, p: f64, seed: u64) -> Graph<Dag> {
+    let mut g: Graph<Dag> = Graph::new();
+    for i in 1..=n {
+        g.add_node(Node::new(i as NodeId, format!("n{i}")));
+    }
+    let mut rng = Rng(seed | 1);
+    for i in 1..=n {
+        for j in (i + 1)..=n {
+            if rng.f64() < p {
+                // i < j: can never create a cycle, so link() always succeeds
+                let _ = g.link(i as NodeId, j as NodeId);
+            }
+        }
+    }
+    g
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -68,5 +90,18 @@ mod tests {
         let b = random_multitree(10, 0.3, 42);
         assert_eq!(a.topological_order(), b.topological_order());
         assert_eq!(a.check_invariants(), b.check_invariants());
+    }
+
+    #[test]
+    fn generated_dag_is_acyclic_and_deterministic() {
+        for seed in 1..=20 {
+            let d = random_dag(30, 0.15, seed);
+            assert!(!d.has_back_edge(), "seed {seed}: cycle in random DAG");
+            assert_eq!(d.topological_order().len(), 30);
+        }
+        let a = random_dag(10, 0.3, 42);
+        let b = random_dag(10, 0.3, 42);
+        assert_eq!(a.topological_order(), b.topological_order());
+        assert_eq!(a.canonical_hash(), b.canonical_hash());
     }
 }

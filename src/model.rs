@@ -398,6 +398,36 @@ impl<C: Constraints> Graph<C> {
         None
     }
 
+    /// All **lowest** common ancestors of `a` and `b`, sorted by id: the common
+    /// ancestors that have no proper descendant which is also a common
+    /// ancestor. Available for any constraint set `C`.
+    ///
+    /// In a strict multitree (`C: UniquePath`) the result has at most one
+    /// element and matches [`Graph::lowest_common_ancestor`]. In a general DAG
+    /// (criss-cross merges, multiple merge bases) several incomparable LCAs
+    /// can exist — this is exactly the strict/general realizability
+    /// dichotomy of arXiv:2511.07965 (Lindeberg et al., extending Aho et al.
+    /// from trees to DAGs).
+    pub fn lowest_common_ancestors(&self, a: NodeId, b: NodeId) -> Vec<NodeId> {
+        if a == b {
+            return self.get(a).map(|_| vec![a]).unwrap_or_default();
+        }
+        if self.is_ancestor(a, b) {
+            return vec![a];
+        }
+        if self.is_ancestor(b, a) {
+            return vec![b];
+        }
+        let common = self.common_ancestors(a, b);
+        let set: HashSet<NodeId> = common.iter().copied().collect();
+        let mut out: Vec<NodeId> = common
+            .into_iter()
+            .filter(|&c| !set.iter().any(|&d| d != c && self.is_ancestor(c, d)))
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
     /// Common ancestors of `a` and `b`, sorted by id.
     pub fn common_ancestors(&self, a: NodeId, b: NodeId) -> Vec<NodeId> {
         let aa: HashSet<NodeId> = self.ancestor_ids(a).into_iter().collect();
@@ -1196,6 +1226,39 @@ mod tests {
         assert_eq!(g.paths_between(1, 4).len(), 2);
         // raw predicates stay available; strict audit is Multitree-only
         assert!(!g.has_back_edge());
+    }
+
+    #[test]
+    fn lca_plural_matches_singular_in_multitree_and_is_multiple_in_dag() {
+        use crate::constraints::Dag;
+        // strict multitree: unique LCA, plural == singular
+        let g = graph_with(
+            &[(1, 2), (1, 3), (2, 4), (3, 5)],
+            &[(1, "r"), (2, "a"), (3, "b"), (4, "x"), (5, "y")],
+        );
+        assert_eq!(g.lowest_common_ancestors(4, 5), vec![1]);
+        assert_eq!(g.lowest_common_ancestor(4, 5), Some(1));
+        // general DAG (criss-cross): two incomparable LCAs (arXiv:2511.07965)
+        let mut d: Graph<Dag> = Graph::new();
+        for (id, name) in [(1, "c1"), (2, "c2"), (3, "a"), (4, "b")] {
+            d.add_node(node(id, name));
+        }
+        d.link(1, 3).unwrap();
+        d.link(1, 4).unwrap();
+        d.link(2, 3).unwrap();
+        d.link(2, 4).unwrap();
+        assert_eq!(d.lowest_common_ancestors(3, 4), vec![1, 2]);
+        // diamond: the two middle nodes share the single root as LCA
+        let mut dm: Graph<Dag> = Graph::new();
+        for (id, name) in [(1, "r"), (2, "a"), (3, "b"), (4, "x")] {
+            dm.add_node(node(id, name));
+        }
+        dm.link(1, 2).unwrap();
+        dm.link(1, 3).unwrap();
+        dm.link(2, 4).unwrap();
+        dm.link(3, 4).unwrap();
+        assert_eq!(dm.lowest_common_ancestors(2, 3), vec![1]);
+        assert_eq!(dm.lowest_common_ancestors(1, 4), vec![1]);
     }
 
     #[test]

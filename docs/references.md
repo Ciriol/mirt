@@ -15,3 +15,5 @@ Sources used for the multitree algorithms implemented in `grit-rs-core`
 | arXiv:2110.08876 — Frieze & Pegden, *Multitrees in random graphs* | `random_multitree` generator (neighbouring notion) |
 | Demaine et al., *Confluently Persistent Tries for Efficient Version Control* | `meld` (union constrained to stay a multitree) |
 | Graham, M. (1997/2001). *Exploring Multiple Trees through DAG Representations* / survey of multiple tree visualisation | graph/gtui visual exports |
+| Lindeberg et al. (2025). *Inferring DAGs and Phylogenetic Networks from Least Common Ancestors*. arXiv:2511.07965 | `lowest_common_ancestors` (plural) in general DAGs; strict/general realizability dichotomy behind the `Constraints` design (added 2026-12-18) |
+| Harviainen, Sommer & Sorge (2026). *Exact and Approximate Algorithms for Polytree Learning*. arXiv:2605.03622 | polytree learning bounds; related to `paths_between` / structure reconstruction (added 2026-12-18) |
