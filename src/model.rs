@@ -2,7 +2,10 @@
 //! propagation. Mirrors the `multitree` package of the Go original.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::fmt;
+use std::marker::PhantomData;
 
+use crate::constraints::{Constraints, Multitree, UniquePath};
 use crate::date::{self, parse_date};
 
 /// Node identifier (database primary key).
@@ -136,12 +139,45 @@ pub enum LinkError {
     NodeNotFound(NodeId),
 }
 
-/// A multitree: a DAG of nodes with directed parent -> child links.
-/// Multiple parents are allowed (cross links), cycles and diamonds are not.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-pub struct Graph {
+/// A constrained DAG of nodes with directed parent -> child links.
+///
+/// The type parameter `C` selects the link constraints (see
+/// [`crate::constraints`]): `Graph` alone means `Graph<Multitree>`, the strict
+/// default where multiple parents are allowed (cross links) but cycles and
+/// diamonds are not. Use `Graph<Dag>` for a general acyclic graph.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(bound = "")]
+pub struct Graph<C: Constraints = Multitree> {
     /// ? (see source).
     pub nodes: HashMap<NodeId, Node>,
+    /// Constraint-set marker (zero-sized).
+    #[serde(skip)]
+    _constraints: PhantomData<C>,
+}
+
+// Manual impls so no `C: Clone/Debug/Default` bound leaks into generic code.
+impl<C: Constraints> Clone for Graph<C> {
+    fn clone(&self) -> Self {
+        Graph {
+            nodes: self.nodes.clone(),
+            _constraints: PhantomData,
+        }
+    }
+}
+
+impl<C: Constraints> fmt::Debug for Graph<C> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Graph").field("nodes", &self.nodes).finish()
+    }
+}
+
+impl<C: Constraints> Default for Graph<C> {
+    fn default() -> Self {
+        Graph {
+            nodes: HashMap::new(),
+            _constraints: PhantomData,
+        }
+    }
 }
 
 /// Difference between two subtrees (see [`Graph::diff_subtrees`]).
@@ -157,8 +193,8 @@ pub struct SubtreeDiff {
     pub edges_only_b: Vec<(NodeId, NodeId)>,
 }
 
-impl Graph {
-    /// Create the TUI state for a view.
+impl<C: Constraints> Graph<C> {
+    /// Create an empty graph.
     pub fn new() -> Self {
         Graph::default()
     }
@@ -331,7 +367,10 @@ impl Graph {
     /// induce a tree (duality, Kirsh CHI'94). BFS upward from `b`; the first
     /// node that is also an ancestor of `a` is a lowest common ancestor.
     /// Ref: Aho, Hopcroft & Ullman 1973 (LCA problem); Kirsh CHI'94.
-    pub fn lowest_common_ancestor(&self, a: NodeId, b: NodeId) -> Option<NodeId> {
+    pub fn lowest_common_ancestor(&self, a: NodeId, b: NodeId) -> Option<NodeId>
+    where
+        C: UniquePath,
+    {
         if a == b {
             return self.get(a).map(|_| a);
         }
@@ -445,7 +484,7 @@ impl Graph {
     /// nodes and links restricted to that set. Any subset of a multitree is
     /// itself a multitree, so the result is always valid.
     /// Ref: Wikipedia, "Multitree" (reachable subgraph induces a tree).
-    pub fn induced_subtree(&self, root: NodeId) -> Graph {
+    pub fn induced_subtree(&self, root: NodeId) -> Graph<C> {
         let mut sub: HashSet<NodeId> = HashSet::from([root]);
         sub.extend(self.descendant_ids(root));
         self.filter(&|n| sub.contains(&n.id))
@@ -454,7 +493,7 @@ impl Graph {
     /// Sub-multitree induced by a node predicate: keeps the nodes for which
     /// `pred` holds and the links whose both endpoints are kept.
     /// Ref: Furnas & Zacks, CHI'94 (reusing hierarchical structure).
-    pub fn filter(&self, pred: &dyn Fn(&Node) -> bool) -> Graph {
+    pub fn filter(&self, pred: &dyn Fn(&Node) -> bool) -> Graph<C> {
         let mut out = Graph::new();
         for (&id, n) in &self.nodes {
             if pred(n) {
@@ -600,7 +639,7 @@ impl Graph {
     /// removes redundant edges. Useful as a test invariant:
     /// `assert_eq!(g, g.transitive_reduction())`.
     /// Ref: Kirsh CHI'94 (no diamond ⟺ unique path).
-    pub fn transitive_reduction(&self) -> Graph {
+    pub fn transitive_reduction(&self) -> Graph<C> {
         let mut out = Graph::new();
         for (&id, n) in &self.nodes {
             out.add_node(Node {
@@ -631,7 +670,10 @@ impl Graph {
     /// between comparable nodes (equivalent to no diamond, Kirsh CHI'94), and
     /// that every link endpoint exists.
     /// Ref: arXiv:1709.05709 (diamond detection in multitrees).
-    pub fn check_invariants(&self) -> Vec<String> {
+    pub fn check_invariants(&self) -> Vec<String>
+    where
+        C: UniquePath,
+    {
         let mut problems = Vec::new();
         for (&id, n) in &self.nodes {
             for &c in &n.children {
@@ -664,7 +706,10 @@ impl Graph {
     /// unchanged and the error is returned.
     /// Ref: Demaine et al., "Confluently Persistent Tries" (meld operation),
     /// here constrained to keep the no-diamond property.
-    pub fn meld(&mut self, other: &Graph) -> Result<(), LinkError> {
+    pub fn meld(&mut self, other: &Graph<C>) -> Result<(), LinkError>
+    where
+        C: UniquePath,
+    {
         let mut clone = self.clone();
         let mut id_map: HashMap<NodeId, NodeId> = HashMap::new();
         for (&id, n) in &other.nodes {
@@ -791,13 +836,9 @@ impl Graph {
             .expect("dest in graph")
             .parents
             .push(origin);
-        if g.has_back_edge() {
-            return Err(LinkError::Cycle);
-        }
-        if g.has_diamond() {
-            return Err(LinkError::Diamond);
-        }
-        Ok(())
+        // Constraint-specific global checks (cycle always; diamond only
+        // under the strict multitree constraints).
+        C::check_link(&g)
     }
 
     /// Creates a directed link origin -> dest if the graph stays valid.
@@ -1137,6 +1178,43 @@ mod tests {
     }
 
     #[test]
+    fn dag_constraints_allow_diamonds_but_not_cycles() {
+        use crate::constraints::Dag;
+        let mut g: Graph<Dag> = Graph::new();
+        for (id, name) in [(1, "r"), (2, "a"), (3, "b"), (4, "x")] {
+            g.add_node(node(id, name));
+        }
+        g.link(1, 2).unwrap();
+        g.link(1, 3).unwrap();
+        g.link(2, 4).unwrap();
+        // diamond allowed under Dag
+        assert!(g.link(3, 4).is_ok());
+        assert!(g.has_diamond());
+        // cycles still rejected
+        assert_eq!(g.link(4, 1), Err(LinkError::Cycle));
+        // multiple paths are visible to paths_between (no UniquePath bound needed)
+        assert_eq!(g.paths_between(1, 4).len(), 2);
+        // raw predicates stay available; strict audit is Multitree-only
+        assert!(!g.has_back_edge());
+    }
+
+    #[test]
+    fn default_graph_is_strict_multitree() {
+        // `Graph` without a parameter keeps the 0.1.0 strict behaviour.
+        use crate::constraints::Multitree;
+        let mut g: Graph<Multitree> = Graph::new();
+        for (id, name) in [(1, "r"), (2, "a"), (3, "b"), (4, "x")] {
+            g.add_node(node(id, name));
+        }
+        g.link(1, 2).unwrap();
+        g.link(1, 3).unwrap();
+        g.link(2, 4).unwrap();
+        assert_eq!(g.link(3, 4), Err(LinkError::Diamond));
+        assert!(g.check_invariants().is_empty());
+        assert!(g.lowest_common_ancestor(2, 3).is_some());
+    }
+
+    #[test]
     fn date_node_cannot_be_unrooted() {
         let mut g = graph_with(&[], &[(1, "2020-11-10"), (2, "task")]);
         assert_eq!(g.link(2, 1), Err(LinkError::CannotUnrootDateNode));
@@ -1373,7 +1451,7 @@ mod tests {
     fn canonical_hash_invariant_under_renumbering() {
         let g = p1_graph();
         // same structure, ids shifted by +100
-        let mut h = Graph::new();
+        let mut h: Graph = Graph::new();
         for (&id, n) in &g.nodes {
             h.add_node(Node {
                 id: id + 100,

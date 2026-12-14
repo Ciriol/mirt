@@ -16,16 +16,18 @@
 //! ```
 //! use mirt_core::model::{Graph, Node};
 //!
-//! let mut g = Graph::new();
+//! let mut g: Graph = Graph::new();
 //! g.add_node(Node::new(1, "root"));
 //! g.add_node(Node::new(2, "child"));
 //! g.link(1, 2).unwrap();
 //! assert!(g.is_ancestor(1, 2));
 //! ```
 
+pub mod constraints;
 pub mod date;
 pub mod model;
 pub mod random;
 pub mod sort;
 
+pub use constraints::{Constraints, Dag, Multitree, UniquePath};
 pub use model::{Graph, LinkError, Node, NodeId, Status};
