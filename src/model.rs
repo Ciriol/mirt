@@ -407,7 +407,11 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     pub fn leaf_ids(&self, id: NodeId) -> Vec<NodeId> {
         self.descendant_ids(id)
             .into_iter()
-            .filter(|&d| self.get(d).map(|n| n.children().is_empty()).unwrap_or(false))
+            .filter(|&d| {
+                self.get(d)
+                    .map(|n| n.children().is_empty())
+                    .unwrap_or(false)
+            })
             .collect()
     }
 
@@ -706,12 +710,22 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
         let ea: HashSet<(NodeId, NodeId)> = sa
             .nodes
             .values()
-            .flat_map(|n| n.children().iter().map(|&c| (n.id(), c)).collect::<Vec<_>>())
+            .flat_map(|n| {
+                n.children()
+                    .iter()
+                    .map(|&c| (n.id(), c))
+                    .collect::<Vec<_>>()
+            })
             .collect();
         let eb: HashSet<(NodeId, NodeId)> = sb
             .nodes
             .values()
-            .flat_map(|n| n.children().iter().map(|&c| (n.id(), c)).collect::<Vec<_>>())
+            .flat_map(|n| {
+                n.children()
+                    .iter()
+                    .map(|&c| (n.id(), c))
+                    .collect::<Vec<_>>()
+            })
             .collect();
         let mut only_a: Vec<NodeId> = na.difference(&nb).copied().collect();
         let mut only_b: Vec<NodeId> = nb.difference(&na).copied().collect();
@@ -1109,7 +1123,6 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
         }
         false
     }
-
 }
 
 /// Domain-specific operations available when the payload is the task [`Node`]

@@ -48,11 +48,8 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
         }
         // Reverse post-order and its index (used to walk "up" the dominator tree).
         let rpo: Vec<NodeId> = post.iter().rev().copied().collect();
-        let rpo_index: HashMap<NodeId, usize> = rpo
-            .iter()
-            .enumerate()
-            .map(|(i, &n)| (n, i))
-            .collect();
+        let rpo_index: HashMap<NodeId, usize> =
+            rpo.iter().enumerate().map(|(i, &n)| (n, i)).collect();
 
         let mut idom: HashMap<NodeId, NodeId> = HashMap::new();
         if rpo.is_empty() {

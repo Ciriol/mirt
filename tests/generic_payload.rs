@@ -3,8 +3,8 @@
 
 #![allow(clippy::unwrap_used)]
 
-use mirt_core::model::{Graph, NodeData, NodeId};
 use mirt_core::Multitree;
+use mirt_core::model::{Graph, NodeData, NodeId};
 
 #[derive(Debug, Clone, PartialEq)]
 struct Task {

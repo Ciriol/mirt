@@ -21,11 +21,11 @@
 
 use std::collections::HashSet;
 
-use petgraph::visit::{
-    Data, EdgeRef, GraphBase, GraphProp, IntoEdgeReferences, IntoNeighbors,
-    IntoNeighborsDirected, IntoNodeIdentifiers, NodeIndexable, Visitable,
-};
 use petgraph::Directed;
+use petgraph::visit::{
+    Data, EdgeRef, GraphBase, GraphProp, IntoEdgeReferences, IntoNeighbors, IntoNeighborsDirected,
+    IntoNodeIdentifiers, NodeIndexable, Visitable,
+};
 
 use crate::constraints::Constraints;
 use crate::model::{Graph, NodeData, NodeId};
@@ -113,11 +113,7 @@ impl<C: Constraints, N: NodeData, E> IntoNeighbors for &Graph<C, N, E> {
 
 impl<C: Constraints, N: NodeData, E> IntoNeighborsDirected for &Graph<C, N, E> {
     type NeighborsDirected = std::vec::IntoIter<NodeId>;
-    fn neighbors_directed(
-        self,
-        a: NodeId,
-        dir: petgraph::Direction,
-    ) -> std::vec::IntoIter<NodeId> {
+    fn neighbors_directed(self, a: NodeId, dir: petgraph::Direction) -> std::vec::IntoIter<NodeId> {
         let n = self.get(a);
         match dir {
             petgraph::Direction::Outgoing => n
@@ -143,16 +139,12 @@ impl<'a, C: Constraints, N: NodeData, E: Copy> IntoEdgeReferences for &'a Graph<
     type EdgeRef = MirtEdgeRef<E>;
     type EdgeReferences = Box<dyn Iterator<Item = MirtEdgeRef<E>> + 'a>;
     fn edge_references(self) -> Self::EdgeReferences {
-        Box::new(
-            self.weights()
-                .iter()
-                .map(|(&(u, v), w)| MirtEdgeRef {
-                    id: (u, v),
-                    source: u,
-                    target: v,
-                    weight: *w,
-                }),
-        )
+        Box::new(self.weights().iter().map(|(&(u, v), w)| MirtEdgeRef {
+            id: (u, v),
+            source: u,
+            target: v,
+            weight: *w,
+        }))
     }
 }
 
