@@ -1,9 +1,11 @@
 # Scientific references
 
 Every algorithm in `mirt-core` cites its source in its doc-comment; this file
-is the full, link-checked bibliography. Consulted 2026-12-13; v0.4.0
-additions (weighted shortest paths, dominators, petgraph interop) marked
-*(v0.4.0, 2026-12-15)*.
+is the full, link-checked bibliography. Current version: **v0.5.0**
+(2026-12-15). Consulted 2026-12-13; additions are marked per version —
+*(v0.4.0, 2026-12-15)*: weighted shortest paths, dominators, petgraph interop;
+*(v0.5.0, 2026-12-15)*: `DateRooted<C>` opt-in constraint combinator
+(constraint rules stay out of the default `Multitree`/`Dag`).
 
 ## Foundations of the multitree
 
@@ -83,3 +85,11 @@ additions (weighted shortest paths, dominators, petgraph interop) marked
 - petgraph 0.8 (J. Lishman et al.). https://docs.rs/petgraph/latest/petgraph/ ,
   https://github.com/petgraph/petgraph — `visit` traits behind the
   `petgraph-compat` feature
+
+## v0.5.0 — opt-in domain rules (2026-12-15)
+
+No new algorithm; a design change: the grit-rs "date nodes stay rooted" rule
+moved out of the core into the opt-in `DateRooted<C>` constraint combinator,
+so the default `Multitree`/`Dag` constraints stay purely structural
+(Furnas & Zacks, CHI'94; Kirsh, CHI'94, above). `Constraints::check_link` now
+also receives the tentative link endpoints `(origin, dest)`.
