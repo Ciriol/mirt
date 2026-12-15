@@ -1,0 +1,468 @@
+//! Integration tests for the public API of `mirt_core::model` (moved out of
+//! `src/model.rs` — see the wiki Roadmap).
+
+#![allow(clippy::unwrap_used)]
+
+use std::collections::HashMap;
+
+use mirt_core::constraints::{Dag, DateRooted, Multitree};
+
+use mirt_core::date::{self, parse_date};
+use mirt_core::model::{
+    DAY_START_OFFSET_HOURS, Graph, LinkError, Node, NodeId, Status, is_date_name,
+    validate_node_name,
+};
+
+fn node(id: NodeId, name: &str) -> Node {
+    Node::new(id, name)
+}
+
+fn graph_with(links: &[(NodeId, NodeId)], names: &[(NodeId, &str)]) -> Graph {
+    let mut g = Graph::new();
+    for (id, name) in names {
+        g.add_node(node(*id, name));
+    }
+    for &(o, d) in links {
+        g.link(o, d).unwrap();
+    }
+    g
+}
+
+#[test]
+fn date_names() {
+    assert!(is_date_name("2020-11-10"));
+    assert!(!is_date_name("2020-13-10"));
+    assert!(!is_date_name("2020-11-31"));
+    assert!(!is_date_name("2020-1-1"));
+    assert!(!is_date_name("hello"));
+    assert!(!is_date_name(""));
+    assert_eq!(
+        validate_node_name("2020-11-10"),
+        Err("name reserved (date format)".to_string())
+    );
+    assert!(validate_node_name("ok").is_ok());
+    assert!(validate_node_name("").is_err());
+    assert!(validate_node_name(&"x".repeat(101)).is_err());
+    assert!(validate_node_name(&"x".repeat(100)).is_ok());
+}
+
+#[test]
+fn link_basic_and_duplicate() {
+    let mut g = graph_with(&[], &[(1, "a"), (2, "b")]);
+    assert!(g.link(1, 2).is_ok());
+    assert_eq!(g.link(1, 2), Err(LinkError::AlreadyExists));
+    assert_eq!(g.link(2, 2), Err(LinkError::SelfLoop));
+    assert_eq!(g.link(1, 3), Err(LinkError::NodeNotFound(3)));
+}
+
+#[test]
+fn link_cycle_rejected() {
+    let mut g = graph_with(&[], &[(1, "a"), (2, "b")]);
+    g.link(1, 2).unwrap();
+    assert_eq!(g.link(2, 1), Err(LinkError::Cycle));
+    let mut g2 = graph_with(&[], &[(1, "a"), (2, "b"), (3, "c")]);
+    g2.link(1, 2).unwrap();
+    g2.link(2, 3).unwrap();
+    assert_eq!(g2.link(3, 1), Err(LinkError::Cycle));
+}
+
+#[test]
+fn diamond_rejected_but_cross_links_ok() {
+    // 1->2, 1->3, then 2->4 and 3->4 would be a diamond
+    let mut g = graph_with(&[], &[(1, "r"), (2, "a"), (3, "b"), (4, "x")]);
+    g.link(1, 2).unwrap();
+    g.link(1, 3).unwrap();
+    g.link(2, 4).unwrap();
+    assert_eq!(g.link(3, 4), Err(LinkError::Diamond));
+    // cross link from an unrelated root is fine (multi-parent)
+    g.add_node(node(5, "other"));
+    assert!(g.link(5, 4).is_ok());
+    assert_eq!(g.get(4).unwrap().parents, vec![2, 5]);
+}
+
+#[test]
+fn dag_constraints_allow_diamonds_but_not_cycles() {
+    let mut g: Graph<Dag> = Graph::new();
+    for (id, name) in [(1, "r"), (2, "a"), (3, "b"), (4, "x")] {
+        g.add_node(node(id, name));
+    }
+    g.link(1, 2).unwrap();
+    g.link(1, 3).unwrap();
+    g.link(2, 4).unwrap();
+    // diamond allowed under Dag
+    assert!(g.link(3, 4).is_ok());
+    assert!(g.has_diamond());
+    // cycles still rejected
+    assert_eq!(g.link(4, 1), Err(LinkError::Cycle));
+    // multiple paths are visible to paths_between (no UniquePath bound needed)
+    assert_eq!(g.paths_between(1, 4).len(), 2);
+    // raw predicates stay available; strict audit is Multitree-only
+    assert!(!g.has_back_edge());
+}
+
+#[test]
+fn lca_plural_matches_singular_in_multitree_and_is_multiple_in_dag() {
+    // strict multitree: unique LCA, plural == singular
+    let g = graph_with(
+        &[(1, 2), (1, 3), (2, 4), (3, 5)],
+        &[(1, "r"), (2, "a"), (3, "b"), (4, "x"), (5, "y")],
+    );
+    assert_eq!(g.lowest_common_ancestors(4, 5), vec![1]);
+    assert_eq!(g.lowest_common_ancestor(4, 5), Some(1));
+    // general DAG (criss-cross): two incomparable LCAs (arXiv:2511.07965)
+    let mut d: Graph<Dag> = Graph::new();
+    for (id, name) in [(1, "c1"), (2, "c2"), (3, "a"), (4, "b")] {
+        d.add_node(node(id, name));
+    }
+    d.link(1, 3).unwrap();
+    d.link(1, 4).unwrap();
+    d.link(2, 3).unwrap();
+    d.link(2, 4).unwrap();
+    assert_eq!(d.lowest_common_ancestors(3, 4), vec![1, 2]);
+    // diamond: the two middle nodes share the single root as LCA
+    let mut dm: Graph<Dag> = Graph::new();
+    for (id, name) in [(1, "r"), (2, "a"), (3, "b"), (4, "x")] {
+        dm.add_node(node(id, name));
+    }
+    dm.link(1, 2).unwrap();
+    dm.link(1, 3).unwrap();
+    dm.link(2, 4).unwrap();
+    dm.link(3, 4).unwrap();
+    assert_eq!(dm.lowest_common_ancestors(2, 3), vec![1]);
+    assert_eq!(dm.lowest_common_ancestors(1, 4), vec![1]);
+}
+
+#[test]
+fn default_graph_is_strict_multitree() {
+    // `Graph` without a parameter keeps the 0.1.0 strict behaviour.
+    let mut g: Graph<Multitree> = Graph::new();
+    for (id, name) in [(1, "r"), (2, "a"), (3, "b"), (4, "x")] {
+        g.add_node(node(id, name));
+    }
+    g.link(1, 2).unwrap();
+    g.link(1, 3).unwrap();
+    g.link(2, 4).unwrap();
+    assert_eq!(g.link(3, 4), Err(LinkError::Diamond));
+    assert!(g.check_invariants().is_empty());
+    assert!(g.lowest_common_ancestor(2, 3).is_some());
+}
+
+#[test]
+fn date_node_link_allowed_by_default() {
+    // The default `Multitree` constraints are purely structural: a node
+    // named like a date is an ordinary node unless `DateRooted` is used.
+    let mut g = graph_with(&[], &[(1, "2020-11-10"), (2, "task")]);
+    assert!(g.link(2, 1).is_ok());
+}
+
+#[test]
+fn date_node_cannot_be_unrooted_under_date_rooted() {
+    let mut g: Graph<DateRooted<Multitree>> = Graph::new();
+    g.add_node(node(1, "2020-11-10"));
+    g.add_node(node(2, "task"));
+    assert_eq!(g.link(2, 1), Err(LinkError::CannotUnrootDateNode));
+    // ...but linking *from* the date node is fine.
+    assert!(g.link(1, 2).is_ok());
+}
+
+#[test]
+fn status_and_backprop_partial() {
+    // 1 -> 2 -> 3, 1 -> 4
+    let mut g = graph_with(
+        &[(1, 2), (2, 3), (1, 4)],
+        &[(1, "r"), (2, "a"), (3, "b"), (4, "c")],
+    );
+    assert_eq!(g.status(1), Status::Inactive);
+    g.get_mut(3).unwrap().completed = Some(100);
+    assert_eq!(g.status(2), Status::InProgress);
+    assert_eq!(g.status(1), Status::InProgress);
+    // Backprop from 3 completes 2, but not 1 (child 4 is still open).
+    let updates = g.backprop(3);
+    assert_eq!(updates, vec![(2, Some(100))]);
+    assert_eq!(g.status(1), Status::InProgress);
+    // Completing 4 as well makes all children of 1 done -> 1 completed
+    // with its first child's (2) completion time.
+    g.get_mut(4).unwrap().completed = Some(200);
+    let updates = g.backprop(4);
+    assert_eq!(updates, vec![(1, Some(100))]);
+    assert_eq!(g.status(1), Status::Completed);
+}
+
+#[test]
+fn backprop_all_children_completed() {
+    let mut g = graph_with(&[(1, 2), (1, 3)], &[(1, "r"), (2, "a"), (3, "b")]);
+    g.get_mut(2).unwrap().completed = Some(100);
+    g.get_mut(3).unwrap().completed = Some(150);
+    let updates = g.backprop(2);
+    assert_eq!(updates, vec![(1, Some(100))]);
+    assert_eq!(g.get(1).unwrap().completed, Some(100));
+    assert_eq!(g.status(1), Status::Completed);
+    // uncheck one child -> parent no longer completed (but still in
+    // progress, since the other child remains completed)
+    g.get_mut(3).unwrap().completed = None;
+    let updates = g.backprop(3);
+    assert_eq!(updates, vec![(1, None)]);
+    assert_eq!(g.status(1), Status::InProgress);
+}
+
+#[test]
+fn descendants_and_leaves() {
+    let g = graph_with(
+        &[(1, 2), (2, 3), (1, 4), (5, 3)],
+        &[(1, "r"), (2, "a"), (3, "b"), (4, "c"), (5, "other")],
+    );
+    assert_eq!(g.descendant_ids(1), vec![2, 3, 4]);
+    assert_eq!(g.leaf_ids(1), vec![3, 4]);
+    assert_eq!(g.ancestor_ids(3), vec![1, 2, 5]);
+    assert_eq!(g.root_ids(), vec![1, 5]);
+}
+
+#[test]
+fn completed_on_date() {
+    // 2020-11-10 12:00 local completed on 2020-11-10 (day starts 4AM)
+    let day = parse_date("2020-11-10").unwrap();
+    let noon_ts = date::day_bounds(&day, 0).0 + 12 * 3600;
+    let mut n = node(1, "t");
+    n.completed = Some(noon_ts);
+    assert!(n.is_completed_on_date("2020-11-10", DAY_START_OFFSET_HOURS));
+    assert!(!n.is_completed_on_date("2020-11-11", DAY_START_OFFSET_HOURS));
+    // 2020-11-10 02:00 local is still "2020-11-09" for grit (day starts at 4AM)
+    let two_am_ts = date::day_bounds(&day, 0).0 + 2 * 3600;
+    n.completed = Some(two_am_ts);
+    assert!(!n.is_completed_on_date("2020-11-10", DAY_START_OFFSET_HOURS));
+    assert!(n.is_completed_on_date("2020-11-09", DAY_START_OFFSET_HOURS));
+}
+
+// Valid multitree: 1->{2,7}, 2->4, 6->3, 3->5, cross link 4->5.
+// (5's parents 3 and 4 have disjoint ancestor sets {6} and {1,2} -> no diamond.)
+fn p1_graph() -> Graph {
+    graph_with(
+        &[(1, 2), (1, 7), (2, 4), (6, 3), (3, 5), (4, 5)],
+        &[
+            (1, "root"),
+            (2, "a"),
+            (3, "b"),
+            (4, "c"),
+            (5, "d"),
+            (6, "root2"),
+            (7, "e"),
+        ],
+    )
+}
+
+#[test]
+fn is_ancestor_and_paths_between() {
+    let g = p1_graph();
+    assert!(g.is_ancestor(1, 5));
+    assert!(g.is_ancestor(4, 5));
+    assert!(!g.is_ancestor(5, 1));
+    assert!(!g.is_ancestor(1, 1)); // strict
+    assert!(!g.is_ancestor(1, 3)); // different root trees
+    // multitree: unique path between comparable nodes (Kirsh CHI'94)
+    assert_eq!(g.paths_between(1, 5), vec![vec![1, 2, 4, 5]]);
+    assert!(g.paths_between(3, 4).is_empty()); // incomparable
+    assert_eq!(g.paths_between(2, 4), vec![vec![2, 4]]);
+}
+
+#[test]
+fn lca_and_common_ancestors() {
+    let g = p1_graph();
+    assert_eq!(g.lowest_common_ancestor(4, 5), Some(4)); // 4 is ancestor of 5
+    assert_eq!(g.lowest_common_ancestor(7, 4), Some(1));
+    assert_eq!(g.lowest_common_ancestor(3, 4), None); // no common ancestor
+    assert_eq!(g.lowest_common_ancestor(2, 2), Some(2));
+    assert_eq!(g.common_ancestors(4, 5), vec![1, 2]);
+    assert_eq!(g.common_ancestors(7, 4), vec![1]);
+}
+
+#[test]
+fn depth_height_subtree_size() {
+    let g = p1_graph();
+    assert_eq!(g.depth(1), 0);
+    assert_eq!(g.depth(2), 1);
+    assert_eq!(g.depth(5), 3); // 1 -> 2 -> 4 -> 5
+    assert_eq!(g.height(1), 3);
+    assert_eq!(g.height(4), 1);
+    assert_eq!(g.height(5), 0);
+    assert_eq!(g.subtree_size(1), 5); // 1,2,4,5,7
+    assert_eq!(g.subtree_size(2), 3); // 2,4,5
+    assert_eq!(g.subtree_size(5), 1);
+}
+
+#[test]
+fn induced_subtree_and_filter() {
+    let g = p1_graph();
+    let sub = g.induced_subtree(2);
+    assert_eq!(sub.subtree_size(2), 3); // 2,4,5
+    assert!(sub.get(1).is_none());
+    // filter: keep only nodes with odd id -> sub-multitree stays valid
+    let odd = g.filter(|n| n.id % 2 == 1);
+    let ids = odd.all_ids();
+    assert_eq!(ids, vec![1, 3, 5, 7]);
+    assert!(odd.get(5).is_some_and(|n| n.parents == vec![3])); // 4 filtered out
+}
+
+#[test]
+fn duplicate_subtree_grafts_a_fresh_copy() {
+    let mut g = p1_graph();
+    let copy_root = g.duplicate_subtree(2, 6).expect("graft ok");
+    assert!(copy_root > 7); // fresh id after max
+    // copy subtree = {copy(2), copy(4), copy(5)} with same shape
+    assert_eq!(g.subtree_size(copy_root), 3);
+    assert_eq!(g.get(copy_root).unwrap().name, "a");
+    // original untouched
+    assert_eq!(g.subtree_size(2), 3);
+    // graft link exists, validated
+    assert!(g.has_child(6, copy_root));
+    // completion state is not copied
+    let mut g2 = p1_graph();
+    g2.get_mut(4).unwrap().completed = Some(123);
+    let c2 = g2.duplicate_subtree(2, 6).unwrap();
+    let copy4 = g2
+        .descendant_ids(c2)
+        .into_iter()
+        .find(|&d| g2.get(d).unwrap().name == "c")
+        .unwrap();
+    assert!(g2.get(copy4).unwrap().completed.is_none());
+    // unknown parent -> NotFound error
+    assert!(g2.duplicate_subtree(2, 999).is_err());
+}
+
+#[test]
+fn diff_subtrees_reports_sets() {
+    let g = p1_graph();
+    let d = g.diff_subtrees(2, 3);
+    assert_eq!(d.only_a, vec![2, 4]);
+    assert_eq!(d.only_b, vec![3]);
+    assert_eq!(d.edges_only_a, vec![(2, 4), (4, 5)]);
+    assert_eq!(d.edges_only_b, vec![(3, 5)]);
+    let same = g.diff_subtrees(2, 2);
+    assert!(same.only_a.is_empty() && same.only_b.is_empty());
+}
+
+#[test]
+fn topological_order_and_transitive_reduction() {
+    let g = p1_graph();
+    let topo = g.topological_order();
+    assert_eq!(topo.len(), 7);
+    // parents before children
+    let pos: HashMap<NodeId, usize> = topo.iter().enumerate().map(|(i, &n)| (n, i)).collect();
+    for (&id, n) in g.nodes() {
+        for &c in &n.children {
+            assert!(pos[&id] < pos[&c]);
+        }
+    }
+    // multitree: transitive reduction is the identity (unique paths)
+    let tr = g.transitive_reduction();
+    assert_eq!(tr.all_ids(), g.all_ids());
+    for (&id, n) in g.nodes() {
+        let mut cs = n.children.clone();
+        cs.sort_unstable();
+        let mut cs2 = tr.get(id).unwrap().children.clone();
+        cs2.sort_unstable();
+        assert_eq!(cs, cs2);
+    }
+}
+
+#[test]
+fn check_invariants_healthy_and_broken() {
+    let g = p1_graph();
+    assert!(g.check_invariants().is_empty());
+    // break it: add a dangling child manually
+    let mut bad = g.clone();
+    bad.get_mut(1).unwrap().children.push(999);
+    assert!(bad.check_invariants().iter().any(|p| p.contains("999")));
+}
+
+#[test]
+fn meld_unions_and_stays_valid() {
+    let mut a = p1_graph();
+    let b = graph_with(&[(10, 11)], &[(10, "x"), (11, "y")]);
+    a.meld(&b).expect("meld ok");
+    assert_eq!(a.all_ids().len(), 9); // 7 + 2 new nodes (fresh ids)
+    assert!(a.check_invariants().is_empty());
+    // melding a diamond-forming graph must fail and leave self unchanged
+    let mut c = p1_graph();
+    let before = c.all_ids();
+    let mut d2 = Graph::new();
+    d2.add_node(Node::new(1, "root"));
+    d2.add_node(Node::new(5, "d"));
+    let _ = d2.link(1, 5); // in the union, 1->5 plus 1->2->4->5 = diamond
+    assert!(c.meld(&d2).is_err());
+    assert_eq!(c.all_ids(), before);
+}
+
+#[test]
+fn fast_and_dfs_hashes_invariant_under_renumbering() {
+    let g = p1_graph();
+    let mut h: Graph = Graph::new();
+    for (&id, n) in g.nodes() {
+        let mut n2 = n.clone();
+        n2.id = id + 100;
+        n2.parents = n.parents.iter().map(|p| p + 100).collect();
+        n2.children = n.children.iter().map(|c| c + 100).collect();
+        h.add_node(n2);
+    }
+    assert_eq!(g.canonical_hash_fast(), h.canonical_hash_fast());
+    assert_eq!(g.dfs_sequence_hash(), h.dfs_sequence_hash());
+    assert_eq!(g.canonical_hash(), h.canonical_hash());
+}
+
+#[test]
+fn fast_and_dfs_hashes_distinguish_structures() {
+    // same names, different topology: chain vs star
+    let mut chain: Graph = Graph::new();
+    for i in 1..=4 {
+        chain.add_node(node(i, "x"));
+    }
+    chain.link(1, 2).unwrap();
+    chain.link(2, 3).unwrap();
+    chain.link(3, 4).unwrap();
+    let mut star: Graph = Graph::new();
+    for i in 1..=4 {
+        star.add_node(node(i, "x"));
+    }
+    star.link(1, 2).unwrap();
+    star.link(1, 3).unwrap();
+    star.link(1, 4).unwrap();
+    assert_ne!(chain.canonical_hash_fast(), star.canonical_hash_fast());
+    assert_ne!(chain.dfs_sequence_hash(), star.dfs_sequence_hash());
+    // child order must not matter
+    let mut star2: Graph = Graph::new();
+    for i in 1..=4 {
+        star2.add_node(node(i, "x"));
+    }
+    star2.link(1, 4).unwrap();
+    star2.link(1, 3).unwrap();
+    star2.link(1, 2).unwrap();
+    assert_eq!(star.canonical_hash_fast(), star2.canonical_hash_fast());
+    assert_eq!(star.dfs_sequence_hash(), star2.dfs_sequence_hash());
+}
+
+#[test]
+fn canonical_hash_invariant_under_renumbering() {
+    let g = p1_graph();
+    // same structure, ids shifted by +100
+    let mut h: Graph = Graph::new();
+    for (&id, n) in g.nodes() {
+        h.add_node(Node {
+            id: id + 100,
+            name: n.name.clone(),
+            alias: n.alias.clone(),
+            created: n.created,
+            completed: n.completed,
+            parents: Vec::new(),
+            children: Vec::new(),
+        });
+    }
+    for (&id, n) in g.nodes() {
+        for &c in &n.children {
+            h.link(id + 100, c + 100).unwrap();
+        }
+    }
+    assert_eq!(g.canonical_hash(), h.canonical_hash());
+    // different structure -> different hash (change a name)
+    let mut g2 = g.clone();
+    g2.get_mut(2).unwrap().name = "changed".to_string();
+    assert_ne!(g.canonical_hash(), g2.canonical_hash());
+}
