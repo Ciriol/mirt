@@ -1,0 +1,81 @@
+//! Benchmarks Criterion pour les algorithmes clés de mirt-core.
+//! Lancer : `cargo bench`
+#![allow(missing_docs)] // criterion_main! génère un main sans doc
+
+use criterion::{Criterion, criterion_group, criterion_main};
+use mirt_core::Node;
+use mirt_core::random::{random_dag, random_multitree};
+
+fn bench_link_validation(c: &mut Criterion) {
+    let mut g = random_multitree(500, 0.05, 42);
+    for i in 501..=600 {
+        g.add_node(Node::new(i, format!("extra{i}")));
+    }
+    c.bench_function("validate_new_link (n=600, p=0.05)", |b| {
+        b.iter(|| g.validate_new_link(1, 600))
+    });
+}
+
+fn bench_queries(c: &mut Criterion) {
+    let g = random_multitree(1000, 0.02, 7);
+    let ids = g.all_ids();
+    let x = ids[10];
+    let y = ids[900];
+    c.bench_function("paths_between (n=1000)", |b| {
+        b.iter(|| g.paths_between(x, y))
+    });
+    c.bench_function("lowest_common_ancestor (n=1000)", |b| {
+        b.iter(|| g.lowest_common_ancestor(x, y))
+    });
+    c.bench_function("lowest_common_ancestors (n=1000)", |b| {
+        b.iter(|| g.lowest_common_ancestors(x, y))
+    });
+    c.bench_function("is_ancestor (n=1000)", |b| b.iter(|| g.is_ancestor(x, y)));
+    c.bench_function("depth (n=1000)", |b| b.iter(|| g.depth(x)));
+}
+
+fn bench_structure(c: &mut Criterion) {
+    let g = random_multitree(1000, 0.02, 7);
+    c.bench_function("canonical_hash (n=1000)", |b| b.iter(|| g.canonical_hash()));
+    c.bench_function("transitive_reduction (n=1000)", |b| {
+        b.iter(|| g.transitive_reduction())
+    });
+    c.bench_function("check_invariants (n=1000)", |b| {
+        b.iter(|| g.check_invariants())
+    });
+    c.bench_function("clone graph (n=1000)", |b| b.iter(|| g.clone()));
+    let small = random_multitree(100, 0.05, 7);
+    // second graph on a disjoint id range (chain), so melding stays diamond-free
+    let mut small2 = mirt_core::model::Graph::new();
+    for i in 1001..=1100 {
+        small2.add_node(Node::new(i, format!("c{i}")));
+        if i > 1001 {
+            small2.link(i - 1, i).expect("chain link ok");
+        }
+    }
+    c.bench_function("meld (n=100 + n=100)", |b| {
+        b.iter(|| {
+            let mut c = small.clone();
+            c.meld(&small2).expect("meld ok");
+            c
+        })
+    });
+}
+
+fn bench_generators(c: &mut Criterion) {
+    c.bench_function("random_multitree (n=1000, p=0.02)", |b| {
+        b.iter(|| random_multitree(1000, 0.02, 42))
+    });
+    c.bench_function("random_dag (n=1000, p=0.05)", |b| {
+        b.iter(|| random_dag(1000, 0.05, 42))
+    });
+}
+
+criterion_group!(
+    benches,
+    bench_link_validation,
+    bench_queries,
+    bench_structure,
+    bench_generators
+);
+criterion_main!(benches);
