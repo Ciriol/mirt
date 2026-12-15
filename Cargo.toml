@@ -28,6 +28,10 @@ petgraph = { version = "0.8", optional = true }
 [dev-dependencies]
 criterion = "0.5"
 
+[[example]]
+name = "genealogy"
+required-features = ["petgraph-compat"]
+
 [[bench]]
 name = "bench"
 harness = false

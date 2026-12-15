@@ -82,6 +82,13 @@ impl Node {
     }
 }
 
+impl fmt::Display for Node {
+    /// Displays the node name (used e.g. by Graphviz DOT export via petgraph).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.name)
+    }
+}
+
 /// Payload of a [`Graph`] node: the structural minimum a node type must
 /// provide so that the graph algorithms (ancestry, LCA, traversal, hashing…)
 /// can work on any payload. The default payload is the domain [`Node`]; a

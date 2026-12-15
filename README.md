@@ -4,6 +4,12 @@
 
 <p align="center">🇬🇧 <b>English</b> &nbsp;·&nbsp; 🇫🇷 <a href="README.fr.md">Français</a></p>
 
+<p align="center">
+  <a href="https://crates.io/crates/mirt-core"><img src="https://img.shields.io/crates/v/mirt-core.svg" alt="crates.io version"></a>
+  <a href="https://docs.rs/mirt-core"><img src="https://docs.rs/mirt-core/badge.svg" alt="docs.rs"></a>
+  <a href="https://github.com/Ciriol/mirt/actions/workflows/ci.yml"><img src="https://github.com/Ciriol/mirt/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
+
 A Rust library for **multitrees with constraints**: a DAG in which the subgraph
 reachable from any vertex induces a tree — equivalently, no cycles, no
 "diamonds", and a unique directed path between comparable nodes
@@ -72,12 +78,16 @@ Key sources (full list with links in [docs/references.md](docs/references.md)):
 ```rust
 use mirt_core::model::{Graph, Node};
 
-let mut g = Graph::new();
+let mut g: Graph = Graph::new();
 g.add_node(Node::new(1, "root"));
 g.add_node(Node::new(2, "child"));
 g.link(1, 2).unwrap();
 assert!(g.is_ancestor(1, 2));
 ```
+
+A runnable genealogical-tree example (with Graphviz DOT export) lives in
+[`examples/genealogy.rs`](examples/genealogy.rs):
+`cargo run --example genealogy --features petgraph-compat`
 
 ## Constraints (v0.2.0)
 
@@ -117,6 +127,21 @@ behaviour, opt in with the `DateRooted` combinator:
 `Graph<DateRooted<Multitree>>` (alias-free; `DateRooted<Dag>` also works).
 Also, `Constraints::check_link` now receives the tentative endpoints:
 `fn check_link<N: NodeData, E>(g: &Graph<Self, N, E>, origin: NodeId, dest: NodeId) -> Result<(), LinkError>`.
+
+## mirt-core vs petgraph
+
+mirt-core is not a petgraph competitor — it is a **constrained** layer on top of
+the same ideas, and the `petgraph-compat` feature lets every petgraph algorithm
+run on a `&Graph`. When to pick which:
+
+| Criterion | mirt-core | petgraph |
+|---|---|---|
+| Structural invariants | enforced **at insertion time** (`link()` returns `Err` on cycle/diamond/…) | none — free graph, invariants checked on demand by algorithms |
+| Constraint sets | pluggable: `Multitree` (strict), `Dag`, combinators like `DateRooted<C>` | — (one graph type) |
+| Node payload | generic `N: NodeData` (adjacency owned through the payload) | generic `N` too |
+| Built-in algorithms | LCA / plural LCA, dominators, Dijkstra/A*, canonical hashes, meld, random generation, subtree diff/duplicate | wider algorithm catalogue (max flow, matchings, SCC, …) |
+| Ecosystem bridge | `petgraph-compat`: all petgraph `visit` traits on `&Graph` | native, mature |
+| Typical use | hierarchical structures with hard constraints, temporal trees (genealogy, phylogeny, chronologies) | general-purpose graphs |
 
 ## Generic payloads, weights, petgraph (v0.4.0)
 

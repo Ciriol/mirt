@@ -24,7 +24,7 @@ use std::collections::HashSet;
 use petgraph::Directed;
 use petgraph::visit::{
     Data, EdgeRef, GraphBase, GraphProp, IntoEdgeReferences, IntoNeighbors, IntoNeighborsDirected,
-    IntoNodeIdentifiers, NodeIndexable, Visitable,
+    IntoNodeIdentifiers, IntoNodeReferences, NodeIndexable, NodeRef, Visitable,
 };
 
 use crate::constraints::Constraints;
@@ -132,6 +132,47 @@ impl<C: Constraints, N: NodeData, E> IntoNodeIdentifiers for &Graph<C, N, E> {
     type NodeIdentifiers = std::vec::IntoIter<NodeId>;
     fn node_identifiers(self) -> Self::NodeIdentifiers {
         self.nodes().keys().copied().collect::<Vec<_>>().into_iter()
+    }
+}
+
+/// A node reference borrowed from the graph: `(id, &payload)`.
+#[derive(Debug)]
+pub struct MirtNodeRef<'a, N> {
+    /// Node id.
+    pub id: NodeId,
+    /// Node payload.
+    pub weight: &'a N,
+}
+
+// Manual impls: `&N` is always Copy, a derive would add a spurious `N: Copy` bound.
+impl<N> Clone for MirtNodeRef<'_, N> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<N> Copy for MirtNodeRef<'_, N> {}
+
+impl<N> NodeRef for MirtNodeRef<'_, N> {
+    type NodeId = NodeId;
+    type Weight = N;
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn weight(&self) -> &N {
+        self.weight
+    }
+}
+
+impl<'a, C: Constraints, N: NodeData, E> IntoNodeReferences for &'a Graph<C, N, E> {
+    type NodeRef = MirtNodeRef<'a, N>;
+    type NodeReferences = Box<dyn Iterator<Item = MirtNodeRef<'a, N>> + 'a>;
+    fn node_references(self) -> Self::NodeReferences {
+        Box::new(
+            self.nodes()
+                .iter()
+                .map(|(&id, n)| MirtNodeRef { id, weight: n }),
+        )
     }
 }
 
