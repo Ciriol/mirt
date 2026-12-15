@@ -1,11 +1,14 @@
-# Scientific references
+# Scientific references / Références scientifiques 🇬🇧🇫🇷
+
+> 🇬🇧 **English** (article titles stay in their original language) · 🇫🇷 **Français** — retour à l'[index de la doc](README.md)
 
 Every algorithm in `mirt-core` cites its source in its doc-comment; this file
-is the full, link-checked bibliography. Current version: **v0.5.0**
-(2026-12-15). Consulted 2026-12-13; additions are marked per version —
-*(v0.4.0, 2026-12-15)*: weighted shortest paths, dominators, petgraph interop;
-*(v0.5.0, 2026-12-15)*: `DateRooted<C>` opt-in constraint combinator
-(constraint rules stay out of the default `Multitree`/`Dag`).
+is the full, link-checked bibliography. / Chaque algorithme de `mirt-core` cite sa
+source dans son doc-comment ; ce fichier est la bibliographie complète et
+vérifiée (liens). Current version: **v0.5.1** (2026-12-15). Consulted
+2026-12-13; additions are marked per version — *(v0.4.0)*: weighted
+shortest paths, dominators, petgraph interop; *(v0.5.0)*: `DateRooted<C>` opt-in
+constraint combinator (domain rules stay out of the default `Multitree`/`Dag`).
 
 ## Foundations of the multitree
 

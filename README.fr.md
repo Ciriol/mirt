@@ -53,6 +53,15 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   commentaire de doc ; bibliographie complète et vérifiée (liens) dans
   [docs/references.md](docs/references.md)
 
+## Documentation
+
+La documentation utilisateur complète (en français) est dans [`docs/`](docs/) —
+[guide de démarrage](docs/guide-demarrage.md), [architecture et
+contraintes](docs/architecture.md), [catalogue des algorithmes](docs/algorithmes.md),
+[exemples](docs/exemples.md), [feuille de route](docs/roadmap.md).
+Bibliographie scientifique : [docs/references.md](docs/references.md).
+Wiki bilingue : https://github.com/Ciriol/mirt/wiki
+
 ## Références
 
 Sources clés (liste complète avec liens dans [docs/references.md](docs/references.md)) :

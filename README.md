@@ -49,6 +49,15 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
 - Scientific grounding: every algorithm cites its source in its doc-comment;
   full, link-checked bibliography in [docs/references.md](docs/references.md)
 
+## Documentation
+
+Full user documentation (French) lives in [`docs/`](docs/) —
+[getting started](docs/guide-demarrage.md), [architecture &
+constraints](docs/architecture.md), [algorithm catalogue](docs/algorithmes.md),
+[examples](docs/exemples.md), [roadmap](docs/roadmap.md). Scientific
+bibliography: [docs/references.md](docs/references.md). Wiki (bilingual):
+https://github.com/Ciriol/mirt/wiki
+
 ## References
 
 Key sources (full list with links in [docs/references.md](docs/references.md)):
