@@ -1,5 +1,7 @@
 //! # mirt-core — MIRT: **M**ultitree **I**s a **R**ecursive **T**ree
 //!
+//! 🇬🇧 English (this document) · 🇫🇷 [Version française du README / French README](https://github.com/Ciriol/mirt/blob/master/README.fr.md)
+//!
 //! A multitree is a DAG in which the subgraph reachable from any vertex induces
 //! a tree — equivalently: no cycles, no "diamonds", and a unique directed path
 //! between comparable nodes (Furnas & Zacks, CHI'94; Kirsh, CHI'94).

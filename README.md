@@ -2,6 +2,8 @@
 
 <p align="center"><i>MIRT — <b>M</b>ultitree <b>I</b>s a <b>R</b>ecursive <b>T</b>ree</i></p>
 
+<p align="center">🇬🇧 <b>English</b> &nbsp;·&nbsp; 🇫🇷 <a href="README.fr.md">Français</a></p>
+
 A Rust library for **multitrees with constraints**: a DAG in which the subgraph
 reachable from any vertex induces a tree — equivalently, no cycles, no
 "diamonds", and a unique directed path between comparable nodes

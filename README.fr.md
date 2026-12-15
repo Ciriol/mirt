@@ -1,0 +1,158 @@
+<h1 align="center">mirt-core</h1>
+
+<p align="center"><i>MIRT — <b>M</b>ultitree <b>I</b>s a <b>R</b>ecursive <b>T</b>ree<br>
+« Un multitree est un arbre récursif »</i></p>
+
+<p align="center">🇬🇧 <a href="README.md">English</a> &nbsp;·&nbsp; 🇫🇷 <b>Français</b></p>
+
+Une bibliothèque Rust pour les **multitrees à contraintes** : un DAG dans
+lequel le sous-graphe atteignable depuis chaque sommet induit un arbre —
+équivalemment : pas de cycles, pas de « diamants », et un unique chemin
+orienté entre deux nœuds comparables (Furnas & Zacks, CHI'94 ; Kirsh, CHI'94).
+
+C'est une bibliothèque **d'usage général** : le graphe est générique sur ses
+contraintes de liens, le payload de ses nœuds et le poids de ses arêtes, et la
+fonctionnalité optionnelle `petgraph-compat` le branche dans l'écosystème
+d'algorithmes de petgraph. Elle a été initialement extraite de
+[grit-rs](https://github.com/Ciriol/grit-rs) (un gestionnaire de tâches à
+base de multitree), dont le modèle de domaine est le `Node` par défaut.
+
+## Fonctionnalités
+
+- Modèle de graphe en mémoire [`Graph`], générique sur ses **contraintes de
+  liens** (`Graph<C: Constraints = Multitree>`), le **payload des nœuds**
+  (`N: NodeData = Node`) et le **poids des arêtes** (`E = ()`) : multitree strict
+  par défaut (cycles / diamants rejetés), `Graph<Dag>` pour un graphe acyclique
+  général, `Graph<Multitree, MonPayload, f64>` pour un usage général pondéré
+- Algorithmes de requête : `is_ancestor`, `paths_between`,
+  `lowest_common_ancestor` (chemin unique, strict seulement),
+  `lowest_common_ancestors` (tout DAG), `common_ancestors`,
+  `depth`/`height`/`subtree_size`
+- Plus courts chemins pondérés (`dijkstra`, `astar`) et **dominateurs**
+  (`immediate_dominators`, `dominator_chain`, `dominates`) sur tout DAG contraint
+- Fonctionnalité `petgraph-compat` : `&Graph` implémente les traits `visit` de
+  petgraph, donc tous les algorithmes de petgraph (SCC, tri topologique,
+  connectivité, flot max, …) tournent directement sur un multitree contraint
+- Manipulation : `duplicate_subtree`, `induced_subtree`, `filter`,
+  `diff_subtrees`, `meld`, `link_weighted`/`edge_weight`/`unlink`
+- Validation/ops : `check_invariants`, `has_back_edge`/`has_diamond`,
+  `topological_order`, `transitive_reduction`, `canonical_hash` /
+  `canonical_hash_fast` / `dfs_sequence_hash`, `random_multitree`
+- Helpers de domaine sur le `Node` par défaut : `status`/`backprop`,
+  `sort_children`, module `date` (parsing/formatage). La règle de grit-rs
+  « les nœuds de date restent des racines » est **optionnelle** : enveloppez
+  vos contraintes dans `DateRooted` (`Graph<DateRooted<Multitree>>`) — les
+  contraintes par défaut `Multitree`/`Dag` sont purement structurelles
+- Fondement scientifique : chaque algorithme cite sa source dans son
+  commentaire de doc ; bibliographie complète et vérifiée (liens) dans
+  [docs/references.md](docs/references.md)
+
+## Références
+
+Sources clés (liste complète avec liens dans [docs/references.md](docs/references.md)) :
+
+- Furnas, G. W. & Zacks, J. (1994). *Multitrees: Enriching and Reusing
+  Hierarchical Structure*. CHI'94. [doi:10.1145/191666.191778](https://doi.org/10.1145/191666.191778)
+- Kirsh, D. (1994). *Celebrating Interdependence*. CHI'94.
+  [PDF](https://adrenaline.ucsd.edu/kirsh/Articles/In_Process/MultiTrees.pdf)
+- Dijkstra, E. W. (1959). *A note on two problems in connexion with graphs*.
+  Numerische Mathematik 1, 269–271. [doi:10.1007/BF01386390](https://doi.org/10.1007/BF01386390)
+- Hart, P. E., Nilsson, N. J. & Raphael, B. (1968). *A Formal Basis for the
+  Heuristic Determination of Minimum Cost Paths*. IEEE TSSC 4(2), 100–107.
+  [doi:10.1109/TSSC.1968.300136](https://doi.org/10.1109/TSSC.1968.300136)
+- Cooper, K. D., Harvey, T. J. & Kennedy, K. (2001). *A Simple, Fast Dominance
+  Algorithm*. Software: Practice and Experience 31(6), 567–573.
+  [doi:10.1002/spe.185](https://doi.org/10.1002/spe.185)
+- Demaine, E. D., Langerman, S. & Price, E. (2010). *Confluently Persistent
+  Tries for Efficient Version Control*. Algorithmica 58(3), 505–520.
+  [doi:10.1007/s00453-008-9274-z](https://doi.org/10.1007/s00453-008-9274-z)
+- Lindeberg et al. (2025). *Inferring DAGs and Phylogenetic Networks from Least
+  Common Ancestors*. [arXiv:2511.07965](https://arxiv.org/abs/2511.07965)
+- Afshar, H. & Goodrich, M. T. *Exact Learning of Multitrees and Almost-Trees
+  Using Path Queries*. [arXiv:2208.04216](https://arxiv.org/abs/2208.04216)
+
+## Exemple
+
+```rust
+use mirt_core::model::{Graph, Node};
+
+let mut g = Graph::new();
+g.add_node(Node::new(1, "root"));
+g.add_node(Node::new(2, "child"));
+g.link(1, 2).unwrap();
+assert!(g.is_ancestor(1, 2));
+```
+
+## Contraintes (v0.2.0)
+
+`Graph` vaut `Graph<Multitree>` par défaut : pas de cycles, pas de diamants.
+Utilisez `Graph<Dag>` pour un graphe acyclique général où les diamants (fusions
+croisées) sont permis — dans ce cas `lowest_common_ancestor` au singulier
+n'est pas disponible, utilisez `lowest_common_ancestors` (pluriel), défini
+pour tout DAG :
+
+```rust
+use mirt_core::constraints::Dag;
+use mirt_core::model::{Graph, Node};
+
+let mut g: Graph<Dag> = Graph::new();
+// ... ajouter des nœuds, puis un diamant est accepté :
+// g.link(1, 2); g.link(1, 3); g.link(2, 4); g.link(3, 4);  // tous Ok
+let lcas = g.lowest_common_ancestors(2, 3); // vec![1]
+```
+
+Migration depuis 0.1.0 : aucune — `Graph` sans paramètre de type reste le
+multitree strict ; seul le code qui nommait explicitement le type dans une
+signature doit écrire `Graph<Multitree>`.
+
+Migration depuis 0.2.x (0.3.0, cassant) : `Graph::nodes` est désormais **privé** —
+utilisez l'accesseur en lecture seule `nodes()` ; `LinkError`, `Status` et
+`SortMode` sont `#[non_exhaustive]` (ajoutez un bras joker lors du filtrage).
+
+Migration depuis 0.3.x (0.4.0, cassant uniquement pour les impls custom de
+`Constraints`) : `Graph` devient `Graph<C = Multitree, N = Node, E = ()>` — le
+code existant `Graph` / `Graph<Dag>` est inchangé — et
+`Constraints::check_link` devient générique :
+`fn check_link<N: NodeData, E>(g: &Graph<Self, N, E>) -> Result<(), LinkError>`.
+
+Migration depuis 0.4.x (0.5.0, cassant) : la règle de grit-rs « un nœud de date
+ne peut pas être déraciné » n'est plus codée en dur dans `validate_new_link` —
+les contraintes par défaut `Multitree` et `Dag` sont désormais purement
+structurelles, et un lien dont la destination est nommée `YYYY-MM-DD` est
+accepté par défaut. Pour retrouver l'ancien comportement, choisissez
+`DateRooted` : `Graph<DateRooted<Multitree>>` (`DateRooted<Dag>` fonctionne aussi). Par ailleurs, `Constraints::check_link` reçoit désormais les
+extremités du lien : `fn check_link<N: NodeData, E>(g: &Graph<Self, N, E>,
+origin: NodeId, dest: NodeId) -> Result<(), LinkError>`.
+
+## Payloads génériques, poids, petgraph (v0.4.0)
+
+Branchez votre propre payload de nœud en implémentant `NodeData` ; les poids
+vivent sur les liens (`link_weighted`) et alimentent `dijkstra`/`astar` :
+
+```rust
+use mirt_core::model::{Graph, NodeData, NodeId};
+use mirt_core::Multitree;
+
+#[derive(Clone)]
+struct Task { id: NodeId, parents: Vec<NodeId>, children: Vec<NodeId> }
+// impl NodeData for Task { … }
+
+let mut g: Graph<Multitree, Task, f64> = Graph::new();
+// g.add_node(...); g.link_weighted(1, 2, 3.0)?;
+// let sp = g.dijkstra(1, Some(2), |a, b| g.edge_weight(a, b).copied().unwrap_or(f64::INFINITY));
+// let idom = g.immediate_dominators(1);
+```
+
+Avec la fonctionnalité `petgraph-compat`, `&Graph` implémente les traits
+`visit` de petgraph, donc les algorithmes de petgraph tournent sur le graphe
+contraint :
+
+```rust
+// cargo build --features petgraph-compat
+// use petgraph::algo::toposort;
+// let order = toposort(&g, None).unwrap();
+```
+
+## Licence
+
+MIT — identique à grit-rs.
