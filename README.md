@@ -36,7 +36,31 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
 - Domain helpers on the default `Node`: `status`/`backprop`, `sort_children`,
   date-node validation (`date` module)
 - Scientific grounding: every algorithm cites its source in its doc-comment;
-  full list in [docs/references.md](docs/references.md)
+  full, link-checked bibliography in [docs/references.md](docs/references.md)
+
+## References
+
+Key sources (full list with links in [docs/references.md](docs/references.md)):
+
+- Furnas, G. W. & Zacks, J. (1994). *Multitrees: Enriching and Reusing
+  Hierarchical Structure*. CHI'94. [doi:10.1145/191666.191778](https://doi.org/10.1145/191666.191778)
+- Kirsh, D. (1994). *Celebrating Interdependence*. CHI'94.
+  [PDF](https://adrenaline.ucsd.edu/kirsh/Articles/In_Process/MultiTrees.pdf)
+- Dijkstra, E. W. (1959). *A note on two problems in connexion with graphs*.
+  Numerische Mathematik 1, 269–271. [doi:10.1007/BF01386390](https://doi.org/10.1007/BF01386390)
+- Hart, P. E., Nilsson, N. J. & Raphael, B. (1968). *A Formal Basis for the
+  Heuristic Determination of Minimum Cost Paths*. IEEE TSSC 4(2), 100–107.
+  [doi:10.1109/TSSC.1968.300136](https://doi.org/10.1109/TSSC.1968.300136)
+- Cooper, K. D., Harvey, T. J. & Kennedy, K. (2001). *A Simple, Fast Dominance
+  Algorithm*. Software: Practice and Experience 31(6), 567–573.
+  [doi:10.1002/spe.185](https://doi.org/10.1002/spe.185)
+- Demaine, E. D., Langerman, S. & Price, E. (2010). *Confluently Persistent
+  Tries for Efficient Version Control*. Algorithmica 58(3), 505–520.
+  [doi:10.1007/s00453-008-9274-z](https://doi.org/10.1007/s00453-008-9274-z)
+- Lindeberg et al. (2025). *Inferring DAGs and Phylogenetic Networks from Least
+  Common Ancestors*. [arXiv:2511.07965](https://arxiv.org/abs/2511.07965)
+- Afshar, H. & Goodrich, M. T. *Exact Learning of Multitrees and Almost-Trees
+  Using Path Queries*. [arXiv:2208.04216](https://arxiv.org/abs/2208.04216)
 
 ## Example
 
