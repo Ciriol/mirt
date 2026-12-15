@@ -466,3 +466,22 @@ fn canonical_hash_invariant_under_renumbering() {
     g2.get_mut(2).unwrap().name = "changed".to_string();
     assert_ne!(g.canonical_hash(), g2.canonical_hash());
 }
+
+#[test]
+fn generic_index_type_u32_and_u16() {
+    use mirt_core::IndexType;
+    let mut g: Graph<Multitree, Node<u32>, (), u32> = Graph::new();
+    g.add_node(Node::new(1u32, "a"));
+    g.add_node(Node::new(2u32, "b"));
+    g.link(1, 2).unwrap();
+    assert!(g.is_ancestor(1, 2));
+    assert_eq!(g.lowest_common_ancestor(1, 2), Some(1));
+    // fresh ids saturate instead of overflowing on small int types
+    assert_eq!(u16::from_usize(70_000), u16::MAX);
+
+    let mut h: Graph<Multitree, Node<u16>, (), u16> = Graph::new();
+    h.add_node(Node::new(1u16, "x"));
+    h.add_node(Node::new(2u16, "y"));
+    h.link(1, 2).unwrap();
+    assert_eq!(h.subtree_size(1), 2);
+}

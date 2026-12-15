@@ -13,23 +13,24 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
 use crate::constraints::Constraints;
-use crate::model::{Graph, NodeData, NodeId};
+use crate::index::IndexType;
+use crate::model::{Graph, NodeData};
 
 /// Result of a shortest-path search: distances from the start and the
 /// predecessor map to reconstruct paths.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ShortestPaths {
+pub struct ShortestPaths<Ix: IndexType = i64> {
     /// `dist[n]` = shortest known cost from the start to `n`.
-    pub dist: HashMap<NodeId, f64>,
+    pub dist: HashMap<Ix, f64>,
     /// `pred[n]` = predecessor of `n` on a shortest path from the start.
-    pub pred: HashMap<NodeId, NodeId>,
+    pub pred: HashMap<Ix, Ix>,
 }
 
-impl ShortestPaths {
+impl<Ix: IndexType> ShortestPaths<Ix> {
     /// Reconstruct the path `start -> ... -> target` (both inclusive), or
     /// `None` if `target` is unreachable.
     #[must_use]
-    pub fn path_to(&self, start: NodeId, target: NodeId) -> Option<Vec<NodeId>> {
+    pub fn path_to(&self, start: Ix, target: Ix) -> Option<Vec<Ix>> {
         if target != start && !self.dist.contains_key(&target) {
             return None;
         }
@@ -49,7 +50,7 @@ fn key(cost: f64) -> Reverse<u64> {
     Reverse(cost.to_bits())
 }
 
-impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
+impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Dijkstra's algorithm from `start`. If `goal` is given, the search stops
     /// as soon as `goal` is settled. `cost(origin, dest)` gives the (non-negative)
     /// cost of each traversed link. O((V + E) log V).
@@ -57,17 +58,17 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     #[must_use]
     pub fn dijkstra(
         &self,
-        start: NodeId,
-        goal: Option<NodeId>,
-        cost: impl Fn(NodeId, NodeId) -> f64,
-    ) -> ShortestPaths {
-        let mut dist: HashMap<NodeId, f64> = HashMap::new();
-        let mut pred: HashMap<NodeId, NodeId> = HashMap::new();
+        start: Ix,
+        goal: Option<Ix>,
+        cost: impl Fn(Ix, Ix) -> f64,
+    ) -> ShortestPaths<Ix> {
+        let mut dist: HashMap<Ix, f64> = HashMap::new();
+        let mut pred: HashMap<Ix, Ix> = HashMap::new();
         if self.get(start).is_none() {
             return ShortestPaths { dist, pred };
         }
         dist.insert(start, 0.0);
-        let mut heap: BinaryHeap<(Reverse<u64>, NodeId)> = BinaryHeap::new();
+        let mut heap: BinaryHeap<(Reverse<u64>, Ix)> = BinaryHeap::new();
         heap.push((key(0.0), start));
         while let Some((Reverse(_), u)) = heap.pop() {
             if let Some(&d) = dist.get(&u) {
@@ -78,7 +79,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
                 break;
             }
             let du = dist[&u];
-            let children: Vec<NodeId> = self
+            let children: Vec<Ix> = self
                 .get(u)
                 .map(|n| n.children().to_vec())
                 .unwrap_or_default();
@@ -106,25 +107,25 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     #[must_use]
     pub fn astar(
         &self,
-        start: NodeId,
-        goal: NodeId,
-        cost: impl Fn(NodeId, NodeId) -> f64,
-        h: impl Fn(NodeId) -> f64,
-    ) -> Option<ShortestPaths> {
+        start: Ix,
+        goal: Ix,
+        cost: impl Fn(Ix, Ix) -> f64,
+        h: impl Fn(Ix) -> f64,
+    ) -> Option<ShortestPaths<Ix>> {
         if self.get(start).is_none() || self.get(goal).is_none() {
             return None;
         }
-        let mut dist: HashMap<NodeId, f64> = HashMap::new();
-        let mut pred: HashMap<NodeId, NodeId> = HashMap::new();
+        let mut dist: HashMap<Ix, f64> = HashMap::new();
+        let mut pred: HashMap<Ix, Ix> = HashMap::new();
         dist.insert(start, 0.0);
-        let mut heap: BinaryHeap<(Reverse<u64>, NodeId)> = BinaryHeap::new();
+        let mut heap: BinaryHeap<(Reverse<u64>, Ix)> = BinaryHeap::new();
         heap.push((key(h(start)), start));
         while let Some((Reverse(_), u)) = heap.pop() {
             if u == goal {
                 return Some(ShortestPaths { dist, pred });
             }
             let du = dist[&u];
-            let children: Vec<NodeId> = self
+            let children: Vec<Ix> = self
                 .get(u)
                 .map(|n| n.children().to_vec())
                 .unwrap_or_default();
@@ -168,7 +169,7 @@ mod tests {
     #[test]
     fn dijkstra_finds_shortest_cost_and_path() {
         let g = weighted_graph();
-        let cost = |a: NodeId, b: NodeId| g.edge_weight(a, b).copied().unwrap_or(f64::INFINITY);
+        let cost = |a: i64, b: i64| g.edge_weight(a, b).copied().unwrap_or(f64::INFINITY);
         let sp = g.dijkstra(1, Some(4), cost);
         assert_eq!(sp.dist[&4], 2.0); // via 2, not via 3
         assert_eq!(sp.path_to(1, 4), Some(vec![1, 2, 4]));
@@ -177,7 +178,7 @@ mod tests {
     #[test]
     fn astar_matches_dijkstra_with_zero_heuristic() {
         let g = weighted_graph();
-        let cost = |a: NodeId, b: NodeId| g.edge_weight(a, b).copied().unwrap_or(f64::INFINITY);
+        let cost = |a: i64, b: i64| g.edge_weight(a, b).copied().unwrap_or(f64::INFINITY);
         let sp = g.astar(1, 4, cost, |_| 0.0).unwrap();
         assert_eq!(sp.dist[&4], 2.0);
         assert_eq!(sp.path_to(1, 4), Some(vec![1, 2, 4]));
@@ -186,7 +187,7 @@ mod tests {
     #[test]
     fn astar_unreachable_goal_returns_none() {
         let g = weighted_graph();
-        let cost = |a: NodeId, b: NodeId| g.edge_weight(a, b).copied().unwrap_or(f64::INFINITY);
+        let cost = |a: i64, b: i64| g.edge_weight(a, b).copied().unwrap_or(f64::INFINITY);
         assert!(g.astar(4, 1, cost, |_| 0.0).is_none());
     }
 }

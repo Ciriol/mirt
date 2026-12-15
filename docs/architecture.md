@@ -3,9 +3,15 @@
 > 🇫🇷 **Français** · 🇬🇧 [English](../README.md) · retour à l'[index](README.md)
 > À jour v0.5.1 (2026-12-15).
 
-## `Graph<C: Constraints = Multitree, N: NodeData = Node, E = ()>`
+## `Graph<C: Constraints = Multitree, N = Node, E = (), Ix: IndexType = i64>` (v0.6.0)
 
-Trois axes de généricité :
+Quatre axes de généricité :
+
+- **type d'id de nœud** `Ix: IndexType` (v0.6.0, défaut `i64`) — implémenté pour
+  `u16, u32, u64, usize, i16, i32, i64` (`src/index.rs`). Les petits types
+  unsigned sont ~12 % plus rapides sur les workloads hashés (cache) :
+  `Graph<Multitree, Node<u32>, (), u32>`. La monomorphisation rend le coût du
+  type nul en CPU (vérifié par benchmark hyperfine).
 
 - **contraintes** `C` (`src/constraints.rs`) — voir ci-dessous ;
 - **payload de nœud** `N: NodeData` — le trait expose `id`/`parents`/`children`

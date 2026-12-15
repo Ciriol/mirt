@@ -7,8 +7,11 @@ use std::marker::PhantomData;
 
 use crate::constraints::{Constraints, Multitree, UniquePath};
 use crate::date::{self, parse_date};
+use crate::index::IndexType;
 
 /// Node identifier (database primary key).
+/// Historical alias: the default node id type (`i64`).
+/// Kept for backward compatibility — `Graph`s 4th parameter `Ix` defaults to it.
 pub type NodeId = i64;
 
 /// Number of hours the "day" of a date node starts after midnight.
@@ -17,9 +20,9 @@ pub const DAY_START_OFFSET_HOURS: i64 = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 /// A task node of the multitree.
-pub struct Node {
+pub struct Node<Ix: IndexType = i64> {
     /// Unique node identifier.
-    pub id: NodeId,
+    pub id: Ix,
     /// Display name (not a `YYYY-MM-DD` date unless root date node).
     pub name: String,
     /// Optional short alias.
@@ -29,14 +32,14 @@ pub struct Node {
     /// Completion time (Unix seconds), `None` if not completed.
     pub completed: Option<i64>,
     /// Parent ids. Do not mutate directly — use `Graph::link`/`unlink`.
-    pub parents: Vec<NodeId>,
+    pub parents: Vec<Ix>,
     /// Child ids. Do not mutate directly — use `Graph::link`/`unlink`.
-    pub children: Vec<NodeId>,
+    pub children: Vec<Ix>,
 }
 
-impl Node {
+impl<Ix: IndexType> Node<Ix> {
     /// Create a node with the given id and name (no links yet).
-    pub fn new(id: NodeId, name: impl Into<String>) -> Self {
+    pub fn new(id: Ix, name: impl Into<String>) -> Self {
         Node {
             id,
             name: name.into(),
@@ -82,7 +85,7 @@ impl Node {
     }
 }
 
-impl fmt::Display for Node {
+impl<Ix: IndexType> fmt::Display for Node<Ix> {
     /// Displays the node name (used e.g. by Graphviz DOT export via petgraph).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.name)
@@ -98,21 +101,21 @@ impl fmt::Display for Node {
 /// The graph owns the adjacency lists *through* the payload: `link`/`unlink`
 /// only mutate them via the `add_*`/`remove_*` methods, which keeps the
 /// constraint validation (`Constraints`) in control of every structural change.
-pub trait NodeData {
+pub trait NodeData<Ix: IndexType = i64> {
     /// Unique node identifier.
-    fn id(&self) -> NodeId;
+    fn id(&self) -> Ix;
     /// Parent ids (incoming links).
-    fn parents(&self) -> &[NodeId];
+    fn parents(&self) -> &[Ix];
     /// Child ids (outgoing links).
-    fn children(&self) -> &[NodeId];
+    fn children(&self) -> &[Ix];
     /// Append a parent id (called by `Graph::link` after validation).
-    fn add_parent(&mut self, id: NodeId);
+    fn add_parent(&mut self, id: Ix);
     /// Append a child id (called by `Graph::link` after validation).
-    fn add_child(&mut self, id: NodeId);
+    fn add_child(&mut self, id: Ix);
     /// Remove a parent id (called by `Graph::unlink`).
-    fn remove_parent(&mut self, id: NodeId);
+    fn remove_parent(&mut self, id: Ix);
     /// Remove a child id (called by `Graph::unlink`).
-    fn remove_child(&mut self, id: NodeId);
+    fn remove_child(&mut self, id: Ix);
     /// Reset all adjacency lists (used when re-inserting a cloned node).
     fn clear_links(&mut self);
     /// Domain hook: `true` for nodes that must never receive a parent
@@ -127,26 +130,26 @@ pub trait NodeData {
     fn label_hash<H: std::hash::Hasher>(&self, _state: &mut H) {}
 }
 
-impl NodeData for Node {
-    fn id(&self) -> NodeId {
+impl<Ix: IndexType> NodeData<Ix> for Node<Ix> {
+    fn id(&self) -> Ix {
         self.id
     }
-    fn parents(&self) -> &[NodeId] {
+    fn parents(&self) -> &[Ix] {
         &self.parents
     }
-    fn children(&self) -> &[NodeId] {
+    fn children(&self) -> &[Ix] {
         &self.children
     }
-    fn add_parent(&mut self, id: NodeId) {
+    fn add_parent(&mut self, id: Ix) {
         self.parents.push(id);
     }
-    fn add_child(&mut self, id: NodeId) {
+    fn add_child(&mut self, id: Ix) {
         self.children.push(id);
     }
-    fn remove_parent(&mut self, id: NodeId) {
+    fn remove_parent(&mut self, id: Ix) {
         self.parents.retain(|&p| p != id);
     }
-    fn remove_child(&mut self, id: NodeId) {
+    fn remove_child(&mut self, id: Ix) {
         self.children.retain(|&c| c != id);
     }
     fn clear_links(&mut self) {
@@ -199,7 +202,7 @@ impl Status {
 #[non_exhaustive]
 /// Link validation error. `#[non_exhaustive]`: new variants may be added in
 /// future releases without a major bump.
-pub enum LinkError {
+pub enum LinkError<Ix: IndexType = i64> {
     #[error("{}", "link already exists")]
     /// Link already exists.
     AlreadyExists,
@@ -220,7 +223,7 @@ pub enum LinkError {
     NotFound,
     #[error("{}", format!("node not found: {}", .0))]
     /// A referenced node id does not exist in the graph.
-    NodeNotFound(NodeId),
+    NodeNotFound(Ix),
 }
 
 /// A constrained DAG of nodes with directed parent -> child links.
@@ -236,24 +239,26 @@ pub enum LinkError {
 /// `Graph<Multitree, MyPayload, f64>`.
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(bound(
-    serialize = "N: serde::Serialize, E: serde::Serialize",
-    deserialize = "N: serde::Deserialize<'de>, E: serde::Deserialize<'de>"
+    serialize = "N: serde::Serialize, E: serde::Serialize, Ix: serde::Serialize",
+    deserialize = "N: serde::Deserialize<'de>, E: serde::Deserialize<'de>, Ix: serde::Deserialize<'de>"
 ))]
-pub struct Graph<C: Constraints = Multitree, N: NodeData = Node, E = ()> {
+pub struct Graph<C: Constraints = Multitree, N = Node, E = (), Ix: IndexType = i64> {
     /// Node storage. Private on purpose: mutating it directly would bypass link
     /// validation and could break the constraint invariants. Use `nodes()` to
     /// read, and `link`/`unlink`/`add_node` to modify.
-    nodes: HashMap<NodeId, N>,
+    nodes: HashMap<Ix, N>,
     /// Edge weights, keyed by `(origin, dest)`. Private for the same reason as
     /// `nodes`; use `edge_weight`/`link_weighted`/`unlink`.
-    weights: HashMap<(NodeId, NodeId), E>,
+    weights: HashMap<(Ix, Ix), E>,
     /// Constraint-set marker (zero-sized).
     #[serde(skip)]
     _constraints: PhantomData<C>,
 }
 
 // Manual impls so no `C: Clone/Debug/Default` bound leaks into generic code.
-impl<C: Constraints, N: NodeData + Clone, E: Clone> Clone for Graph<C, N, E> {
+impl<C: Constraints, N: NodeData<Ix> + Clone, E: Clone, Ix: IndexType> Clone
+    for Graph<C, N, E, Ix>
+{
     fn clone(&self) -> Self {
         Graph {
             nodes: self.nodes.clone(),
@@ -263,7 +268,9 @@ impl<C: Constraints, N: NodeData + Clone, E: Clone> Clone for Graph<C, N, E> {
     }
 }
 
-impl<C: Constraints, N: NodeData + fmt::Debug, E: fmt::Debug> fmt::Debug for Graph<C, N, E> {
+impl<C: Constraints, N: NodeData<Ix> + fmt::Debug, E: fmt::Debug, Ix: IndexType> fmt::Debug
+    for Graph<C, N, E, Ix>
+{
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Graph")
             .field("nodes", &self.nodes)
@@ -272,14 +279,19 @@ impl<C: Constraints, N: NodeData + fmt::Debug, E: fmt::Debug> fmt::Debug for Gra
     }
 }
 
-impl<C: Constraints, N: NodeData + PartialEq, E: PartialEq> PartialEq for Graph<C, N, E> {
+impl<C: Constraints, N: NodeData<Ix> + PartialEq, E: PartialEq, Ix: IndexType> PartialEq
+    for Graph<C, N, E, Ix>
+{
     fn eq(&self, other: &Self) -> bool {
         self.nodes == other.nodes && self.weights == other.weights
     }
 }
-impl<C: Constraints, N: NodeData + PartialEq, E: PartialEq> Eq for Graph<C, N, E> {}
+impl<C: Constraints, N: NodeData<Ix> + PartialEq, E: PartialEq, Ix: IndexType> Eq
+    for Graph<C, N, E, Ix>
+{
+}
 
-impl<C: Constraints, N: NodeData, E> Default for Graph<C, N, E> {
+impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Default for Graph<C, N, E, Ix> {
     fn default() -> Self {
         Graph {
             nodes: HashMap::new(),
@@ -291,18 +303,18 @@ impl<C: Constraints, N: NodeData, E> Default for Graph<C, N, E> {
 
 /// Difference between two subtrees (see [`Graph::diff_subtrees`]).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct SubtreeDiff {
+pub struct SubtreeDiff<Ix: IndexType = i64> {
     /// Nodes only in the first subtree, sorted.
-    pub only_a: Vec<NodeId>,
+    pub only_a: Vec<Ix>,
     /// Nodes only in the second subtree, sorted.
-    pub only_b: Vec<NodeId>,
+    pub only_b: Vec<Ix>,
     /// Edges only in the first subtree, sorted.
-    pub edges_only_a: Vec<(NodeId, NodeId)>,
+    pub edges_only_a: Vec<(Ix, Ix)>,
     /// Edges only in the second subtree, sorted.
-    pub edges_only_b: Vec<(NodeId, NodeId)>,
+    pub edges_only_b: Vec<(Ix, Ix)>,
 }
 
-impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
+impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Create an empty graph.
     pub fn new() -> Self {
         Graph::default()
@@ -310,18 +322,18 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
 
     /// Read-only access to the node map. Do not mutate through this reference
     /// in ways that would bypass link validation (see `link`/`unlink`).
-    pub fn nodes(&self) -> &HashMap<NodeId, N> {
+    pub fn nodes(&self) -> &HashMap<Ix, N> {
         &self.nodes
     }
 
     /// Read-only access to the edge weights, keyed by `(origin, dest)`.
-    pub fn weights(&self) -> &HashMap<(NodeId, NodeId), E> {
+    pub fn weights(&self) -> &HashMap<(Ix, Ix), E> {
         &self.weights
     }
 
     /// Weight of the `origin -> dest` link, if the link exists.
     #[must_use]
-    pub fn edge_weight(&self, origin: NodeId, dest: NodeId) -> Option<&E> {
+    pub fn edge_weight(&self, origin: Ix, dest: Ix) -> Option<&E> {
         self.weights.get(&(origin, dest))
     }
 
@@ -331,18 +343,18 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     }
 
     /// Get a node by id.
-    pub fn get(&self, id: NodeId) -> Option<&N> {
+    pub fn get(&self, id: Ix) -> Option<&N> {
         self.nodes.get(&id)
     }
 
     /// Get a mutable node by id.
-    pub fn get_mut(&mut self, id: NodeId) -> Option<&mut N> {
+    pub fn get_mut(&mut self, id: Ix) -> Option<&mut N> {
         self.nodes.get_mut(&id)
     }
 
     /// Whether `origin -> child` link exists.
     #[must_use]
-    pub fn has_child(&self, origin: NodeId, dest: NodeId) -> bool {
+    pub fn has_child(&self, origin: Ix, dest: Ix) -> bool {
         self.get(origin)
             .map(|n| n.children().contains(&dest))
             .unwrap_or(false)
@@ -350,16 +362,16 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
 
     /// All node ids, sorted by id ascending.
     #[must_use]
-    pub fn all_ids(&self) -> Vec<NodeId> {
-        let mut ids: Vec<NodeId> = self.nodes.keys().copied().collect();
+    pub fn all_ids(&self) -> Vec<Ix> {
+        let mut ids: Vec<Ix> = self.nodes.keys().copied().collect();
         ids.sort_unstable();
         ids
     }
 
     /// Root node ids (no parents), sorted by id ascending.
     #[must_use]
-    pub fn root_ids(&self) -> Vec<NodeId> {
-        let mut roots: Vec<NodeId> = self
+    pub fn root_ids(&self) -> Vec<Ix> {
+        let mut roots: Vec<Ix> = self
             .nodes
             .values()
             .filter(|n| n.parents().is_empty())
@@ -372,7 +384,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// Flat list of descendants (excluding the node itself), deduplicated and
     /// sorted by id.
     #[must_use]
-    pub fn descendant_ids(&self, id: NodeId) -> Vec<NodeId> {
+    pub fn descendant_ids(&self, id: Ix) -> Vec<Ix> {
         let mut seen = HashSet::from([id]);
         let mut out = Vec::new();
         let mut queue = VecDeque::from([id]);
@@ -393,7 +405,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// Flat list of ancestors (excluding the node itself), deduplicated and
     /// sorted by id.
     #[must_use]
-    pub fn ancestor_ids(&self, id: NodeId) -> Vec<NodeId> {
+    pub fn ancestor_ids(&self, id: Ix) -> Vec<Ix> {
         let mut seen = HashSet::from([id]);
         let mut out = Vec::new();
         let mut queue = VecDeque::from([id]);
@@ -413,7 +425,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
 
     /// Leaf descendants (excluding the node itself), sorted by id.
     #[must_use]
-    pub fn leaf_ids(&self, id: NodeId) -> Vec<NodeId> {
+    pub fn leaf_ids(&self, id: Ix) -> Vec<Ix> {
         self.descendant_ids(id)
             .into_iter()
             .filter(|&d| {
@@ -425,7 +437,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     }
 
     /// Whether `b` is reachable from `a` by following child links (early-exit BFS).
-    fn reachable(&self, a: NodeId, b: NodeId) -> bool {
+    fn reachable(&self, a: Ix, b: Ix) -> bool {
         if a == b {
             return true;
         }
@@ -454,7 +466,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// Ref: Kirsh, CHI'94 ("Celebrating Interdependence"); ancestry labeling
     /// schemes: Fraigniaud, arXiv:0909.2733 / arXiv:1407.5011.
     #[must_use]
-    pub fn is_ancestor(&self, a: NodeId, b: NodeId) -> bool {
+    pub fn is_ancestor(&self, a: Ix, b: Ix) -> bool {
         a != b && self.reachable(a, b)
     }
 
@@ -466,7 +478,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// 0 or 1; this function doubles as a path-query validation tool.
     /// Ref: arXiv:2208.04216 (learning multitrees with path queries).
     #[must_use]
-    pub fn paths_between(&self, a: NodeId, b: NodeId) -> Vec<Vec<NodeId>> {
+    pub fn paths_between(&self, a: Ix, b: Ix) -> Vec<Vec<Ix>> {
         let mut paths = Vec::new();
         let mut path = vec![a];
         let mut on_path = HashSet::from([a]);
@@ -476,11 +488,11 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
 
     fn dfs_paths(
         &self,
-        cur: NodeId,
-        b: NodeId,
-        path: &mut Vec<NodeId>,
-        on_path: &mut HashSet<NodeId>,
-        paths: &mut Vec<Vec<NodeId>>,
+        cur: Ix,
+        b: Ix,
+        path: &mut Vec<Ix>,
+        on_path: &mut HashSet<Ix>,
+        paths: &mut Vec<Vec<Ix>>,
     ) {
         if cur == b {
             paths.push(path.clone());
@@ -506,7 +518,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// node that is also an ancestor of `a` is a lowest common ancestor.
     /// Ref: Aho, Hopcroft & Ullman 1973 (LCA problem); Kirsh CHI'94.
     #[must_use]
-    pub fn lowest_common_ancestor(&self, a: NodeId, b: NodeId) -> Option<NodeId>
+    pub fn lowest_common_ancestor(&self, a: Ix, b: Ix) -> Option<Ix>
     where
         C: UniquePath,
     {
@@ -519,7 +531,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
         if self.is_ancestor(b, a) {
             return Some(b);
         }
-        let ancestors_a: HashSet<NodeId> = self.ancestor_ids(a).into_iter().collect();
+        let ancestors_a: HashSet<Ix> = self.ancestor_ids(a).into_iter().collect();
         let mut seen = HashSet::from([b]);
         let mut queue = VecDeque::from([b]);
         while let Some(cur) = queue.pop_front() {
@@ -548,7 +560,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// dichotomy of arXiv:2511.07965 (Lindeberg et al., extending Aho et al.
     /// from trees to DAGs).
     #[must_use]
-    pub fn lowest_common_ancestors(&self, a: NodeId, b: NodeId) -> Vec<NodeId> {
+    pub fn lowest_common_ancestors(&self, a: Ix, b: Ix) -> Vec<Ix> {
         if a == b {
             return self.get(a).map(|_| vec![a]).unwrap_or_default();
         }
@@ -559,8 +571,8 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
             return vec![b];
         }
         let common = self.common_ancestors(a, b);
-        let set: HashSet<NodeId> = common.iter().copied().collect();
-        let mut out: Vec<NodeId> = common
+        let set: HashSet<Ix> = common.iter().copied().collect();
+        let mut out: Vec<Ix> = common
             .into_iter()
             .filter(|&c| !set.iter().any(|&d| d != c && self.is_ancestor(c, d)))
             .collect();
@@ -570,9 +582,9 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
 
     /// Common ancestors of `a` and `b`, sorted by id.
     #[must_use]
-    pub fn common_ancestors(&self, a: NodeId, b: NodeId) -> Vec<NodeId> {
-        let aa: HashSet<NodeId> = self.ancestor_ids(a).into_iter().collect();
-        let mut out: Vec<NodeId> = self
+    pub fn common_ancestors(&self, a: Ix, b: Ix) -> Vec<Ix> {
+        let aa: HashSet<Ix> = self.ancestor_ids(a).into_iter().collect();
+        let mut out: Vec<Ix> = self
             .ancestor_ids(b)
             .into_iter()
             .filter(|x| aa.contains(x))
@@ -584,16 +596,16 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// Depth of `id`: length of the longest directed path from any root to `id`
     /// (0 for a root). Computed over a topological order (Kahn), O(V + E).
     #[must_use]
-    pub fn depth(&self, id: NodeId) -> usize {
+    pub fn depth(&self, id: Ix) -> usize {
         if self.get(id).is_none() {
             return 0;
         }
-        let mut depth: HashMap<NodeId, usize> = HashMap::new();
-        let mut indeg: HashMap<NodeId, usize> = HashMap::new();
+        let mut depth: HashMap<Ix, usize> = HashMap::new();
+        let mut indeg: HashMap<Ix, usize> = HashMap::new();
         for &n in self.nodes.keys() {
             indeg.insert(n, self.get(n).map(|x| x.parents().len()).unwrap_or(0));
         }
-        let mut queue: VecDeque<NodeId> = self
+        let mut queue: VecDeque<Ix> = self
             .nodes
             .keys()
             .copied()
@@ -623,12 +635,12 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// Height of `id`: length of the longest directed path from `id` down to a
     /// leaf (0 for a leaf). Memoized DFS, O(V + E).
     #[must_use]
-    pub fn height(&self, id: NodeId) -> usize {
-        let mut memo: HashMap<NodeId, usize> = HashMap::new();
+    pub fn height(&self, id: Ix) -> usize {
+        let mut memo: HashMap<Ix, usize> = HashMap::new();
         self.height_rec(id, &mut memo)
     }
 
-    fn height_rec(&self, id: NodeId, memo: &mut HashMap<NodeId, usize>) -> usize {
+    fn height_rec(&self, id: Ix, memo: &mut HashMap<Ix, usize>) -> usize {
         if let Some(&h) = memo.get(&id) {
             return h;
         }
@@ -650,7 +662,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
 
     /// Number of nodes in the subtree rooted at `id` (including `id`).
     #[must_use]
-    pub fn subtree_size(&self, id: NodeId) -> usize {
+    pub fn subtree_size(&self, id: Ix) -> usize {
         self.descendant_ids(id).len() + 1
     }
 
@@ -659,12 +671,12 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// itself a multitree, so the result is always valid.
     /// Ref: Wikipedia, "Multitree" (reachable subgraph induces a tree).
     #[must_use]
-    pub fn induced_subtree(&self, root: NodeId) -> Graph<C, N, E>
+    pub fn induced_subtree(&self, root: Ix) -> Graph<C, N, E, Ix>
     where
         N: Clone,
         E: Clone + Default,
     {
-        let mut sub: HashSet<NodeId> = HashSet::from([root]);
+        let mut sub: HashSet<Ix> = HashSet::from([root]);
         sub.extend(self.descendant_ids(root));
         self.filter(|n| sub.contains(&n.id()))
     }
@@ -674,7 +686,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// are preserved).
     /// Ref: Furnas & Zacks, CHI'94 (reusing hierarchical structure).
     #[must_use]
-    pub fn filter(&self, pred: impl Fn(&N) -> bool) -> Graph<C, N, E>
+    pub fn filter(&self, pred: impl Fn(&N) -> bool) -> Graph<C, N, E, Ix>
     where
         N: Clone,
         E: Clone + Default,
@@ -707,16 +719,16 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// Difference between the subtrees rooted at `a` and `b` (by node/edge sets).
     /// Ref: arXiv:2208.04216 (comparing/reconstructing multitrees).
     #[must_use]
-    pub fn diff_subtrees(&self, a: NodeId, b: NodeId) -> SubtreeDiff
+    pub fn diff_subtrees(&self, a: Ix, b: Ix) -> SubtreeDiff<Ix>
     where
         N: Clone,
         E: Clone + Default,
     {
         let sa = self.induced_subtree(a);
         let sb = self.induced_subtree(b);
-        let na: HashSet<NodeId> = sa.nodes.keys().copied().collect();
-        let nb: HashSet<NodeId> = sb.nodes.keys().copied().collect();
-        let ea: HashSet<(NodeId, NodeId)> = sa
+        let na: HashSet<Ix> = sa.nodes.keys().copied().collect();
+        let nb: HashSet<Ix> = sb.nodes.keys().copied().collect();
+        let ea: HashSet<(Ix, Ix)> = sa
             .nodes
             .values()
             .flat_map(|n| {
@@ -726,7 +738,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
                     .collect::<Vec<_>>()
             })
             .collect();
-        let eb: HashSet<(NodeId, NodeId)> = sb
+        let eb: HashSet<(Ix, Ix)> = sb
             .nodes
             .values()
             .flat_map(|n| {
@@ -736,12 +748,12 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
                     .collect::<Vec<_>>()
             })
             .collect();
-        let mut only_a: Vec<NodeId> = na.difference(&nb).copied().collect();
-        let mut only_b: Vec<NodeId> = nb.difference(&na).copied().collect();
+        let mut only_a: Vec<Ix> = na.difference(&nb).copied().collect();
+        let mut only_b: Vec<Ix> = nb.difference(&na).copied().collect();
         only_a.sort_unstable();
         only_b.sort_unstable();
-        let mut edges_only_a: Vec<(NodeId, NodeId)> = ea.difference(&eb).copied().collect();
-        let mut edges_only_b: Vec<(NodeId, NodeId)> = eb.difference(&ea).copied().collect();
+        let mut edges_only_a: Vec<(Ix, Ix)> = ea.difference(&eb).copied().collect();
+        let mut edges_only_b: Vec<(Ix, Ix)> = eb.difference(&ea).copied().collect();
         edges_only_a.sort_unstable();
         edges_only_b.sort_unstable();
         SubtreeDiff {
@@ -755,12 +767,12 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// Topological order of all nodes (Kahn's algorithm), parents before
     /// children, ties broken by ascending id. O(V + E).
     #[must_use]
-    pub fn topological_order(&self) -> Vec<NodeId> {
-        let mut indeg: HashMap<NodeId, usize> = HashMap::new();
+    pub fn topological_order(&self) -> Vec<Ix> {
+        let mut indeg: HashMap<Ix, usize> = HashMap::new();
         for &n in self.nodes.keys() {
             indeg.insert(n, self.get(n).map(|x| x.parents().len()).unwrap_or(0));
         }
-        let mut queue: Vec<NodeId> = self
+        let mut queue: Vec<Ix> = self
             .nodes
             .keys()
             .copied()
@@ -794,7 +806,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// `assert_eq!(g, g.transitive_reduction())`.
     /// Ref: Kirsh CHI'94 (no diamond ⟺ unique path).
     #[must_use]
-    pub fn transitive_reduction(&self) -> Graph<C, N, E>
+    pub fn transitive_reduction(&self) -> Graph<C, N, E, Ix>
     where
         N: Clone,
         E: Clone + Default,
@@ -862,10 +874,10 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// (name, alias) and the **sorted** labels of its children. On a tree or
     /// multitree a single post-order pass is already canonical (AHU-style), so
     /// this is the O(V + E log E) building block of the canonical hashes below.
-    fn bottom_up_labels(&self) -> HashMap<NodeId, u64> {
+    fn bottom_up_labels(&self) -> HashMap<Ix, u64> {
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
-        let mut label: HashMap<NodeId, u64> = HashMap::new();
+        let mut label: HashMap<Ix, u64> = HashMap::new();
         // topological_order is parents-first; reversed = children-first (post-order)
         for id in self.topological_order().into_iter().rev() {
             let n = &self.nodes[&id];
@@ -911,8 +923,8 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
         let label = self.bottom_up_labels();
         let mut roots = self.root_ids();
         roots.sort_by_key(|r| label[r]);
-        let mut stack: Vec<NodeId> = roots.into_iter().rev().collect();
-        let mut visited: HashSet<NodeId> = HashSet::new();
+        let mut stack: Vec<Ix> = roots.into_iter().rev().collect();
+        let mut visited: HashSet<Ix> = HashSet::new();
         let mut seq: Vec<u64> = Vec::new();
         while let Some(id) = stack.pop() {
             if !visited.insert(id) {
@@ -946,7 +958,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
         let ids = self.all_ids();
-        let mut color: HashMap<NodeId, u64> = ids
+        let mut color: HashMap<Ix, u64> = ids
             .iter()
             .map(|&id| {
                 let n = &self.nodes[&id];
@@ -956,7 +968,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
             })
             .collect();
         for _ in 0..ids.len().max(1) {
-            let mut next: HashMap<NodeId, u64> = HashMap::new();
+            let mut next: HashMap<Ix, u64> = HashMap::new();
             for &id in &ids {
                 let n = &self.nodes[&id];
                 let mut child_colors: Vec<u64> = n.children().iter().map(|c| color[c]).collect();
@@ -983,7 +995,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// exist). Structural checks are delegated to [`Constraints::check_link`];
     /// domain rules such as "date nodes stay rooted" are opt-in via
     /// [`crate::constraints::DateRooted`].
-    pub fn validate_new_link(&self, origin: NodeId, dest: NodeId) -> Result<(), LinkError>
+    pub fn validate_new_link(&self, origin: Ix, dest: Ix) -> Result<(), LinkError<Ix>>
     where
         N: Clone,
         E: Clone,
@@ -1021,7 +1033,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
 
     /// Creates a directed link origin -> dest with the default edge weight
     /// (`E::default()`) if the graph stays valid.
-    pub fn link(&mut self, origin: NodeId, dest: NodeId) -> Result<(), LinkError>
+    pub fn link(&mut self, origin: Ix, dest: Ix) -> Result<(), LinkError<Ix>>
     where
         N: Clone,
         E: Clone + Default,
@@ -1032,12 +1044,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// Creates a directed link origin -> dest carrying the weight `weight`
     /// if the graph stays valid. The weight is stored alongside the link and
     /// readable with [`Graph::edge_weight`].
-    pub fn link_weighted(
-        &mut self,
-        origin: NodeId,
-        dest: NodeId,
-        weight: E,
-    ) -> Result<(), LinkError>
+    pub fn link_weighted(&mut self, origin: Ix, dest: Ix, weight: E) -> Result<(), LinkError<Ix>>
     where
         N: Clone,
         E: Clone,
@@ -1056,7 +1063,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     }
 
     /// Removes an existing directed link (and its weight).
-    pub fn unlink(&mut self, origin: NodeId, dest: NodeId) -> Result<(), LinkError> {
+    pub fn unlink(&mut self, origin: Ix, dest: Ix) -> Result<(), LinkError<Ix>> {
         if !self.has_child(origin, dest) {
             return Err(LinkError::NotFound);
         }
@@ -1078,8 +1085,8 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
             roots.push(*self.nodes.keys().next().expect("non-empty graph"));
         }
         for r in roots {
-            let mut state: HashMap<NodeId, u8> = HashMap::new();
-            let mut stack: Vec<(NodeId, usize)> = vec![(r, 0)];
+            let mut state: HashMap<Ix, u8> = HashMap::new();
+            let mut stack: Vec<(Ix, usize)> = vec![(r, 0)];
             state.insert(r, 1);
             while let Some((cur, idx)) = stack.pop() {
                 let children = self.nodes[&cur].children().to_vec();
@@ -1108,8 +1115,8 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     #[must_use]
     pub fn has_diamond(&self) -> bool {
         for r in self.root_ids() {
-            let mut state: HashMap<NodeId, u8> = HashMap::new();
-            let mut stack: Vec<(NodeId, usize)> = vec![(r, 0)];
+            let mut state: HashMap<Ix, u8> = HashMap::new();
+            let mut stack: Vec<(Ix, usize)> = vec![(r, 0)];
             state.insert(r, 1);
             while let Some((cur, idx)) = stack.pop() {
                 let children = self.nodes[&cur].children().to_vec();
@@ -1136,7 +1143,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
 /// Domain-specific operations available when the payload is the task [`Node`]
 /// (completion status, backpropagation, name-based sorting, subtree
 /// duplication, meld).
-impl<C: Constraints, E> Graph<C, Node, E> {
+impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
     /// Deep-copies the subtree rooted at `src` and grafts the copy under
     /// `new_parent`; returns the id of the copy's root. The copy gets fresh ids
     /// (max id + 1, ...), keeps names/aliases but not completion state (a copied
@@ -1144,18 +1151,23 @@ impl<C: Constraints, E> Graph<C, Node, E> {
     /// (`validate_new_link`): cycle/diamond errors are returned unchanged.
     /// Ref: Furnas & Zacks, CHI'94 ("enriching and reusing hierarchical
     /// structure" — sharing subtrees between parents).
-    pub fn duplicate_subtree(
-        &mut self,
-        src: NodeId,
-        new_parent: NodeId,
-    ) -> Result<NodeId, LinkError>
+    pub fn duplicate_subtree(&mut self, src: Ix, new_parent: Ix) -> Result<Ix, LinkError<Ix>>
     where
         E: Clone + Default,
     {
         let members = self.induced_subtree(src);
-        let mut id_map: HashMap<NodeId, NodeId> = HashMap::new();
-        let first_new = self.nodes.keys().copied().max().unwrap_or(0) + 1;
-        for (new_id, old) in (first_new..).zip(members.all_ids()) {
+        let mut id_map: HashMap<Ix, Ix> = HashMap::new();
+        let first_new = Ix::from_usize(
+            self.nodes
+                .keys()
+                .copied()
+                .map(|k| k.to_usize())
+                .max()
+                .unwrap_or(0)
+                + 1,
+        );
+        for (k, old) in members.all_ids().into_iter().enumerate() {
+            let new_id = Ix::from_usize(first_new.to_usize() + k);
             id_map.insert(old, new_id);
         }
         // The copy gets fresh ids, so the graft link cannot create a cycle or a
@@ -1191,19 +1203,28 @@ impl<C: Constraints, E> Graph<C, Node, E> {
     /// unchanged and the error is returned.
     /// Ref: Demaine et al., "Confluently Persistent Tries" (meld operation),
     /// here constrained to keep the no-diamond property.
-    pub fn meld(&mut self, other: &Graph<C, Node, E>) -> Result<(), LinkError>
+    pub fn meld(&mut self, other: &Graph<C, Node<Ix>, E, Ix>) -> Result<(), LinkError<Ix>>
     where
         C: UniquePath,
         E: Clone + Default,
     {
         let mut clone = self.clone();
-        let mut id_map: HashMap<NodeId, NodeId> = HashMap::new();
+        let mut id_map: HashMap<Ix, Ix> = HashMap::new();
         for (&id, n) in &other.nodes {
             let new_id = if clone.nodes.contains_key(&id) {
                 id
             } else {
-                let nid = clone.nodes.keys().copied().max().unwrap_or(0) + 1;
-                clone.add_node(Node {
+                let nid = Ix::from_usize(
+                    clone
+                        .nodes
+                        .keys()
+                        .copied()
+                        .map(|k| k.to_usize())
+                        .max()
+                        .unwrap_or(0)
+                        + 1,
+                );
+                clone.add_node(Node::<Ix> {
                     id: nid,
                     name: n.name.clone(),
                     alias: n.alias.clone(),
@@ -1227,7 +1248,7 @@ impl<C: Constraints, E> Graph<C, Node, E> {
 
     /// status (see source).
     #[must_use]
-    pub fn status(&self, id: NodeId) -> Status {
+    pub fn status(&self, id: Ix) -> Status {
         let Some(n) = self.get(id) else {
             return Status::Inactive;
         };
@@ -1250,13 +1271,13 @@ impl<C: Constraints, E> Graph<C, Node, E> {
     /// child's completion time); otherwise it is not completed. Returns the
     /// list of (node id, new completed value) updates and applies them to
     /// the in-memory graph.
-    pub fn backprop(&mut self, start: NodeId) -> Vec<(NodeId, Option<i64>)> {
-        let mut ancestors: HashSet<NodeId> = HashSet::from([start]);
+    pub fn backprop(&mut self, start: Ix) -> Vec<(Ix, Option<i64>)> {
+        let mut ancestors: HashSet<Ix> = HashSet::from([start]);
         ancestors.extend(self.ancestor_ids(start));
 
         // Kahn leaves-first over the ancestor subgraph: a node is ready once
         // all its children that are themselves ancestors have been processed.
-        let mut child_count: HashMap<NodeId, usize> = HashMap::new();
+        let mut child_count: HashMap<Ix, usize> = HashMap::new();
         for &a in &ancestors {
             let n = &self.nodes[&a];
             child_count.insert(
@@ -1264,12 +1285,12 @@ impl<C: Constraints, E> Graph<C, Node, E> {
                 n.children.iter().filter(|c| ancestors.contains(c)).count(),
             );
         }
-        let mut queue: VecDeque<NodeId> = child_count
+        let mut queue: VecDeque<Ix> = child_count
             .iter()
             .filter(|(_, c)| **c == 0)
             .map(|(id, _)| *id)
             .collect();
-        let mut order: Vec<NodeId> = Vec::new();
+        let mut order: Vec<Ix> = Vec::new();
         while let Some(n) = queue.pop_front() {
             order.push(n);
             if let Some(node) = self.get(n) {
@@ -1316,12 +1337,12 @@ impl<C: Constraints, E> Graph<C, Node, E> {
     /// Sorts every node's children according to the given sort mode.
     pub fn sort_children(&mut self, mode: crate::sort::SortMode) {
         use crate::sort::SortMode;
-        let names: HashMap<NodeId, String> = self
+        let names: HashMap<Ix, String> = self
             .nodes
             .iter()
             .map(|(k, v)| (*k, v.name.clone()))
             .collect();
-        let ranks: HashMap<NodeId, u8> = self
+        let ranks: HashMap<Ix, u8> = self
             .nodes
             .keys()
             .map(|&id| {

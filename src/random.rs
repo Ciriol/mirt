@@ -4,8 +4,9 @@
 //! neighbouring random model; here we sample a valid multitree directly by
 //! rejection (each candidate link must pass [`crate::model::Graph::validate_new_link`]).
 
-use crate::constraints::Dag;
-use crate::model::{Graph, Node, NodeId};
+use crate::constraints::{Dag, Multitree};
+use crate::index::IndexType;
+use crate::model::{Graph, Node};
 
 /// xorshift64* PRNG (deterministic, no external dependency).
 struct Rng(u64);
@@ -29,16 +30,20 @@ impl Rng {
 /// Generates a random valid multitree with `n` nodes (ids 1..=n): for each
 /// pair i < j, a link i -> j is attempted with probability `p` and kept only if
 /// it preserves the multitree invariants (no cycle, no diamond).
-pub fn random_multitree(n: usize, p: f64, seed: u64) -> Graph {
-    let mut g = Graph::new();
+pub fn random_multitree<Ix: IndexType>(
+    n: usize,
+    p: f64,
+    seed: u64,
+) -> Graph<Multitree, Node<Ix>, (), Ix> {
+    let mut g: Graph<Multitree, Node<Ix>, (), Ix> = Graph::new();
     for i in 1..=n {
-        g.add_node(Node::new(i as NodeId, format!("n{i}")));
+        g.add_node(Node::new(Ix::from_usize(i), format!("n{i}")));
     }
     let mut rng = Rng(seed | 1);
     for i in 1..=n {
         for j in (i + 1)..=n {
             if rng.f64() < p {
-                let _ = g.link(i as NodeId, j as NodeId);
+                let _ = g.link(Ix::from_usize(i), Ix::from_usize(j));
             }
         }
     }
@@ -49,17 +54,17 @@ pub fn random_multitree(n: usize, p: f64, seed: u64) -> Graph {
 /// constraints: each pair i < j gets a link i -> j with probability `p`.
 /// Edges only go from lower to higher ids, so the result is acyclic by
 /// construction; diamonds are allowed (unlike [`random_multitree`]).
-pub fn random_dag(n: usize, p: f64, seed: u64) -> Graph<Dag> {
-    let mut g: Graph<Dag> = Graph::new();
+pub fn random_dag<Ix: IndexType>(n: usize, p: f64, seed: u64) -> Graph<Dag, Node<Ix>, (), Ix> {
+    let mut g: Graph<Dag, Node<Ix>, (), Ix> = Graph::new();
     for i in 1..=n {
-        g.add_node(Node::new(i as NodeId, format!("n{i}")));
+        g.add_node(Node::new(Ix::from_usize(i), format!("n{i}")));
     }
     let mut rng = Rng(seed | 1);
     for i in 1..=n {
         for j in (i + 1)..=n {
             if rng.f64() < p {
                 // i < j: can never create a cycle, so link() always succeeds
-                let _ = g.link(i as NodeId, j as NodeId);
+                let _ = g.link(Ix::from_usize(i), Ix::from_usize(j));
             }
         }
     }
@@ -74,7 +79,7 @@ mod tests {
     #[test]
     fn generated_graph_is_a_valid_multitree() {
         for seed in 1..=20 {
-            let g = random_multitree(30, 0.15, seed);
+            let g = random_multitree::<i64>(30, 0.15, seed);
             assert!(
                 g.check_invariants().is_empty(),
                 "seed {seed}: {:?}",
@@ -86,8 +91,8 @@ mod tests {
 
     #[test]
     fn generator_is_deterministic() {
-        let a = random_multitree(10, 0.3, 42);
-        let b = random_multitree(10, 0.3, 42);
+        let a = random_multitree::<i64>(10, 0.3, 42);
+        let b = random_multitree::<i64>(10, 0.3, 42);
         assert_eq!(a.topological_order(), b.topological_order());
         assert_eq!(a.check_invariants(), b.check_invariants());
     }
@@ -95,12 +100,12 @@ mod tests {
     #[test]
     fn generated_dag_is_acyclic_and_deterministic() {
         for seed in 1..=20 {
-            let d = random_dag(30, 0.15, seed);
+            let d = random_dag::<i64>(30, 0.15, seed);
             assert!(!d.has_back_edge(), "seed {seed}: cycle in random DAG");
             assert_eq!(d.topological_order().len(), 30);
         }
-        let a = random_dag(10, 0.3, 42);
-        let b = random_dag(10, 0.3, 42);
+        let a = random_dag::<i64>(10, 0.3, 42);
+        let b = random_dag::<i64>(10, 0.3, 42);
         assert_eq!(a.topological_order(), b.topological_order());
         assert_eq!(a.canonical_hash(), b.canonical_hash());
     }

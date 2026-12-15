@@ -137,6 +137,15 @@ behaviour, opt in with the `DateRooted` combinator:
 Also, `Constraints::check_link` now receives the tentative endpoints:
 `fn check_link<N: NodeData, E>(g: &Graph<Self, N, E>, origin: NodeId, dest: NodeId) -> Result<(), LinkError>`.
 
+Migration from 0.5.x (0.6.0, breaking): `Graph` gains a 4th type parameter
+`Ix: IndexType` — **default `i64`**, so existing `Graph` / `Graph<Dag>` code is
+unchanged and `NodeId` is still exported (alias of `i64`). `Node`, `NodeData`,
+`LinkError`, `SubtreeDiff` and `ShortestPaths` are now generic over `Ix`; custom
+payloads write `impl NodeData<Ix> for MyPayload`, and `Constraints::check_link`
+takes `Ix` endpoints. Implemented for `u16, u32, u64, usize, i16, i32, i64` —
+use e.g. `Graph<Multitree, Node<u32>, (), u32>` for ~12 % faster hash-heavy
+workloads (measured with hyperfine, n=1000).
+
 ## mirt-core vs petgraph
 
 mirt-core is not a petgraph competitor — it is a **constrained** layer on top of

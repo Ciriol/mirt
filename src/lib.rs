@@ -35,6 +35,7 @@
 pub mod constraints;
 pub mod date;
 pub mod dominators;
+pub mod index;
 pub mod model;
 #[cfg(feature = "petgraph-compat")]
 pub mod petgraph_compat;
@@ -43,5 +44,6 @@ pub mod shortest_path;
 pub mod sort;
 
 pub use constraints::{Constraints, Dag, DateRooted, Multitree, UniquePath};
+pub use index::IndexType;
 pub use model::{Graph, LinkError, Node, NodeData, NodeId, Status};
 pub use shortest_path::ShortestPaths;

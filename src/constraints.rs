@@ -20,7 +20,8 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use crate::model::{Graph, LinkError, NodeData, NodeId};
+use crate::index::IndexType;
+use crate::model::{Graph, LinkError, NodeData};
 
 /// A set of constraints checked when a link is added.
 ///
@@ -31,11 +32,11 @@ use crate::model::{Graph, LinkError, NodeData, NodeId};
 /// the *wrapper's* graph), the node payload `N` and the edge weight `E`.
 pub trait Constraints: Sized + 'static {
     /// Validate the tentative graph state (edge `origin -> dest` already added).
-    fn check_link<G: Constraints, N: NodeData, E>(
-        g: &Graph<G, N, E>,
-        origin: NodeId,
-        dest: NodeId,
-    ) -> Result<(), LinkError>;
+    fn check_link<G: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
+        g: &Graph<G, N, E, Ix>,
+        origin: Ix,
+        dest: Ix,
+    ) -> Result<(), LinkError<Ix>>;
 }
 
 /// Marker trait for constraint sets that guarantee a **unique directed path**
@@ -51,11 +52,11 @@ pub trait UniquePath: Constraints {}
 pub struct Multitree;
 
 impl Constraints for Multitree {
-    fn check_link<G: Constraints, N: NodeData, E>(
-        g: &Graph<G, N, E>,
-        _origin: NodeId,
-        _dest: NodeId,
-    ) -> Result<(), LinkError> {
+    fn check_link<G: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
+        g: &Graph<G, N, E, Ix>,
+        _origin: Ix,
+        _dest: Ix,
+    ) -> Result<(), LinkError<Ix>> {
         if g.has_back_edge() {
             return Err(LinkError::Cycle);
         }
@@ -75,11 +76,11 @@ impl UniquePath for Multitree {}
 pub struct Dag;
 
 impl Constraints for Dag {
-    fn check_link<G: Constraints, N: NodeData, E>(
-        g: &Graph<G, N, E>,
-        _origin: NodeId,
-        _dest: NodeId,
-    ) -> Result<(), LinkError> {
+    fn check_link<G: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
+        g: &Graph<G, N, E, Ix>,
+        _origin: Ix,
+        _dest: Ix,
+    ) -> Result<(), LinkError<Ix>> {
         if g.has_back_edge() {
             return Err(LinkError::Cycle);
         }
@@ -136,11 +137,11 @@ impl<C> PartialEq for DateRooted<C> {
 impl<C> Eq for DateRooted<C> {}
 
 impl<C: Constraints> Constraints for DateRooted<C> {
-    fn check_link<G: Constraints, N: NodeData, E>(
-        g: &Graph<G, N, E>,
-        origin: NodeId,
-        dest: NodeId,
-    ) -> Result<(), LinkError> {
+    fn check_link<G: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
+        g: &Graph<G, N, E, Ix>,
+        origin: Ix,
+        dest: Ix,
+    ) -> Result<(), LinkError<Ix>> {
         if g.get(dest).is_some_and(|n| n.is_date_node()) {
             return Err(LinkError::CannotUnrootDateNode);
         }

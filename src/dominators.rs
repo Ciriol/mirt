@@ -15,23 +15,24 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::constraints::Constraints;
-use crate::model::{Graph, NodeData, NodeId};
+use crate::index::IndexType;
+use crate::model::{Graph, NodeData};
 
-impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
+impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Immediate dominators of every node reachable from `root`.
     /// `idom(root) == root`; unreachable nodes are absent from the map.
     /// Ref: Cooper, Harvey & Kennedy 2001.
     #[must_use]
-    pub fn immediate_dominators(&self, root: NodeId) -> HashMap<NodeId, NodeId> {
+    pub fn immediate_dominators(&self, root: Ix) -> HashMap<Ix, Ix> {
         // Reachable set + post-order from root.
-        let mut post: Vec<NodeId> = Vec::new();
-        let mut visited: HashSet<NodeId> = HashSet::new();
+        let mut post: Vec<Ix> = Vec::new();
+        let mut visited: HashSet<Ix> = HashSet::new();
         if self.get(root).is_some() {
             // iterative DFS recording post-order
-            let mut stack: Vec<(NodeId, usize)> = vec![(root, 0)];
+            let mut stack: Vec<(Ix, usize)> = vec![(root, 0)];
             visited.insert(root);
             while let Some((cur, idx)) = stack.pop() {
-                let children: Vec<NodeId> = self
+                let children: Vec<Ix> = self
                     .get(cur)
                     .map(|n| n.children().to_vec())
                     .unwrap_or_default();
@@ -47,11 +48,10 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
             }
         }
         // Reverse post-order and its index (used to walk "up" the dominator tree).
-        let rpo: Vec<NodeId> = post.iter().rev().copied().collect();
-        let rpo_index: HashMap<NodeId, usize> =
-            rpo.iter().enumerate().map(|(i, &n)| (n, i)).collect();
+        let rpo: Vec<Ix> = post.iter().rev().copied().collect();
+        let rpo_index: HashMap<Ix, usize> = rpo.iter().enumerate().map(|(i, &n)| (n, i)).collect();
 
-        let mut idom: HashMap<NodeId, NodeId> = HashMap::new();
+        let mut idom: HashMap<Ix, Ix> = HashMap::new();
         if rpo.is_empty() {
             return idom;
         }
@@ -61,11 +61,11 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
             changed = false;
             for &b in rpo.iter().skip(1) {
                 // first processed predecessor
-                let preds: Vec<NodeId> = self
+                let preds: Vec<Ix> = self
                     .get(b)
                     .map(|n| n.parents().to_vec())
                     .unwrap_or_default();
-                let mut new_idom: Option<NodeId> = None;
+                let mut new_idom: Option<Ix> = None;
                 for &p in &preds {
                     if !rpo_index.contains_key(&p) {
                         continue; // unreachable from root
@@ -91,7 +91,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// All dominators of `node` (from `root` down to `node`), or `None` if
     /// `node` is unreachable from `root`.
     #[must_use]
-    pub fn dominator_chain(&self, root: NodeId, node: NodeId) -> Option<Vec<NodeId>> {
+    pub fn dominator_chain(&self, root: Ix, node: Ix) -> Option<Vec<Ix>> {
         self.get(node)?;
         let idom = self.immediate_dominators(root);
         if !idom.contains_key(&node) {
@@ -109,7 +109,7 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
 
     /// Whether `a` dominates `b` (every path `root -> b` passes through `a`).
     #[must_use]
-    pub fn dominates(&self, root: NodeId, a: NodeId, b: NodeId) -> bool {
+    pub fn dominates(&self, root: Ix, a: Ix, b: Ix) -> bool {
         match self.dominator_chain(root, b) {
             Some(chain) => chain.contains(&a),
             None => false,
@@ -118,11 +118,11 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
 
     fn intersect_dom(
         &self,
-        mut a: NodeId,
-        mut b: NodeId,
-        idom: &HashMap<NodeId, NodeId>,
-        rpo_index: &HashMap<NodeId, usize>,
-    ) -> NodeId {
+        mut a: Ix,
+        mut b: Ix,
+        idom: &HashMap<Ix, Ix>,
+        rpo_index: &HashMap<Ix, usize>,
+    ) -> Ix {
         while a != b {
             while rpo_index[&a] > rpo_index[&b] {
                 a = idom[&a];
