@@ -109,7 +109,9 @@ pub trait NodeData {
     /// Reset all adjacency lists (used when re-inserting a cloned node).
     fn clear_links(&mut self);
     /// Domain hook: `true` for nodes that must never receive a parent
-    /// (date nodes). Default `false` for generic payloads.
+    /// (date nodes). Only consulted by the opt-in
+    /// [`crate::constraints::DateRooted`] constraint combinator.
+    /// Default `false` for generic payloads.
     fn is_date_node(&self) -> bool {
         false
     }
@@ -870,8 +872,8 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
         label
     }
 
-    /// Fast canonical hash: a **single** bottom-up pass (see
-    /// [`Graph::bottom_up_labels`]) instead of iterating WL to a fixpoint.
+    /// Fast canonical hash: a **single** bottom-up pass (one
+    /// `bottom_up_labels` traversal) instead of iterating WL to a fixpoint.
     /// Same invariance as [`Graph::canonical_hash`] (under id renumbering and
     /// child order) at O(V + E log E) instead of O(rounds · (V + E)).
     #[must_use]
@@ -969,9 +971,11 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
         h.finish()
     }
 
-    /// Checks whether adding `origin -> dest` keeps the graph a valid
-    /// multitree (no cycle, no diamond, dest is not a date node, link does
-    /// not already exist).
+    /// Checks whether adding `origin -> dest` keeps the graph valid under
+    /// its constraint set `C` (no cycle, no diamond, …, link does not already
+    /// exist). Structural checks are delegated to [`Constraints::check_link`];
+    /// domain rules such as "date nodes stay rooted" are opt-in via
+    /// [`crate::constraints::DateRooted`].
     pub fn validate_new_link(&self, origin: NodeId, dest: NodeId) -> Result<(), LinkError>
     where
         N: Clone,
@@ -992,11 +996,8 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
         if self.has_child(origin, dest) {
             return Err(LinkError::AlreadyExists);
         }
-        if self.nodes[&dest].is_date_node() {
-            return Err(LinkError::CannotUnrootDateNode);
-        }
 
-        // Tentatively add the edge and run the global checks.
+        // Tentatively add the edge and run the constraint checks.
         let mut g = self.clone();
         g.nodes
             .get_mut(&origin)
@@ -1006,9 +1007,9 @@ impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
             .get_mut(&dest)
             .expect("dest in graph")
             .add_parent(origin);
-        // Constraint-specific global checks (cycle always; diamond only
-        // under the strict multitree constraints).
-        C::check_link(&g)
+        // Constraint-specific checks (cycle always; diamond only under the
+        // strict multitree constraints; date-node rule only under DateRooted).
+        C::check_link(&g, origin, dest)
     }
 
     /// Creates a directed link origin -> dest with the default edge weight
@@ -1553,9 +1554,22 @@ mod tests {
     }
 
     #[test]
-    fn date_node_cannot_be_unrooted() {
+    fn date_node_link_allowed_by_default() {
+        // The default `Multitree` constraints are purely structural: a node
+        // named like a date is an ordinary node unless `DateRooted` is used.
         let mut g = graph_with(&[], &[(1, "2020-11-10"), (2, "task")]);
+        assert!(g.link(2, 1).is_ok());
+    }
+
+    #[test]
+    fn date_node_cannot_be_unrooted_under_date_rooted() {
+        use crate::constraints::DateRooted;
+        let mut g: Graph<DateRooted<Multitree>> = Graph::new();
+        g.add_node(node(1, "2020-11-10"));
+        g.add_node(node(2, "task"));
         assert_eq!(g.link(2, 1), Err(LinkError::CannotUnrootDateNode));
+        // ...but linking *from* the date node is fine.
+        assert!(g.link(1, 2).is_ok());
     }
 
     #[test]

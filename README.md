@@ -34,7 +34,10 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   `topological_order`, `transitive_reduction`, `canonical_hash` /
   `canonical_hash_fast` / `dfs_sequence_hash`, `random_multitree`
 - Domain helpers on the default `Node`: `status`/`backprop`, `sort_children`,
-  date-node validation (`date` module)
+  `date` module (parsing/formatting). The grit-rs rule "date nodes stay
+  rooted" is **opt-in**: wrap your constraints in `DateRooted`
+  (`Graph<DateRooted<Multitree>>`) — the default `Multitree`/`Dag` are purely
+  structural
 - Scientific grounding: every algorithm cites its source in its doc-comment;
   full, link-checked bibliography in [docs/references.md](docs/references.md)
 
@@ -103,6 +106,15 @@ Migration from 0.3.x (0.4.0, breaking only for custom `Constraints` impls):
 `Graph` is now `Graph<C = Multitree, N = Node, E = ()>` — existing
 `Graph` / `Graph<Dag>` code is unchanged — and `Constraints::check_link` is
 generic: `fn check_link<N: NodeData, E>(g: &Graph<Self, N, E>) -> Result<(), LinkError>`.
+
+Migration from 0.4.x (0.5.0, breaking): the grit-rs "date node cannot be
+unrooted" rule is no longer hard-coded in `validate_new_link` — the default
+`Multitree` and `Dag` constraints are now purely structural, and a link whose
+destination is named `YYYY-MM-DD` is accepted by default. To keep the old
+behaviour, opt in with the `DateRooted` combinator:
+`Graph<DateRooted<Multitree>>` (alias-free; `DateRooted<Dag>` also works).
+Also, `Constraints::check_link` now receives the tentative endpoints:
+`fn check_link<N: NodeData, E>(g: &Graph<Self, N, E>, origin: NodeId, dest: NodeId) -> Result<(), LinkError>`.
 
 ## Generic payloads, weights, petgraph (v0.4.0)
 

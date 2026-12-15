@@ -12,7 +12,9 @@
 //! over the link constraints, the node payload ([`model::NodeData`]) and the
 //! edge weight, and the optional `petgraph-compat` feature plugs `&Graph` into
 //! the petgraph algorithm ecosystem. The crate was originally extracted from
-//! the `grit-rs` task manager, whose domain model is the default [`model::Node`].
+//! the `grit-rs` task manager, whose domain model is the default [`model::Node`] —
+//! including its "date nodes stay rooted" rule, which is **opt-in** here via
+//! [`constraints::DateRooted`] (`Graph<DateRooted<Multitree>>`).
 //!
 //! Scientific references: `docs/references.md`.
 //!
@@ -38,6 +40,6 @@ pub mod random;
 pub mod shortest_path;
 pub mod sort;
 
-pub use constraints::{Constraints, Dag, Multitree, UniquePath};
+pub use constraints::{Constraints, Dag, DateRooted, Multitree, UniquePath};
 pub use model::{Graph, LinkError, Node, NodeData, NodeId, Status};
 pub use shortest_path::ShortestPaths;
