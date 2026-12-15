@@ -807,6 +807,83 @@ impl<C: Constraints> Graph<C> {
         Ok(())
     }
 
+    /// One bottom-up pass of WL-style labelling: each node's label hashes its
+    /// (name, alias) and the **sorted** labels of its children. On a tree or
+    /// multitree a single post-order pass is already canonical (AHU-style), so
+    /// this is the O(V + E log E) building block of the canonical hashes below.
+    fn bottom_up_labels(&self) -> HashMap<NodeId, u64> {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+        let mut label: HashMap<NodeId, u64> = HashMap::new();
+        // topological_order is parents-first; reversed = children-first (post-order)
+        for id in self.topological_order().into_iter().rev() {
+            let n = &self.nodes[&id];
+            let mut h = DefaultHasher::new();
+            n.name.hash(&mut h);
+            n.alias.hash(&mut h);
+            let mut child_labels: Vec<u64> = n.children.iter().map(|c| label[c]).collect();
+            child_labels.sort_unstable();
+            child_labels.hash(&mut h);
+            label.insert(id, h.finish());
+        }
+        label
+    }
+
+    /// Fast canonical hash: a **single** bottom-up pass (see
+    /// [`Graph::bottom_up_labels`]) instead of iterating WL to a fixpoint.
+    /// Same invariance as [`Graph::canonical_hash`] (under id renumbering and
+    /// child order) at O(V + E log E) instead of O(rounds · (V + E)).
+    #[must_use]
+    pub fn canonical_hash_fast(&self) -> u64 {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+        let label = self.bottom_up_labels();
+        let mut finals: Vec<u64> = label.values().copied().collect();
+        finals.sort_unstable();
+        let mut h = DefaultHasher::new();
+        finals.hash(&mut h);
+        h.finish()
+    }
+
+    /// DFS-sequence hash: pre-order traversal from the roots (sorted by label),
+    /// emitting one number per visited node = hash(label, child count) — a
+    /// straight chain yields a simple monotonic run, a bifurcation is marked by
+    /// the child count > 1, leaves by 0. The hash of the full sequence is the
+    /// structural fingerprint. Requires a unique path between comparable nodes
+    /// (the multitree unfolding is then a finite tree).
+    #[must_use]
+    pub fn dfs_sequence_hash(&self) -> u64
+    where
+        C: UniquePath,
+    {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+        let label = self.bottom_up_labels();
+        let mut roots = self.root_ids();
+        roots.sort_by_key(|r| label[r]);
+        let mut stack: Vec<NodeId> = roots.into_iter().rev().collect();
+        let mut visited: HashSet<NodeId> = HashSet::new();
+        let mut seq: Vec<u64> = Vec::new();
+        while let Some(id) = stack.pop() {
+            if !visited.insert(id) {
+                continue; // cross-link: already encoded once via its label
+            }
+            let n = &self.nodes[&id];
+            let mut h = DefaultHasher::new();
+            label[&id].hash(&mut h);
+            n.children.len().hash(&mut h);
+            seq.push(h.finish());
+            let mut kids = n.children.clone();
+            kids.sort_by_key(|c| label[c]);
+            for c in kids.into_iter().rev() {
+                stack.push(c);
+            }
+        }
+        let mut h = DefaultHasher::new();
+        seq.hash(&mut h);
+        h.finish()
+    }
+
     /// Canonical hash of the multitree, invariant under node-id renumbering:
     /// 1-WL (Weisfeiler-Lehman) colour refinement — initial colour = (name,
     /// alias), then each round hashes the node's colour with the sorted
@@ -1550,6 +1627,53 @@ mod tests {
         let _ = d2.link(1, 5); // in the union, 1->5 plus 1->2->4->5 = diamond
         assert!(c.meld(&d2).is_err());
         assert_eq!(c.all_ids(), before);
+    }
+
+    #[test]
+    fn fast_and_dfs_hashes_invariant_under_renumbering() {
+        let g = p1_graph();
+        let mut h: Graph = Graph::new();
+        for (&id, n) in g.nodes() {
+            let mut n2 = n.clone();
+            n2.id = id + 100;
+            n2.parents = n.parents.iter().map(|p| p + 100).collect();
+            n2.children = n.children.iter().map(|c| c + 100).collect();
+            h.add_node(n2);
+        }
+        assert_eq!(g.canonical_hash_fast(), h.canonical_hash_fast());
+        assert_eq!(g.dfs_sequence_hash(), h.dfs_sequence_hash());
+        assert_eq!(g.canonical_hash(), h.canonical_hash());
+    }
+
+    #[test]
+    fn fast_and_dfs_hashes_distinguish_structures() {
+        // same names, different topology: chain vs star
+        let mut chain: Graph = Graph::new();
+        for i in 1..=4 {
+            chain.add_node(node(i, "x"));
+        }
+        chain.link(1, 2).unwrap();
+        chain.link(2, 3).unwrap();
+        chain.link(3, 4).unwrap();
+        let mut star: Graph = Graph::new();
+        for i in 1..=4 {
+            star.add_node(node(i, "x"));
+        }
+        star.link(1, 2).unwrap();
+        star.link(1, 3).unwrap();
+        star.link(1, 4).unwrap();
+        assert_ne!(chain.canonical_hash_fast(), star.canonical_hash_fast());
+        assert_ne!(chain.dfs_sequence_hash(), star.dfs_sequence_hash());
+        // child order must not matter
+        let mut star2: Graph = Graph::new();
+        for i in 1..=4 {
+            star2.add_node(node(i, "x"));
+        }
+        star2.link(1, 4).unwrap();
+        star2.link(1, 3).unwrap();
+        star2.link(1, 2).unwrap();
+        assert_eq!(star.canonical_hash_fast(), star2.canonical_hash_fast());
+        assert_eq!(star.dfs_sequence_hash(), star2.dfs_sequence_hash());
     }
 
     #[test]

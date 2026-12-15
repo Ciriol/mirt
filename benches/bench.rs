@@ -37,6 +37,12 @@ fn bench_queries(c: &mut Criterion) {
 fn bench_structure(c: &mut Criterion) {
     let g = random_multitree(1000, 0.02, 7);
     c.bench_function("canonical_hash (n=1000)", |b| b.iter(|| g.canonical_hash()));
+    c.bench_function("canonical_hash_fast (n=1000)", |b| {
+        b.iter(|| g.canonical_hash_fast())
+    });
+    c.bench_function("dfs_sequence_hash (n=1000)", |b| {
+        b.iter(|| g.dfs_sequence_hash())
+    });
     c.bench_function("transitive_reduction (n=1000)", |b| {
         b.iter(|| g.transitive_reduction())
     });
