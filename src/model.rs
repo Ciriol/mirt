@@ -82,6 +82,78 @@ impl Node {
     }
 }
 
+/// Payload of a [`Graph`] node: the structural minimum a node type must
+/// provide so that the graph algorithms (ancestry, LCA, traversal, hashing…)
+/// can work on any payload. The default payload is the domain [`Node`]; a
+/// general-purpose user can plug its own type (e.g. `Graph<Multitree, MyData>`)
+/// by implementing this trait.
+///
+/// The graph owns the adjacency lists *through* the payload: `link`/`unlink`
+/// only mutate them via the `add_*`/`remove_*` methods, which keeps the
+/// constraint validation (`Constraints`) in control of every structural change.
+pub trait NodeData {
+    /// Unique node identifier.
+    fn id(&self) -> NodeId;
+    /// Parent ids (incoming links).
+    fn parents(&self) -> &[NodeId];
+    /// Child ids (outgoing links).
+    fn children(&self) -> &[NodeId];
+    /// Append a parent id (called by `Graph::link` after validation).
+    fn add_parent(&mut self, id: NodeId);
+    /// Append a child id (called by `Graph::link` after validation).
+    fn add_child(&mut self, id: NodeId);
+    /// Remove a parent id (called by `Graph::unlink`).
+    fn remove_parent(&mut self, id: NodeId);
+    /// Remove a child id (called by `Graph::unlink`).
+    fn remove_child(&mut self, id: NodeId);
+    /// Reset all adjacency lists (used when re-inserting a cloned node).
+    fn clear_links(&mut self);
+    /// Domain hook: `true` for nodes that must never receive a parent
+    /// (date nodes). Default `false` for generic payloads.
+    fn is_date_node(&self) -> bool {
+        false
+    }
+    /// Hash the payload into the canonical-hash labelling. Default: hash
+    /// nothing (structure-only hashing); [`Node`] hashes `(name, alias)`.
+    fn label_hash<H: std::hash::Hasher>(&self, _state: &mut H) {}
+}
+
+impl NodeData for Node {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn parents(&self) -> &[NodeId] {
+        &self.parents
+    }
+    fn children(&self) -> &[NodeId] {
+        &self.children
+    }
+    fn add_parent(&mut self, id: NodeId) {
+        self.parents.push(id);
+    }
+    fn add_child(&mut self, id: NodeId) {
+        self.children.push(id);
+    }
+    fn remove_parent(&mut self, id: NodeId) {
+        self.parents.retain(|&p| p != id);
+    }
+    fn remove_child(&mut self, id: NodeId) {
+        self.children.retain(|&c| c != id);
+    }
+    fn clear_links(&mut self) {
+        self.parents.clear();
+        self.children.clear();
+    }
+    fn is_date_node(&self) -> bool {
+        is_date_name(&self.name)
+    }
+    fn label_hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        use std::hash::Hash;
+        self.name.hash(state);
+        self.alias.hash(state);
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 /// Node completion status.
@@ -148,45 +220,61 @@ pub enum LinkError {
 /// [`crate::constraints`]): `Graph` alone means `Graph<Multitree>`, the strict
 /// default where multiple parents are allowed (cross links) but cycles and
 /// diamonds are not. Use `Graph<Dag>` for a general acyclic graph.
+///
+/// `N` is the node payload (see [`NodeData`]; default: the domain [`Node`]) and
+/// `E` the edge weight type (default: `()`, i.e. unweighted). A general-purpose
+/// use can plug its own payload and weights:
+/// `Graph<Multitree, MyPayload, f64>`.
 #[derive(serde::Serialize, serde::Deserialize)]
-#[serde(bound = "")]
-pub struct Graph<C: Constraints = Multitree> {
+#[serde(bound(
+    serialize = "N: serde::Serialize, E: serde::Serialize",
+    deserialize = "N: serde::Deserialize<'de>, E: serde::Deserialize<'de>"
+))]
+pub struct Graph<C: Constraints = Multitree, N: NodeData = Node, E = ()> {
     /// Node storage. Private on purpose: mutating it directly would bypass link
     /// validation and could break the constraint invariants. Use `nodes()` to
     /// read, and `link`/`unlink`/`add_node` to modify.
-    nodes: HashMap<NodeId, Node>,
+    nodes: HashMap<NodeId, N>,
+    /// Edge weights, keyed by `(origin, dest)`. Private for the same reason as
+    /// `nodes`; use `edge_weight`/`link_weighted`/`unlink`.
+    weights: HashMap<(NodeId, NodeId), E>,
     /// Constraint-set marker (zero-sized).
     #[serde(skip)]
     _constraints: PhantomData<C>,
 }
 
 // Manual impls so no `C: Clone/Debug/Default` bound leaks into generic code.
-impl<C: Constraints> Clone for Graph<C> {
+impl<C: Constraints, N: NodeData + Clone, E: Clone> Clone for Graph<C, N, E> {
     fn clone(&self) -> Self {
         Graph {
             nodes: self.nodes.clone(),
+            weights: self.weights.clone(),
             _constraints: PhantomData,
         }
     }
 }
 
-impl<C: Constraints> fmt::Debug for Graph<C> {
+impl<C: Constraints, N: NodeData + fmt::Debug, E: fmt::Debug> fmt::Debug for Graph<C, N, E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Graph").field("nodes", &self.nodes).finish()
+        f.debug_struct("Graph")
+            .field("nodes", &self.nodes)
+            .field("weights", &self.weights)
+            .finish()
     }
 }
 
-impl<C: Constraints> PartialEq for Graph<C> {
+impl<C: Constraints, N: NodeData + PartialEq, E: PartialEq> PartialEq for Graph<C, N, E> {
     fn eq(&self, other: &Self) -> bool {
-        self.nodes == other.nodes
+        self.nodes == other.nodes && self.weights == other.weights
     }
 }
-impl<C: Constraints> Eq for Graph<C> {}
+impl<C: Constraints, N: NodeData + PartialEq, E: PartialEq> Eq for Graph<C, N, E> {}
 
-impl<C: Constraints> Default for Graph<C> {
+impl<C: Constraints, N: NodeData, E> Default for Graph<C, N, E> {
     fn default() -> Self {
         Graph {
             nodes: HashMap::new(),
+            weights: HashMap::new(),
             _constraints: PhantomData,
         }
     }
@@ -205,7 +293,7 @@ pub struct SubtreeDiff {
     pub edges_only_b: Vec<(NodeId, NodeId)>,
 }
 
-impl<C: Constraints> Graph<C> {
+impl<C: Constraints, N: NodeData, E> Graph<C, N, E> {
     /// Create an empty graph.
     pub fn new() -> Self {
         Graph::default()
@@ -213,22 +301,33 @@ impl<C: Constraints> Graph<C> {
 
     /// Read-only access to the node map. Do not mutate through this reference
     /// in ways that would bypass link validation (see `link`/`unlink`).
-    pub fn nodes(&self) -> &HashMap<NodeId, Node> {
+    pub fn nodes(&self) -> &HashMap<NodeId, N> {
         &self.nodes
     }
 
+    /// Read-only access to the edge weights, keyed by `(origin, dest)`.
+    pub fn weights(&self) -> &HashMap<(NodeId, NodeId), E> {
+        &self.weights
+    }
+
+    /// Weight of the `origin -> dest` link, if the link exists.
+    #[must_use]
+    pub fn edge_weight(&self, origin: NodeId, dest: NodeId) -> Option<&E> {
+        self.weights.get(&(origin, dest))
+    }
+
     /// add_node (see source).
-    pub fn add_node(&mut self, node: Node) {
-        self.nodes.insert(node.id, node);
+    pub fn add_node(&mut self, node: N) {
+        self.nodes.insert(node.id(), node);
     }
 
     /// Get a node by id.
-    pub fn get(&self, id: NodeId) -> Option<&Node> {
+    pub fn get(&self, id: NodeId) -> Option<&N> {
         self.nodes.get(&id)
     }
 
     /// Get a mutable node by id.
-    pub fn get_mut(&mut self, id: NodeId) -> Option<&mut Node> {
+    pub fn get_mut(&mut self, id: NodeId) -> Option<&mut N> {
         self.nodes.get_mut(&id)
     }
 
@@ -236,7 +335,7 @@ impl<C: Constraints> Graph<C> {
     #[must_use]
     pub fn has_child(&self, origin: NodeId, dest: NodeId) -> bool {
         self.get(origin)
-            .map(|n| n.children.contains(&dest))
+            .map(|n| n.children().contains(&dest))
             .unwrap_or(false)
     }
 
@@ -254,8 +353,8 @@ impl<C: Constraints> Graph<C> {
         let mut roots: Vec<NodeId> = self
             .nodes
             .values()
-            .filter(|n| n.is_root())
-            .map(|n| n.id)
+            .filter(|n| n.parents().is_empty())
+            .map(|n| n.id())
             .collect();
         roots.sort_unstable();
         roots
@@ -270,7 +369,7 @@ impl<C: Constraints> Graph<C> {
         let mut queue = VecDeque::from([id]);
         while let Some(cur) = queue.pop_front() {
             if let Some(n) = self.get(cur) {
-                for &c in &n.children {
+                for &c in n.children() {
                     if seen.insert(c) {
                         out.push(c);
                         queue.push_back(c);
@@ -291,7 +390,7 @@ impl<C: Constraints> Graph<C> {
         let mut queue = VecDeque::from([id]);
         while let Some(cur) = queue.pop_front() {
             if let Some(n) = self.get(cur) {
-                for &p in &n.parents {
+                for &p in n.parents() {
                     if seen.insert(p) {
                         out.push(p);
                         queue.push_back(p);
@@ -308,7 +407,7 @@ impl<C: Constraints> Graph<C> {
     pub fn leaf_ids(&self, id: NodeId) -> Vec<NodeId> {
         self.descendant_ids(id)
             .into_iter()
-            .filter(|&d| self.get(d).map(|n| n.is_leaf()).unwrap_or(false))
+            .filter(|&d| self.get(d).map(|n| n.children().is_empty()).unwrap_or(false))
             .collect()
     }
 
@@ -321,7 +420,7 @@ impl<C: Constraints> Graph<C> {
         let mut queue = VecDeque::from([a]);
         while let Some(cur) = queue.pop_front() {
             if let Some(n) = self.get(cur) {
-                for &c in &n.children {
+                for &c in n.children() {
                     if c == b {
                         return true;
                     }
@@ -375,7 +474,7 @@ impl<C: Constraints> Graph<C> {
             return;
         }
         if let Some(n) = self.get(cur) {
-            for &c in &n.children {
+            for &c in n.children() {
                 if on_path.contains(&c) {
                     continue; // cycle guard (multitrees are acyclic)
                 }
@@ -415,7 +514,7 @@ impl<C: Constraints> Graph<C> {
                 return Some(cur);
             }
             if let Some(n) = self.get(cur) {
-                for &p in &n.parents {
+                for &p in n.parents() {
                     if seen.insert(p) {
                         queue.push_back(p);
                     }
@@ -479,7 +578,7 @@ impl<C: Constraints> Graph<C> {
         let mut depth: HashMap<NodeId, usize> = HashMap::new();
         let mut indeg: HashMap<NodeId, usize> = HashMap::new();
         for &n in self.nodes.keys() {
-            indeg.insert(n, self.get(n).map(|x| x.parents.len()).unwrap_or(0));
+            indeg.insert(n, self.get(n).map(|x| x.parents().len()).unwrap_or(0));
         }
         let mut queue: VecDeque<NodeId> = self
             .nodes
@@ -490,7 +589,7 @@ impl<C: Constraints> Graph<C> {
         while let Some(n) = queue.pop_front() {
             let d = depth.get(&n).copied().unwrap_or(0);
             if let Some(node) = self.get(n) {
-                for &c in &node.children {
+                for &c in node.children() {
                     let nd = d + 1;
                     depth
                         .entry(c)
@@ -521,10 +620,10 @@ impl<C: Constraints> Graph<C> {
             return h;
         }
         let h = match self.get(id) {
-            Some(n) if n.children.is_empty() => 0,
+            Some(n) if n.children().is_empty() => 0,
             Some(n) => {
                 1 + n
-                    .children
+                    .children()
                     .iter()
                     .map(|&c| self.height_rec(c, memo))
                     .max()
@@ -547,93 +646,59 @@ impl<C: Constraints> Graph<C> {
     /// itself a multitree, so the result is always valid.
     /// Ref: Wikipedia, "Multitree" (reachable subgraph induces a tree).
     #[must_use]
-    pub fn induced_subtree(&self, root: NodeId) -> Graph<C> {
+    pub fn induced_subtree(&self, root: NodeId) -> Graph<C, N, E>
+    where
+        N: Clone,
+        E: Clone + Default,
+    {
         let mut sub: HashSet<NodeId> = HashSet::from([root]);
         sub.extend(self.descendant_ids(root));
-        self.filter(|n| sub.contains(&n.id))
+        self.filter(|n| sub.contains(&n.id()))
     }
 
     /// Sub-multitree induced by a node predicate: keeps the nodes for which
-    /// `pred` holds and the links whose both endpoints are kept.
+    /// `pred` holds and the links whose both endpoints are kept (edge weights
+    /// are preserved).
     /// Ref: Furnas & Zacks, CHI'94 (reusing hierarchical structure).
     #[must_use]
-    pub fn filter(&self, pred: impl Fn(&Node) -> bool) -> Graph<C> {
+    pub fn filter(&self, pred: impl Fn(&N) -> bool) -> Graph<C, N, E>
+    where
+        N: Clone,
+        E: Clone + Default,
+    {
         let mut out = Graph::new();
-        for (&id, n) in &self.nodes {
+        for n in self.nodes.values() {
             if pred(n) {
-                out.add_node(Node {
-                    id,
-                    name: n.name.clone(),
-                    alias: n.alias.clone(),
-                    created: n.created,
-                    completed: n.completed,
-                    parents: Vec::new(),
-                    children: Vec::new(),
-                });
+                let mut copy = n.clone();
+                copy.clear_links();
+                out.add_node(copy);
             }
         }
         for (&id, n) in &self.nodes {
             if !out.nodes.contains_key(&id) {
                 continue;
             }
-            for &c in &n.children {
+            for &c in n.children() {
                 if out.nodes.contains_key(&c) {
-                    let _ = out.link(id, c);
+                    if let Some(w) = self.weights.get(&(id, c)) {
+                        let _ = out.link_weighted(id, c, w.clone());
+                    } else {
+                        let _ = out.link(id, c);
+                    }
                 }
             }
         }
         out
     }
 
-    /// Deep-copies the subtree rooted at `src` and grafts the copy under
-    /// `new_parent`; returns the id of the copy's root. The copy gets fresh ids
-    /// (max id + 1, ...), keeps names/aliases but not completion state (a copied
-    /// task starts incomplete). The graft link is validated like any other
-    /// (`validate_new_link`): cycle/diamond errors are returned unchanged.
-    /// Ref: Furnas & Zacks, CHI'94 ("enriching and reusing hierarchical
-    /// structure" — sharing subtrees between parents).
-    pub fn duplicate_subtree(
-        &mut self,
-        src: NodeId,
-        new_parent: NodeId,
-    ) -> Result<NodeId, LinkError> {
-        let members = self.induced_subtree(src);
-        let mut id_map: HashMap<NodeId, NodeId> = HashMap::new();
-        let first_new = self.nodes.keys().copied().max().unwrap_or(0) + 1;
-        for (new_id, old) in (first_new..).zip(members.all_ids()) {
-            id_map.insert(old, new_id);
-        }
-        // The copy gets fresh ids, so the graft link cannot create a cycle or a
-        // diamond; only check that the parent exists (final link() validates).
-        if self.get(new_parent).is_none() {
-            return Err(LinkError::NodeNotFound(new_parent));
-        }
-        for old in members.all_ids() {
-            let n = &members.nodes[&old];
-            self.add_node(Node {
-                id: id_map[&old],
-                name: n.name.clone(),
-                alias: n.alias.clone(),
-                created: n.created,
-                completed: None,
-                parents: Vec::new(),
-                children: Vec::new(),
-            });
-        }
-        for old in members.all_ids() {
-            let n = &members.nodes[&old];
-            for &c in &n.children {
-                self.link(id_map[&old], id_map[&c])?;
-            }
-        }
-        self.link(new_parent, id_map[&src])?;
-        Ok(id_map[&src])
-    }
-
     /// Difference between the subtrees rooted at `a` and `b` (by node/edge sets).
     /// Ref: arXiv:2208.04216 (comparing/reconstructing multitrees).
     #[must_use]
-    pub fn diff_subtrees(&self, a: NodeId, b: NodeId) -> SubtreeDiff {
+    pub fn diff_subtrees(&self, a: NodeId, b: NodeId) -> SubtreeDiff
+    where
+        N: Clone,
+        E: Clone + Default,
+    {
         let sa = self.induced_subtree(a);
         let sb = self.induced_subtree(b);
         let na: HashSet<NodeId> = sa.nodes.keys().copied().collect();
@@ -641,12 +706,12 @@ impl<C: Constraints> Graph<C> {
         let ea: HashSet<(NodeId, NodeId)> = sa
             .nodes
             .values()
-            .flat_map(|n| n.children.iter().map(|&c| (n.id, c)).collect::<Vec<_>>())
+            .flat_map(|n| n.children().iter().map(|&c| (n.id(), c)).collect::<Vec<_>>())
             .collect();
         let eb: HashSet<(NodeId, NodeId)> = sb
             .nodes
             .values()
-            .flat_map(|n| n.children.iter().map(|&c| (n.id, c)).collect::<Vec<_>>())
+            .flat_map(|n| n.children().iter().map(|&c| (n.id(), c)).collect::<Vec<_>>())
             .collect();
         let mut only_a: Vec<NodeId> = na.difference(&nb).copied().collect();
         let mut only_b: Vec<NodeId> = nb.difference(&na).copied().collect();
@@ -670,7 +735,7 @@ impl<C: Constraints> Graph<C> {
     pub fn topological_order(&self) -> Vec<NodeId> {
         let mut indeg: HashMap<NodeId, usize> = HashMap::new();
         for &n in self.nodes.keys() {
-            indeg.insert(n, self.get(n).map(|x| x.parents.len()).unwrap_or(0));
+            indeg.insert(n, self.get(n).map(|x| x.parents().len()).unwrap_or(0));
         }
         let mut queue: Vec<NodeId> = self
             .nodes
@@ -685,7 +750,7 @@ impl<C: Constraints> Graph<C> {
             // overkill; sort each batch instead
             out.push(n);
             if let Some(node) = self.get(n) {
-                for &c in &node.children {
+                for &c in node.children() {
                     if let Some(e) = indeg.get_mut(&c) {
                         *e -= 1;
                         if *e == 0 {
@@ -706,26 +771,28 @@ impl<C: Constraints> Graph<C> {
     /// `assert_eq!(g, g.transitive_reduction())`.
     /// Ref: Kirsh CHI'94 (no diamond ⟺ unique path).
     #[must_use]
-    pub fn transitive_reduction(&self) -> Graph<C> {
+    pub fn transitive_reduction(&self) -> Graph<C, N, E>
+    where
+        N: Clone,
+        E: Clone + Default,
+    {
         let mut out = Graph::new();
-        for (&id, n) in &self.nodes {
-            out.add_node(Node {
-                id,
-                name: n.name.clone(),
-                alias: n.alias.clone(),
-                created: n.created,
-                completed: n.completed,
-                parents: Vec::new(),
-                children: Vec::new(),
-            });
+        for n in self.nodes.values() {
+            let mut copy = n.clone();
+            copy.clear_links();
+            out.add_node(copy);
         }
         for (&id, n) in &self.nodes {
-            for &c in &n.children {
+            for &c in n.children() {
                 // keep edge id->c only if no other path id->...->c exists
                 let others = self.paths_between(id, c);
                 let redundant = others.iter().any(|p| p.len() > 2);
                 if !redundant {
-                    let _ = out.link(id, c);
+                    if let Some(w) = self.weights.get(&(id, c)) {
+                        let _ = out.link_weighted(id, c, w.clone());
+                    } else {
+                        let _ = out.link(id, c);
+                    }
                 }
             }
         }
@@ -744,12 +811,12 @@ impl<C: Constraints> Graph<C> {
     {
         let mut problems = Vec::new();
         for (&id, n) in &self.nodes {
-            for &c in &n.children {
+            for &c in n.children() {
                 if !self.nodes.contains_key(&c) {
                     problems.push(format!("node {id} has missing child {c}"));
                 }
             }
-            for &p in &n.parents {
+            for &p in n.parents() {
                 if !self.nodes.contains_key(&p) {
                     problems.push(format!("node {id} has missing parent {p}"));
                 }
@@ -768,45 +835,6 @@ impl<C: Constraints> Graph<C> {
         problems
     }
 
-    /// Union of `self` with `other`, staying a strict multitree: nodes of
-    /// `other` are added (fresh ids on conflict), then its links are applied
-    /// through the usual validation. Atomic: on any link error, `self` is left
-    /// unchanged and the error is returned.
-    /// Ref: Demaine et al., "Confluently Persistent Tries" (meld operation),
-    /// here constrained to keep the no-diamond property.
-    pub fn meld(&mut self, other: &Graph<C>) -> Result<(), LinkError>
-    where
-        C: UniquePath,
-    {
-        let mut clone = self.clone();
-        let mut id_map: HashMap<NodeId, NodeId> = HashMap::new();
-        for (&id, n) in &other.nodes {
-            let new_id = if clone.nodes.contains_key(&id) {
-                id
-            } else {
-                let nid = clone.nodes.keys().copied().max().unwrap_or(0) + 1;
-                clone.add_node(Node {
-                    id: nid,
-                    name: n.name.clone(),
-                    alias: n.alias.clone(),
-                    created: n.created,
-                    completed: n.completed,
-                    parents: Vec::new(),
-                    children: Vec::new(),
-                });
-                nid
-            };
-            id_map.insert(id, new_id);
-        }
-        for (&id, n) in &other.nodes {
-            for &c in &n.children {
-                clone.link(id_map[&id], id_map[&c])?;
-            }
-        }
-        *self = clone;
-        Ok(())
-    }
-
     /// One bottom-up pass of WL-style labelling: each node's label hashes its
     /// (name, alias) and the **sorted** labels of its children. On a tree or
     /// multitree a single post-order pass is already canonical (AHU-style), so
@@ -819,9 +847,8 @@ impl<C: Constraints> Graph<C> {
         for id in self.topological_order().into_iter().rev() {
             let n = &self.nodes[&id];
             let mut h = DefaultHasher::new();
-            n.name.hash(&mut h);
-            n.alias.hash(&mut h);
-            let mut child_labels: Vec<u64> = n.children.iter().map(|c| label[c]).collect();
+            n.label_hash(&mut h);
+            let mut child_labels: Vec<u64> = n.children().iter().map(|c| label[c]).collect();
             child_labels.sort_unstable();
             child_labels.hash(&mut h);
             label.insert(id, h.finish());
@@ -871,9 +898,9 @@ impl<C: Constraints> Graph<C> {
             let n = &self.nodes[&id];
             let mut h = DefaultHasher::new();
             label[&id].hash(&mut h);
-            n.children.len().hash(&mut h);
+            n.children().len().hash(&mut h);
             seq.push(h.finish());
-            let mut kids = n.children.clone();
+            let mut kids = n.children().to_vec();
             kids.sort_by_key(|c| label[c]);
             for c in kids.into_iter().rev() {
                 stack.push(c);
@@ -901,8 +928,7 @@ impl<C: Constraints> Graph<C> {
             .map(|&id| {
                 let n = &self.nodes[&id];
                 let mut h = DefaultHasher::new();
-                n.name.hash(&mut h);
-                n.alias.hash(&mut h);
+                n.label_hash(&mut h);
                 (id, h.finish())
             })
             .collect();
@@ -910,7 +936,7 @@ impl<C: Constraints> Graph<C> {
             let mut next: HashMap<NodeId, u64> = HashMap::new();
             for &id in &ids {
                 let n = &self.nodes[&id];
-                let mut child_colors: Vec<u64> = n.children.iter().map(|c| color[c]).collect();
+                let mut child_colors: Vec<u64> = n.children().iter().map(|c| color[c]).collect();
                 child_colors.sort_unstable();
                 let mut h = DefaultHasher::new();
                 color[&id].hash(&mut h);
@@ -929,29 +955,14 @@ impl<C: Constraints> Graph<C> {
         h.finish()
     }
 
-    /// status (see source).
-    #[must_use]
-    pub fn status(&self, id: NodeId) -> Status {
-        let Some(n) = self.get(id) else {
-            return Status::Inactive;
-        };
-        if n.is_completed() {
-            return Status::Completed;
-        }
-        if self
-            .descendant_ids(id)
-            .iter()
-            .any(|&d| self.get(d).map(|x| x.is_completed()).unwrap_or(false))
-        {
-            return Status::InProgress;
-        }
-        Status::Inactive
-    }
-
     /// Checks whether adding `origin -> dest` keeps the graph a valid
     /// multitree (no cycle, no diamond, dest is not a date node, link does
     /// not already exist).
-    pub fn validate_new_link(&self, origin: NodeId, dest: NodeId) -> Result<(), LinkError> {
+    pub fn validate_new_link(&self, origin: NodeId, dest: NodeId) -> Result<(), LinkError>
+    where
+        N: Clone,
+        E: Clone,
+    {
         if !self.nodes.contains_key(&origin) || !self.nodes.contains_key(&dest) {
             return Err(LinkError::NodeNotFound(
                 if !self.nodes.contains_key(&origin) {
@@ -967,7 +978,7 @@ impl<C: Constraints> Graph<C> {
         if self.has_child(origin, dest) {
             return Err(LinkError::AlreadyExists);
         }
-        if is_date_name(&self.nodes[&dest].name) {
+        if self.nodes[&dest].is_date_node() {
             return Err(LinkError::CannotUnrootDateNode);
         }
 
@@ -976,43 +987,62 @@ impl<C: Constraints> Graph<C> {
         g.nodes
             .get_mut(&origin)
             .expect("origin in graph")
-            .children
-            .push(dest);
+            .add_child(dest);
         g.nodes
             .get_mut(&dest)
             .expect("dest in graph")
-            .parents
-            .push(origin);
+            .add_parent(origin);
         // Constraint-specific global checks (cycle always; diamond only
         // under the strict multitree constraints).
         C::check_link(&g)
     }
 
-    /// Creates a directed link origin -> dest if the graph stays valid.
-    pub fn link(&mut self, origin: NodeId, dest: NodeId) -> Result<(), LinkError> {
+    /// Creates a directed link origin -> dest with the default edge weight
+    /// (`E::default()`) if the graph stays valid.
+    pub fn link(&mut self, origin: NodeId, dest: NodeId) -> Result<(), LinkError>
+    where
+        N: Clone,
+        E: Clone + Default,
+    {
+        self.link_weighted(origin, dest, E::default())
+    }
+
+    /// Creates a directed link origin -> dest carrying the weight `weight`
+    /// if the graph stays valid. The weight is stored alongside the link and
+    /// readable with [`Graph::edge_weight`].
+    pub fn link_weighted(
+        &mut self,
+        origin: NodeId,
+        dest: NodeId,
+        weight: E,
+    ) -> Result<(), LinkError>
+    where
+        N: Clone,
+        E: Clone,
+    {
         self.validate_new_link(origin, dest)?;
         self.nodes
             .get_mut(&origin)
             .expect("origin in graph")
-            .children
-            .push(dest);
+            .add_child(dest);
         self.nodes
             .get_mut(&dest)
             .expect("dest in graph")
-            .parents
-            .push(origin);
+            .add_parent(origin);
+        self.weights.insert((origin, dest), weight);
         Ok(())
     }
 
-    /// Removes an existing directed link.
+    /// Removes an existing directed link (and its weight).
     pub fn unlink(&mut self, origin: NodeId, dest: NodeId) -> Result<(), LinkError> {
         if !self.has_child(origin, dest) {
             return Err(LinkError::NotFound);
         }
         let o = self.nodes.get_mut(&origin).expect("origin in graph");
-        o.children.retain(|&c| c != dest);
+        o.remove_child(dest);
         let d = self.nodes.get_mut(&dest).expect("dest in graph");
-        d.parents.retain(|&p| p != origin);
+        d.remove_parent(origin);
+        self.weights.remove(&(origin, dest));
         Ok(())
     }
 
@@ -1030,7 +1060,7 @@ impl<C: Constraints> Graph<C> {
             let mut stack: Vec<(NodeId, usize)> = vec![(r, 0)];
             state.insert(r, 1);
             while let Some((cur, idx)) = stack.pop() {
-                let children = self.nodes[&cur].children.clone();
+                let children = self.nodes[&cur].children().to_vec();
                 if idx < children.len() {
                     stack.push((cur, idx + 1));
                     let nxt = children[idx];
@@ -1060,7 +1090,7 @@ impl<C: Constraints> Graph<C> {
             let mut stack: Vec<(NodeId, usize)> = vec![(r, 0)];
             state.insert(r, 1);
             while let Some((cur, idx)) = stack.pop() {
-                let children = self.nodes[&cur].children.clone();
+                let children = self.nodes[&cur].children().to_vec();
                 if idx < children.len() {
                     stack.push((cur, idx + 1));
                     let nxt = children[idx];
@@ -1078,6 +1108,119 @@ impl<C: Constraints> Graph<C> {
             }
         }
         false
+    }
+
+}
+
+/// Domain-specific operations available when the payload is the task [`Node`]
+/// (completion status, backpropagation, name-based sorting, subtree
+/// duplication, meld).
+impl<C: Constraints, E> Graph<C, Node, E> {
+    /// Deep-copies the subtree rooted at `src` and grafts the copy under
+    /// `new_parent`; returns the id of the copy's root. The copy gets fresh ids
+    /// (max id + 1, ...), keeps names/aliases but not completion state (a copied
+    /// task starts incomplete). The graft link is validated like any other
+    /// (`validate_new_link`): cycle/diamond errors are returned unchanged.
+    /// Ref: Furnas & Zacks, CHI'94 ("enriching and reusing hierarchical
+    /// structure" — sharing subtrees between parents).
+    pub fn duplicate_subtree(
+        &mut self,
+        src: NodeId,
+        new_parent: NodeId,
+    ) -> Result<NodeId, LinkError>
+    where
+        E: Clone + Default,
+    {
+        let members = self.induced_subtree(src);
+        let mut id_map: HashMap<NodeId, NodeId> = HashMap::new();
+        let first_new = self.nodes.keys().copied().max().unwrap_or(0) + 1;
+        for (new_id, old) in (first_new..).zip(members.all_ids()) {
+            id_map.insert(old, new_id);
+        }
+        // The copy gets fresh ids, so the graft link cannot create a cycle or a
+        // diamond; only check that the parent exists (final link() validates).
+        if self.get(new_parent).is_none() {
+            return Err(LinkError::NodeNotFound(new_parent));
+        }
+        for old in members.all_ids() {
+            let n = &members.nodes[&old];
+            self.add_node(Node {
+                id: id_map[&old],
+                name: n.name.clone(),
+                alias: n.alias.clone(),
+                created: n.created,
+                completed: None,
+                parents: Vec::new(),
+                children: Vec::new(),
+            });
+        }
+        for old in members.all_ids() {
+            let n = &members.nodes[&old];
+            for &c in &n.children {
+                self.link(id_map[&old], id_map[&c])?;
+            }
+        }
+        self.link(new_parent, id_map[&src])?;
+        Ok(id_map[&src])
+    }
+
+    /// Union of `self` with `other`, staying a strict multitree: nodes of
+    /// `other` are added (fresh ids on conflict), then its links are applied
+    /// through the usual validation. Atomic: on any link error, `self` is left
+    /// unchanged and the error is returned.
+    /// Ref: Demaine et al., "Confluently Persistent Tries" (meld operation),
+    /// here constrained to keep the no-diamond property.
+    pub fn meld(&mut self, other: &Graph<C, Node, E>) -> Result<(), LinkError>
+    where
+        C: UniquePath,
+        E: Clone + Default,
+    {
+        let mut clone = self.clone();
+        let mut id_map: HashMap<NodeId, NodeId> = HashMap::new();
+        for (&id, n) in &other.nodes {
+            let new_id = if clone.nodes.contains_key(&id) {
+                id
+            } else {
+                let nid = clone.nodes.keys().copied().max().unwrap_or(0) + 1;
+                clone.add_node(Node {
+                    id: nid,
+                    name: n.name.clone(),
+                    alias: n.alias.clone(),
+                    created: n.created,
+                    completed: n.completed,
+                    parents: Vec::new(),
+                    children: Vec::new(),
+                });
+                nid
+            };
+            id_map.insert(id, new_id);
+        }
+        for (&id, n) in &other.nodes {
+            for &c in &n.children {
+                clone.link(id_map[&id], id_map[&c])?;
+            }
+        }
+        *self = clone;
+        Ok(())
+    }
+
+    /// status (see source).
+    #[must_use]
+    pub fn status(&self, id: NodeId) -> Status {
+        let Some(n) = self.get(id) else {
+            return Status::Inactive;
+        };
+        if n.is_completed() {
+            return Status::Completed;
+        }
+        if self
+            .descendant_ids(id)
+            .iter()
+            .any(|&d| self.get(d).map(|x| x.is_completed()).unwrap_or(false))
+        {
+            return Status::InProgress;
+        }
+        Status::Inactive
     }
 
     /// Propagates completion status upward from `start`'s ancestors, exactly

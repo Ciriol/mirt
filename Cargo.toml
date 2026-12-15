@@ -1,6 +1,6 @@
 [package]
 name = "mirt-core"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.89"
 description = "MIRT (Multitree Is a Recursive Tree): a multitree library with constraints — DAG with no cycles and no diamonds; query, manipulation and validation algorithms grounded in the scientific literature (CHI'94)."
@@ -12,10 +12,18 @@ homepage = "https://github.com/Ciriol/mirt"
 keywords = ["multitree", "dag", "graph", "tree", "data-structure"]
 categories = ["data-structures", "algorithms"]
 
+[features]
+default = []
+# Implement petgraph's `visit` traits for `&Graph<C, N, E>`: every petgraph
+# algorithm (shortest paths, SCC, dominators, max flow, DOT export, …) then
+# runs directly on a constrained multitree.
+petgraph-compat = ["dep:petgraph"]
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 time = { version = "0.3", default-features = false, features = ["std", "macros", "parsing", "formatting", "local-offset"] }
+petgraph = { version = "0.8", optional = true }
 
 [dev-dependencies]
 criterion = "0.5"

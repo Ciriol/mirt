@@ -12,15 +12,17 @@
 //! `lowest_common_ancestor`, `meld`, `check_invariants`) are bounded by
 //! [`UniquePath`], which only [`Multitree`] implements.
 
-use crate::model::{Graph, LinkError};
+use crate::model::{Graph, LinkError, NodeData};
 
 /// A set of constraints checked when a link is added.
 ///
 /// `check_link` receives the graph **already containing the tentative
 /// `origin -> dest` edge** and returns the first violated constraint, if any.
+/// It is generic over the node payload `N` and edge weight `E` so that any
+/// `Graph<C, N, E>` can be validated.
 pub trait Constraints: Sized + 'static {
     /// Validate the tentative graph state.
-    fn check_link(g: &Graph<Self>) -> Result<(), LinkError>;
+    fn check_link<N: NodeData, E>(g: &Graph<Self, N, E>) -> Result<(), LinkError>;
 }
 
 /// Marker trait for constraint sets that guarantee a **unique directed path**
@@ -35,7 +37,7 @@ pub trait UniquePath: Constraints {}
 pub struct Multitree;
 
 impl Constraints for Multitree {
-    fn check_link(g: &Graph<Self>) -> Result<(), LinkError> {
+    fn check_link<N: NodeData, E>(g: &Graph<Self, N, E>) -> Result<(), LinkError> {
         if g.has_back_edge() {
             return Err(LinkError::Cycle);
         }
@@ -55,7 +57,7 @@ impl UniquePath for Multitree {}
 pub struct Dag;
 
 impl Constraints for Dag {
-    fn check_link(g: &Graph<Self>) -> Result<(), LinkError> {
+    fn check_link<N: NodeData, E>(g: &Graph<Self, N, E>) -> Result<(), LinkError> {
         if g.has_back_edge() {
             return Err(LinkError::Cycle);
         }

@@ -5,9 +5,14 @@
 //! between comparable nodes (Furnas & Zacks, CHI'94; Kirsh, CHI'94).
 //!
 //! This crate provides the in-memory model ([`model::Graph`]), the query /
-//! manipulation / validation algorithms, a random multitree generator
-//! ([`random`]) and date helpers ([`date`]). Storage, CLI and TUI live in the
-//! `grit-rs` application, which builds on this library.
+//! manipulation / validation algorithms, weighted shortest paths
+//! ([`shortest_path`]: Dijkstra / A*), dominators ([`dominators`]), a random
+//! multitree generator ([`random`]) and date helpers ([`date`]). It is a
+//! general-purpose library: `Graph<C = Multitree, N = Node, E = ()>` is generic
+//! over the link constraints, the node payload ([`model::NodeData`]) and the
+//! edge weight, and the optional `petgraph-compat` feature plugs `&Graph` into
+//! the petgraph algorithm ecosystem. The crate was originally extracted from
+//! the `grit-rs` task manager, whose domain model is the default [`model::Node`].
 //!
 //! Scientific references: `docs/references.md`.
 //!
@@ -25,9 +30,14 @@
 
 pub mod constraints;
 pub mod date;
+pub mod dominators;
 pub mod model;
+#[cfg(feature = "petgraph-compat")]
+pub mod petgraph_compat;
 pub mod random;
+pub mod shortest_path;
 pub mod sort;
 
 pub use constraints::{Constraints, Dag, Multitree, UniquePath};
-pub use model::{Graph, LinkError, Node, NodeId, Status};
+pub use model::{Graph, LinkError, Node, NodeData, NodeId, Status};
+pub use shortest_path::ShortestPaths;

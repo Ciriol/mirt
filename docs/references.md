@@ -1,7 +1,9 @@
 # Scientific references
 
-Sources used for the multitree algorithms implemented in `grit-rs-core`
-(`model.rs`). Consulted 2026-12-13. Raw notes: vault `src-35`.
+Sources used for the algorithms implemented in `mirt-core` (`src/`).
+Consulted 2026-12-13; rows marked *(added 2026-12-15)* cover the v0.4.0
+generalization (weighted shortest paths, dominators, petgraph interop).
+Raw notes: vault `src-35`.
 
 | Source | Used for |
 |---|---|
@@ -17,3 +19,7 @@ Sources used for the multitree algorithms implemented in `grit-rs-core`
 | Graham, M. (1997/2001). *Exploring Multiple Trees through DAG Representations* / survey of multiple tree visualisation | graph/gtui visual exports |
 | Lindeberg et al. (2025). *Inferring DAGs and Phylogenetic Networks from Least Common Ancestors*. arXiv:2511.07965 | `lowest_common_ancestors` (plural) in general DAGs; strict/general realizability dichotomy behind the `Constraints` design (added 2026-12-18) |
 | Harviainen, Sommer & Sorge (2026). *Exact and Approximate Algorithms for Polytree Learning*. arXiv:2605.03622 | polytree learning bounds; related to `paths_between` / structure reconstruction (added 2026-12-18) |
+| Dijkstra (1959), *A note on two problems in connexion with graphs*; Cormen, Leiserson, Rivest & Stein, *Introduction to Algorithms*, ch. 24.2 | `dijkstra` in `shortest_path` (added 2026-12-15) |
+| Hart, Nilsson & Raphael (1968), *A Formal Basis for the Heuristic Determination of Minimum Cost Paths* | `astar` in `shortest_path` (added 2026-12-15) |
+| Cooper, Harvey & Kennedy (2001), *A Simple, Fast Dominance Algorithm* | `immediate_dominators` / `dominator_chain` / `dominates` in `dominators` (added 2026-12-15) |
+| petgraph crate (docs.rs/petgraph 0.8), `visit` traits | `petgraph-compat` feature: petgraph algorithms run on `&Graph<C, N, E>` (added 2026-12-15) |
