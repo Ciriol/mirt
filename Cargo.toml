@@ -27,6 +27,9 @@ petgraph = { version = "0.8", optional = true }
 
 [dev-dependencies]
 criterion = "0.5"
+ratatui = "0.30"
+crossterm = "0.29"
+image = "0.25"
 
 [[example]]
 name = "genealogy"

@@ -107,6 +107,16 @@ Il génère aussi une image SVG stylée (nœuds colorés selon le statut) dans
 
 ![arbre généalogique multitree](docs/assets/genealogy.svg)
 
+Une **TUI interactive ratatui** est aussi disponible (dev-dependencies
+uniquement, la bibliothèque reste headless) — `cargo run --example tui`,
+ou un snapshot PNG headless avec `--shot` :
+
+```text
+cargo run --example tui -- --shot docs/assets/tui-genealogy.png
+```
+
+![TUI généalogie](docs/assets/tui-genealogy.png)
+
 ## Contraintes (v0.2.0)
 
 `Graph` vaut `Graph<Multitree>` par défaut : pas de cycles, pas de diamants.

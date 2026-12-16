@@ -103,6 +103,16 @@ It also renders a styled SVG image (nodes colored by status) to
 
 ![genealogy multitree](docs/assets/genealogy.svg)
 
+An interactive **ratatui TUI** is available too (dev-dependencies only, the
+library stays headless) — `cargo run --example tui`, or a headless PNG
+snapshot with `--shot`:
+
+```text
+cargo run --example tui -- --shot docs/assets/tui-genealogy.png
+```
+
+![tui genealogy](docs/assets/tui-genealogy.png)
+
 ## Constraints (v0.2.0)
 
 `Graph` is `Graph<Multitree>` by default: no cycles, no diamonds. Use
