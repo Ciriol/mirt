@@ -98,6 +98,11 @@ A runnable genealogical-tree example (with Graphviz DOT export) lives in
 [`examples/genealogy.rs`](examples/genealogy.rs):
 `cargo run --example genealogy --features petgraph-compat`
 
+It also renders a styled SVG image (nodes colored by status) to
+`docs/assets/genealogy.svg`:
+
+![genealogy multitree](docs/assets/genealogy.svg)
+
 ## Constraints (v0.2.0)
 
 `Graph` is `Graph<Multitree>` by default: no cycles, no diamonds. Use

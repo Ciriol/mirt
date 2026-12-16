@@ -102,6 +102,11 @@ Un exemple exécutable d'arbre généalogique (avec export Graphviz DOT) est
 dans [`examples/genealogy.rs`](examples/genealogy.rs) :
 `cargo run --example genealogy --features petgraph-compat`
 
+Il génère aussi une image SVG stylée (nœuds colorés selon le statut) dans
+`docs/assets/genealogy.svg` :
+
+![arbre généalogique multitree](docs/assets/genealogy.svg)
+
 ## Contraintes (v0.2.0)
 
 `Graph` vaut `Graph<Multitree>` par défaut : pas de cycles, pas de diamants.
