@@ -13,7 +13,9 @@
 #![allow(clippy::unwrap_used)] // examples are allowed to unwrap
 
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
-use crossterm::terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen};
+use crossterm::terminal::{
+    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+};
 use mirt_core::model::{Graph, Node, Status};
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Constraint, Direction, Layout};
@@ -65,7 +67,11 @@ impl App {
     fn new(g: Graph) -> Self {
         let mut order: Vec<i64> = g.all_ids();
         order.sort_by_key(|&id| (g.depth(id), g.get(id).unwrap().to_string()));
-        Self { g, order, selected: 0 }
+        Self {
+            g,
+            order,
+            selected: 0,
+        }
     }
 
     fn move_selection(&mut self, delta: isize) {
@@ -119,7 +125,11 @@ fn draw(f: &mut Frame, app: &App) {
             ])
         })
         .collect();
-    let tree = Paragraph::new(lines).block(Block::default().title("mirt multitree").borders(Borders::ALL));
+    let tree = Paragraph::new(lines).block(
+        Block::default()
+            .title("mirt multitree")
+            .borders(Borders::ALL),
+    );
     f.render_widget(tree, main[0]);
 
     // right: details of the selected node
@@ -132,21 +142,37 @@ fn draw(f: &mut Frame, app: &App) {
         .map(|&a| app.g.get(a).unwrap().to_string())
         .collect();
     let details = vec![
-        Line::from(vec![Span::styled("name:      ", Style::default().fg(Color::DarkGray)), Span::raw(node.to_string())]),
-        Line::from(vec![Span::styled("id:        ", Style::default().fg(Color::DarkGray)), Span::raw(id.to_string())]),
+        Line::from(vec![
+            Span::styled("name:      ", Style::default().fg(Color::DarkGray)),
+            Span::raw(node.to_string()),
+        ]),
+        Line::from(vec![
+            Span::styled("id:        ", Style::default().fg(Color::DarkGray)),
+            Span::raw(id.to_string()),
+        ]),
         Line::from(vec![
             Span::styled("status:    ", Style::default().fg(Color::DarkGray)),
             Span::styled(format!("{status:?}"), status_style(status)),
         ]),
-        Line::from(vec![Span::styled("depth:     ", Style::default().fg(Color::DarkGray)), Span::raw(app.g.depth(id).to_string())]),
-        Line::from(vec![Span::styled("height:    ", Style::default().fg(Color::DarkGray)), Span::raw(app.g.height(id).to_string())]),
-        Line::from(vec![Span::styled("subtree:   ", Style::default().fg(Color::DarkGray)), Span::raw(app.g.subtree_size(id).to_string())]),
+        Line::from(vec![
+            Span::styled("depth:     ", Style::default().fg(Color::DarkGray)),
+            Span::raw(app.g.depth(id).to_string()),
+        ]),
+        Line::from(vec![
+            Span::styled("height:    ", Style::default().fg(Color::DarkGray)),
+            Span::raw(app.g.height(id).to_string()),
+        ]),
+        Line::from(vec![
+            Span::styled("subtree:   ", Style::default().fg(Color::DarkGray)),
+            Span::raw(app.g.subtree_size(id).to_string()),
+        ]),
         Line::from(vec![
             Span::styled("ancestors: ", Style::default().fg(Color::DarkGray)),
             Span::raw(ancestor_names.join(", ")),
         ]),
     ];
-    let panel = Paragraph::new(details).block(Block::default().title("node details").borders(Borders::ALL));
+    let panel =
+        Paragraph::new(details).block(Block::default().title("node details").borders(Borders::ALL));
     f.render_widget(panel, main[1]);
 
     let footer = Paragraph::new(Line::from(vec![Span::styled(
@@ -187,11 +213,16 @@ fn shot(app: &App, path: &str) -> Result<(), Box<dyn std::error::Error>> {
     let buf = terminal.backend().buffer();
     let (w, h) = (buf.area.width, buf.area.height);
     let scale = 8u32;
-    let mut img = image::ImageBuffer::<image::Rgba<u8>, Vec<u8>>::new(w as u32 * scale, h as u32 * scale);
+    let mut img =
+        image::ImageBuffer::<image::Rgba<u8>, Vec<u8>>::new(w as u32 * scale, h as u32 * scale);
     for y in 0..h {
         for x in 0..w {
             let cell = &buf[(x, y)];
-            let (r, g, b) = if cell.symbol() == " " { rgb(cell.bg) } else { rgb(cell.fg) };
+            let (r, g, b) = if cell.symbol() == " " {
+                rgb(cell.bg)
+            } else {
+                rgb(cell.fg)
+            };
             let pixel = image::Rgba([r, g, b, 255]);
             for dy in 0..scale {
                 for dx in 0..scale {

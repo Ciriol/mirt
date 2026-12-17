@@ -18,7 +18,9 @@ use petgraph::visit::NodeRef;
 
 /// Escape XML special characters in a label.
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// Render the graph as a styled SVG (nodes laid out by depth, colored by
