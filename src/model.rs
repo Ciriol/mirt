@@ -1101,13 +1101,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             if let Some(parent) = self.nodes.get_mut(&p) {
                 parent.remove_child(id);
             }
+            self.weights.remove(&(p, id));
         }
         for &c in node.children() {
             if let Some(child) = self.nodes.get_mut(&c) {
                 child.remove_parent(id);
             }
+            self.weights.remove(&(id, c));
         }
-        self.weights.retain(|&(o, d), _| o != id && d != id);
         Ok(node)
     }
 

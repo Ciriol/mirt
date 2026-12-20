@@ -77,11 +77,34 @@ fn bench_generators(c: &mut Criterion) {
     });
 }
 
+fn bench_new_ops(c: &mut Criterion) {
+    // remove_node x100 on a fresh clone each iteration (stable ids, holes kept)
+    let base = random_dag::<i64>(1000, 0.05, 42);
+    c.bench_function("remove_node x100 (n=1000 DAG)", |b| {
+        b.iter(|| {
+            let mut g = base.clone();
+            for k in 0..100i64 {
+                let _ = g.remove_node(k * 10 + 5);
+            }
+            g
+        })
+    });
+    // dag_longest_path O(V+E) on an unweighted DAG (unit costs = longest chain)
+    let dag = random_dag::<i64>(1000, 0.05, 42);
+    c.bench_function("dag_longest_path (n=1000 DAG, unit cost)", |b| {
+        b.iter(|| dag.dag_longest_path(Some(0), |_, _| 1.0))
+    });
+    c.bench_function("dag_longest_path global (n=1000 DAG)", |b| {
+        b.iter(|| dag.dag_longest_path(None, |_, _| 1.0))
+    });
+}
+
 criterion_group!(
     benches,
     bench_link_validation,
     bench_queries,
     bench_structure,
-    bench_generators
+    bench_generators,
+    bench_new_ops
 );
 criterion_main!(benches);
