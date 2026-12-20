@@ -1557,23 +1557,31 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         map
     }
 
-    /// True if the directed graph contains a back edge (a cycle). Each root
-    /// gets a fresh DFS state, as in the Go original.
+    /// True if the directed graph contains a back edge (a cycle). The DFS
+    /// state is shared across all starts: roots first, then any unvisited
+    /// node, so a cycle in a disconnected component without a root (possible
+    /// in an imported/incoherent graph) is still detected.
     #[must_use]
     pub fn has_back_edge(&self) -> bool {
-        let mut roots = self.root_ids();
-        if roots.is_empty() && !self.nodes.is_empty() {
-            // Cyclic graph: start from any node.
-            roots.push(*self.nodes.keys().next().expect("non-empty graph"));
-        }
-        for r in roots {
-            let mut state: HashMap<Ix, u8> = HashMap::new();
+        // A back edge is an edge to a node still on the current stack
+        // (state 1); nodes finished by a previous start (state 2) are cross
+        // edges, not cycles.
+        let mut state: HashMap<Ix, u8> = HashMap::new();
+        let mut starts = self.root_ids();
+        starts.extend(self.nodes.keys().copied());
+        for r in starts {
+            if state.get(&r).copied().unwrap_or(0) != 0 {
+                continue;
+            }
             let mut stack: Vec<(Ix, usize)> = vec![(r, 0)];
             state.insert(r, 1);
             while let Some((cur, idx)) = stack.pop() {
                 // get(), not indexing: an imported/incoherent graph may have
                 // dangling child ids (reported by check_invariants); never panic
                 let Some(children) = self.nodes.get(&cur).map(|n| n.children().to_vec()) else {
+                    // Dangling id: mark as finished so a later edge to it is
+                    // not misread as a back edge (gray node).
+                    state.insert(cur, 2);
                     continue;
                 };
                 if idx < children.len() {
@@ -1969,6 +1977,109 @@ mod hardening_tests {
         let _ = g.topological_order();
         let _ = g.ancestor_ids(3);
         let _ = g.dag_longest_path_length(Some(1), |_, _| 1.0);
+    }
+
+    /// Regression (code-scanning alert #3): a cycle in a disconnected
+    /// component that has no root must be detected even when another
+    /// component has a root — check_invariants must not pass a cyclic graph.
+    #[test]
+    fn back_edge_in_disconnected_component_is_detected() {
+        let mut nodes = HashMap::new();
+        // Isolated root: no parents, no children.
+        nodes.insert(1, node(1, vec![]));
+        // Disconnected 2-cycle 2 <-> 3 with consistent parent backlinks:
+        // no dangling id, and no root in this component.
+        nodes.insert(
+            2,
+            Node {
+                id: 2,
+                name: "n2".to_string(),
+                alias: None,
+                created: 0,
+                completed: None,
+                parents: vec![3],
+                children: vec![3],
+            },
+        );
+        nodes.insert(
+            3,
+            Node {
+                id: 3,
+                name: "n3".to_string(),
+                alias: None,
+                created: 0,
+                completed: None,
+                parents: vec![2],
+                children: vec![2],
+            },
+        );
+        let g: Graph = Graph {
+            nodes,
+            weights: HashMap::new(),
+            desc: HashMap::new(),
+            anc: HashMap::new(),
+            closure_valid: false,
+            _constraints: PhantomData,
+        };
+        assert!(g.has_back_edge());
+        let problems = g.check_invariants();
+        assert!(problems.iter().any(|p| p.contains("cycle")));
+    }
+
+    /// Control: a valid multitree has no back edge and passes the audit.
+    /// Built by struct literal so the test is independent of the `unchecked`
+    /// feature (which skips link validation under `--all-features`).
+    #[test]
+    fn back_edge_absent_on_valid_multitree() {
+        // 1 -> {2, 3}, 2 -> 4 : a valid multitree (no cycle, no diamond).
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![2, 3]));
+        nodes.insert(
+            2,
+            Node {
+                id: 2,
+                name: "n2".to_string(),
+                alias: None,
+                created: 0,
+                completed: None,
+                parents: vec![1],
+                children: vec![4],
+            },
+        );
+        nodes.insert(
+            3,
+            Node {
+                id: 3,
+                name: "n3".to_string(),
+                alias: None,
+                created: 0,
+                completed: None,
+                parents: vec![1],
+                children: vec![],
+            },
+        );
+        nodes.insert(
+            4,
+            Node {
+                id: 4,
+                name: "n4".to_string(),
+                alias: None,
+                created: 0,
+                completed: None,
+                parents: vec![2],
+                children: vec![],
+            },
+        );
+        let g: Graph = Graph {
+            nodes,
+            weights: HashMap::new(),
+            desc: HashMap::new(),
+            anc: HashMap::new(),
+            closure_valid: false,
+            _constraints: PhantomData,
+        };
+        assert!(!g.has_back_edge());
+        assert!(g.check_invariants().is_empty());
     }
 }
 
