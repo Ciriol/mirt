@@ -170,7 +170,7 @@ dev-dependencies uniquement).
 - `validate_new_link` : ~1 ms → **164 ns** (−99,9 %)
 - Build + ops DAG n=1000 : 665 ms → **39–57 ms**
 
-## [0.6.0] — 2026-12-15
+## [0.6.0] — 2026-12-16
 
 ### Modifié (breaking)
 - `Graph` gagne un 4ᵉ paramètre de type `Ix: IndexType` (défaut `i64` ;
@@ -229,7 +229,7 @@ dev-dependencies uniquement).
 - `lowest_common_ancestors` (pluriel) pour tout DAG ; LCA singulier réservé au strict.
 - Générateur `random_dag`.
 
-## [0.1.0] — 2026-12-18
+## [0.1.0] — 2026-12-14
 
 ### Ajouté
 - Extraction depuis grit-rs : multitree strict (pas de cycles, pas de diamants).

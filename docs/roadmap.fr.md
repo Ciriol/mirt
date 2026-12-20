@@ -10,12 +10,12 @@ Feuille de route du projet. Dernière mise à jour : 2026-12-20.
 |---------|------|---------|
 | v0.1.0 | 2026-12-14 | Extraction depuis grit-rs, multitree strict, première publication crates.io |
 | v0.2.0 | 2026-12-14 | Contraintes généralisées `Graph<C: Constraints>`, `Graph<Dag>`, LCA pluriel |
-| v0.3.0 | 2026-12-14 | Correctifs revue experte : `nodes` privé, `#[non_exhaustive]`, `[lints]` |
+| v0.3.0 | 2026-12-15 | Correctifs revue experte : `nodes` privé, `#[non_exhaustive]`, `[lints]` |
 | v0.4.0 | 2026-12-15 | Payload générique `N: NodeData`, poids d'arêtes `E`, dijkstra/astar, dominateurs, petgraph-compat |
 | v0.5.0 | 2026-12-15 | `DateRooted<C>` opt-in, contraintes par défaut purement structurelles |
 | v0.5.1 | 2026-12-15 | Docs bilingues à jour sur crates.io |
 | v0.5.2 | 2026-12-15 | Documentation utilisateur FR complète dans `docs/` |
-| v0.6.0 | 2026-12-15 | Généricité `Ix: IndexType` (u16/u32/u64/…) |
+| v0.6.0 | 2026-12-16 | Généricité `Ix: IndexType` (u16/u32/u64/…) |
 | v0.7.0 | 2026-12-20 | `remove_node` + ids stables, `dag_longest_path` O(V+E), fermeture transitive incrémentale |
 | v0.7.1 | 2026-12-20 | Correctif détection diamant, hardening robustesse import |
 | v0.8.0 | 2026-12-20 | Module `date` (DateRange, parse_date_flexible), module `entropy`, exemple `vault_import`, docs bilingues, AGENTS.md |
@@ -26,8 +26,9 @@ Feuille de route du projet. Dernière mise à jour : 2026-12-20.
 | v0.12.0 | 2026-12-20 | Exemple `phylo.rs` (parser Newick, MRCA, détection hybridation), phylogénie dans domaines |
 | v0.13.0 | 2026-12-20 | Exemple `vault_health.rs` (diagnostic vault : orphelins, liens cassés, hubs, backlinks, verdict de contrainte) + parser partagé, CI tests exemples + actions node24, supply-chain (image png-only, doc deny.toml) |
 
-Les dates ci-dessus sont les dates de publication crates.io (source faisant
-autorité).
+Les dates ci-dessus sont les dates de publication en heure locale (CET,
+UTC+1) — crates.io affiche des dates UTC, ce qui décale les versions publiées
+autour de minuit (ex. v0.3.0, v0.6.0).
 
 Également livré hors releases versionnées (2026-12-20) : **démo interactive
 zero-install** — notebook Binder (`binder/demo.ipynb`, kernel Rust/evcxr,

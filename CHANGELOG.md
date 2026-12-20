@@ -161,7 +161,7 @@ only).
 - `validate_new_link`: ~1 ms → **164 ns** (−99.9%)
 - Build + ops DAG n=1000: 665 ms → **39–57 ms**
 
-## [0.6.0] — 2026-12-15
+## [0.6.0] — 2026-12-16
 
 ### Changed (breaking)
 - `Graph` gains a 4th type parameter `Ix: IndexType` (default `i64`;
@@ -220,7 +220,7 @@ only).
 - `lowest_common_ancestors` (plural) for any DAG; singular LCA reserved for strict.
 - `random_dag` generator.
 
-## [0.1.0] — 2026-12-18
+## [0.1.0] — 2026-12-14
 
 ### Added
 - Extracted from grit-rs: strict multitree (no cycles, no diamonds).

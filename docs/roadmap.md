@@ -10,12 +10,12 @@ Project roadmap. Last updated: 2026-12-20.
 |---------|------|---------|
 | v0.1.0 | 2026-12-14 | Extracted from grit-rs, strict multitree, first crates.io publication |
 | v0.2.0 | 2026-12-14 | Generalized constraints `Graph<C: Constraints>`, `Graph<Dag>`, plural LCA |
-| v0.3.0 | 2026-12-14 | Expert review fixes: private `nodes`, `#[non_exhaustive]`, `[lints]` |
+| v0.3.0 | 2026-12-15 | Expert review fixes: private `nodes`, `#[non_exhaustive]`, `[lints]` |
 | v0.4.0 | 2026-12-15 | Generic payload `N: NodeData`, edge weights `E`, dijkstra/astar, dominators, petgraph-compat |
 | v0.5.0 | 2026-12-15 | `DateRooted<C>` opt-in, default constraints purely structural |
 | v0.5.1 | 2026-12-15 | Bilingual docs updated on crates.io |
 | v0.5.2 | 2026-12-15 | Complete French user documentation in `docs/` |
-| v0.6.0 | 2026-12-15 | Genericity `Ix: IndexType` (u16/u32/u64/…) |
+| v0.6.0 | 2026-12-16 | Genericity `Ix: IndexType` (u16/u32/u64/…) |
 | v0.7.0 | 2026-12-20 | `remove_node` + stable ids, `dag_longest_path` O(V+E), incremental transitive closure |
 | v0.7.1 | 2026-12-20 | Diamond detection fix, import robustness hardening |
 | v0.8.0 | 2026-12-20 | `date` module (DateRange, parse_date_flexible), `entropy` module, `vault_import` example, bilingual docs, AGENTS.md |
@@ -26,7 +26,8 @@ Project roadmap. Last updated: 2026-12-20.
 | v0.12.0 | 2026-12-20 | `phylo.rs` example (Newick parser, MRCA, hybridization detection), phylogenetics in domains |
 | v0.13.0 | 2026-12-20 | `vault_health.rs` example (vault diagnostic: orphans, broken links, hubs, backlinks, constraint verdict) + shared vault parser, CI example tests + node24 actions, supply-chain (png-only image, deny.toml docs) |
 
-Dates above are crates.io publication dates (authoritative source).
+Dates above are local publication dates (CET, UTC+1) — crates.io displays UTC
+dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
 
 Also delivered outside versioned releases (2026-12-20): **zero-install
 interactive demo** — Binder notebook (`binder/demo.ipynb`, Rust/evcxr
