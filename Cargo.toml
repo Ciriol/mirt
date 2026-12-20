@@ -8,7 +8,6 @@ license = "MIT"
 repository = "https://github.com/Ciriol/mirt"
 readme = "README.md"
 documentation = "https://docs.rs/mirt-core"
-homepage = "https://github.com/Ciriol/mirt"
 keywords = ["multitree", "dag", "graph", "petgraph", "constraints"]
 categories = ["data-structures", "algorithms"]
 
