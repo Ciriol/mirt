@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 🇫🇷 [Version française](CHANGELOG.fr.md)
 
+## [0.11.0] — 2026-12-20
+
+### Added
+- **`unchecked` cargo feature** — skip constraint validation (cycle/diamond
+  checks) and incremental closure updates in `link()`/`link_weighted()` for
+  faster builds (~0.55 µs/link vs ~0.7 µs/link with validation). Basic sanity
+  checks (node existence, self-loop, duplicate) are always preserved.
+  Closure is marked stale and rebuilt lazily on first query or via explicit
+  `rebuild_closure()`. Use only with trusted, pre-validated data.
+
+### Performance
+- Cross-library benchmarks documented: build 100x slower than petgraph
+  (validation cost), query 4x slower (HashMap vs Vec storage), memory
+  identical (3.4 MiB). See vault note [[46]] for full analysis.
+- Profiling revealed the remaining gap is HashMap storage overhead, not
+  validation — structural refactor (dense index) identified as next step.
+
 ## [0.10.0] — 2026-12-20
 
 ### Added
@@ -158,6 +175,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `model.rs` + 16 functions + `random.rs` + `date.rs` + `sort.rs`.
 - First crates.io publication.
 
+[0.11.0]: https://github.com/Ciriol/mirt/releases/tag/v0.11.0
 [0.10.0]: https://github.com/Ciriol/mirt/releases/tag/v0.10.0
 [0.9.0]: https://github.com/Ciriol/mirt/releases/tag/v0.9.0
 [0.8.0]: https://github.com/Ciriol/mirt/releases/tag/v0.8.0

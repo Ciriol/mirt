@@ -7,6 +7,26 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 🇬🇧 [English version](CHANGELOG.md)
 
+## [0.11.0] — 2026-12-20
+
+### Ajouté
+- **Feature cargo `unchecked`** — saute la validation des contraintes
+  (détection cycles/diamants) et les mises à jour incrémentales de closure
+  dans `link()`/`link_weighted()` pour des builds plus rapides
+  (~0.55 µs/lien vs ~0.7 µs/lien avec validation). Les checks de base
+  (existence des nœuds, self-loop, doublon) sont toujours préservés.
+  La closure est marquée stale et reconstruite paresseusement à la première
+  requête ou via `rebuild_closure()` explicite. À utiliser uniquement avec
+  des données de confiance pré-validées.
+
+### Performance
+- Benchmarks cross-librairies documentés : build 100x plus lent que petgraph
+  (coût de validation), query 4x plus lent (stockage HashMap vs Vec), mémoire
+  identique (3.4 MiB). Voir note vault [[46]] pour l'analyse complète.
+- Le profiling a révélé que l'écart restant est dû au stockage HashMap,
+  pas à la validation — refactor structurel (index dense) identifié comme
+  prochaine étape.
+
 ## [0.10.0] — 2026-12-20
 
 ### Ajouté
@@ -159,6 +179,7 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 - `model.rs` + 16 fonctions + `random.rs` + `date.rs` + `sort.rs`.
 - Première publication sur crates.io.
 
+[0.11.0]: https://github.com/Ciriol/mirt/releases/tag/v0.11.0
 [0.10.0]: https://github.com/Ciriol/mirt/releases/tag/v0.10.0
 [0.9.0]: https://github.com/Ciriol/mirt/releases/tag/v0.9.0
 [0.8.0]: https://github.com/Ciriol/mirt/releases/tag/v0.8.0
