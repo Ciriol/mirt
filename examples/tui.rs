@@ -242,7 +242,8 @@ fn shot(app: &App, path: &str) -> Result<(), Box<dyn std::error::Error>> {
     ];
     let font_data = candidates.iter().find_map(|p| std::fs::read(p).ok());
     if let Some(data) = font_data {
-        let font = rusttype::Font::try_from_bytes(&data).ok_or("bad font")?;
+        use ab_glyph::{Font, FontRef, PxScale, point};
+        let font = FontRef::try_from_slice(&data).map_err(|_| "bad font")?;
         for y in 0..h {
             for x in 0..w {
                 let cell = &buf[(x, y)];
@@ -251,23 +252,33 @@ fn shot(app: &App, path: &str) -> Result<(), Box<dyn std::error::Error>> {
                     continue;
                 }
                 let (fr, fg, fb) = rgb(cell.fg);
-                let glyph = font
-                    .glyph(ch_)
-                    .scaled(rusttype::Scale::uniform(13.0))
-                    .positioned(rusttype::point(
-                        x as f32 * cw as f32,
-                        y as f32 * ch as f32 + 13.0,
-                    ));
-                glyph.draw(|gx, gy, v| {
-                    if v > 0.0 && gx < img.width() && gy < img.height() {
-                        let a = (v * 255.0) as u8;
-                        let p = img.get_pixel_mut(gx, gy);
-                        let inv = 255 - a;
-                        p.0[0] = ((fr as u32 * a as u32 + p.0[0] as u32 * inv as u32) / 255) as u8;
-                        p.0[1] = ((fg as u32 * a as u32 + p.0[1] as u32 * inv as u32) / 255) as u8;
-                        p.0[2] = ((fb as u32 * a as u32 + p.0[2] as u32 * inv as u32) / 255) as u8;
-                    }
-                });
+                let glyph = font.glyph_id(ch_).with_scale_and_position(
+                    PxScale::from(13.0),
+                    point(x as f32 * cw as f32, y as f32 * ch as f32 + 13.0),
+                );
+                if let Some(outlined) = font.outline_glyph(glyph) {
+                    let bounds = outlined.px_bounds();
+                    outlined.draw(|gx, gy, v| {
+                        let px = bounds.min.x as i32 + gx as i32;
+                        let py = bounds.min.y as i32 + gy as i32;
+                        if v > 0.0
+                            && px >= 0
+                            && py >= 0
+                            && (px as u32) < img.width()
+                            && (py as u32) < img.height()
+                        {
+                            let a = (v * 255.0) as u8;
+                            let p = img.get_pixel_mut(px as u32, py as u32);
+                            let inv = 255 - a;
+                            p.0[0] =
+                                ((fr as u32 * a as u32 + p.0[0] as u32 * inv as u32) / 255) as u8;
+                            p.0[1] =
+                                ((fg as u32 * a as u32 + p.0[1] as u32 * inv as u32) / 255) as u8;
+                            p.0[2] =
+                                ((fb as u32 * a as u32 + p.0[2] as u32 * inv as u32) / 255) as u8;
+                        }
+                    });
+                }
             }
         }
     }
