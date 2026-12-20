@@ -8,6 +8,8 @@
   <a href="https://crates.io/crates/mirt-core"><img src="https://img.shields.io/crates/v/mirt-core.svg" alt="crates.io version"></a>
   <a href="https://docs.rs/mirt-core"><img src="https://docs.rs/mirt-core/badge.svg" alt="docs.rs"></a>
   <a href="https://github.com/Ciriol/mirt/actions/workflows/ci.yml"><img src="https://github.com/Ciriol/mirt/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb"><img src="https://mybinder.org/badge_logo.svg" alt="Binder"></a>
+  <a href="https://codespaces.new/Ciriol/mirt"><img src="https://github.com/codespaces/badge.svg" alt="Open in GitHub Codespaces"></a>
 </p>
 
 A Rust library for **multitrees with constraints**: a DAG in which the subgraph
@@ -139,8 +141,8 @@ import would drop (the full-fidelity graph layer is then a petgraph
 `StableGraph`, cycles included). Add `--json` for machine-readable output.
 
 **Try it in your browser, nothing to install** :
-[![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb)
-· [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Ciriol/mirt)
+[Binder](https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb)
+· [GitHub Codespaces](https://codespaces.new/Ciriol/mirt)
 
 ## Constraints (v0.2.0)
 

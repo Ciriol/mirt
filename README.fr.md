@@ -9,6 +9,8 @@
   <a href="https://crates.io/crates/mirt-core"><img src="https://img.shields.io/crates/v/mirt-core.svg" alt="version crates.io"></a>
   <a href="https://docs.rs/mirt-core"><img src="https://docs.rs/mirt-core/badge.svg" alt="docs.rs"></a>
   <a href="https://github.com/Ciriol/mirt/actions/workflows/ci.yml"><img src="https://github.com/Ciriol/mirt/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb"><img src="https://mybinder.org/badge_logo.svg" alt="Binder"></a>
+  <a href="https://codespaces.new/Ciriol/mirt"><img src="https://github.com/codespaces/badge.svg" alt="Ouvrir dans GitHub Codespaces"></a>
 </p>
 
 Une bibliothèque Rust pour les **multitrees à contraintes** : un DAG dans
@@ -144,8 +146,8 @@ couche graphe pleine fidélité est alors un `StableGraph` petgraph, cycles
 inclus). Ajouter `--json` pour une sortie exploitable par machine.
 
 **Essayez dans votre navigateur, sans rien installer** :
-[![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb)
-· [![Ouvrir dans GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Ciriol/mirt)
+[Binder](https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb)
+· [GitHub Codespaces](https://codespaces.new/Ciriol/mirt)
 
 ## Contraintes (v0.2.0)
 
