@@ -1324,10 +1324,19 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let mut label: HashMap<Ix, u64> = HashMap::new();
         // topological_order is parents-first; reversed = children-first (post-order)
         for id in self.topological_order().into_iter().rev() {
-            let n = &self.nodes[&id];
+            // get(), not indexing: never panic on an incoherent graph
+            let Some(n) = self.nodes.get(&id) else {
+                continue;
+            };
             let mut h = DefaultHasher::new();
             n.label_hash(&mut h);
-            let mut child_labels: Vec<u64> = n.children().iter().map(|c| label[c]).collect();
+            // get(), not indexing: dangling child ids are ignored rather
+            // than panicking (they are reported by check_invariants)
+            let mut child_labels: Vec<u64> = n
+                .children()
+                .iter()
+                .filter_map(|c| label.get(c).copied())
+                .collect();
             child_labels.sort_unstable();
             child_labels.hash(&mut h);
             label.insert(id, h.finish());
@@ -1366,7 +1375,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         use std::hash::{Hash, Hasher};
         let label = self.bottom_up_labels();
         let mut roots = self.root_ids();
-        roots.sort_by_key(|r| label[r]);
+        roots.sort_by_key(|r| label.get(r).copied().unwrap_or(0));
         let mut stack: Vec<Ix> = roots.into_iter().rev().collect();
         let mut visited: HashSet<Ix> = HashSet::new();
         let mut seq: Vec<u64> = Vec::new();
@@ -1374,13 +1383,16 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             if !visited.insert(id) {
                 continue; // cross-link: already encoded once via its label
             }
-            let n = &self.nodes[&id];
+            // get(), not indexing: never panic on an incoherent graph
+            let Some(n) = self.nodes.get(&id) else {
+                continue;
+            };
             let mut h = DefaultHasher::new();
-            label[&id].hash(&mut h);
+            label.get(&id).copied().unwrap_or(0).hash(&mut h);
             n.children().len().hash(&mut h);
             seq.push(h.finish());
             let mut kids = n.children().to_vec();
-            kids.sort_by_key(|c| label[c]);
+            kids.sort_by_key(|c| label.get(c).copied().unwrap_or(0));
             for c in kids.into_iter().rev() {
                 stack.push(c);
             }
@@ -1415,7 +1427,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             let mut next: HashMap<Ix, u64> = HashMap::new();
             for &id in &ids {
                 let n = &self.nodes[&id];
-                let mut child_colors: Vec<u64> = n.children().iter().map(|c| color[c]).collect();
+                // get(), not indexing: dangling child ids are ignored rather
+                // than panicking (they are reported by check_invariants)
+                let mut child_colors: Vec<u64> = n
+                    .children()
+                    .iter()
+                    .filter_map(|c| color.get(c).copied())
+                    .collect();
                 child_colors.sort_unstable();
                 let mut h = DefaultHasher::new();
                 color[&id].hash(&mut h);
@@ -1611,6 +1629,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// This is the optional counterpart of the stable ids kept by
     /// [`Graph::remove_node`]: call it when holes have accumulated and a
     /// compact `0..n` range is wanted (e.g. before serializing or exporting).
+    ///
+    /// On an incoherent graph (e.g. deserialized without validation), links
+    /// pointing to unknown ids and weights with unknown endpoints are
+    /// **dropped** rather than panicking. The renumbered structures are
+    /// built in local maps and swapped into `self` only once complete, so an
+    /// incoherent input can never leave the graph half-renumbered.
     #[must_use]
     pub fn compact_ids(&mut self) -> HashMap<Ix, Ix> {
         let mut old_ids: Vec<Ix> = self.nodes.keys().copied().collect();
@@ -1622,23 +1646,39 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             .collect();
         let old_nodes = std::mem::take(&mut self.nodes);
         let old_weights = std::mem::take(&mut self.weights);
+        // Built locally, swapped into self only at the end (see doc above).
+        let mut new_nodes: HashMap<Ix, N> = HashMap::with_capacity(old_nodes.len());
+        let mut new_weights: HashMap<(Ix, Ix), E> = HashMap::with_capacity(old_weights.len());
         for (old, mut node) in old_nodes {
-            let new = map[&old];
+            let Some(&new) = map.get(&old) else {
+                continue; // unreachable: old comes from the map's own keys
+            };
             node.set_id(new);
             let parents: Vec<Ix> = node.parents().to_vec();
             let children: Vec<Ix> = node.children().to_vec();
             node.clear_links();
             for p in parents {
-                node.add_parent(map[&p]);
+                // get(), not indexing: a dangling parent id is dropped
+                if let Some(&np) = map.get(&p) {
+                    node.add_parent(np);
+                }
             }
             for c in children {
-                node.add_child(map[&c]);
+                // get(), not indexing: a dangling child id is dropped
+                if let Some(&nc) = map.get(&c) {
+                    node.add_child(nc);
+                }
             }
-            self.nodes.insert(new, node);
+            new_nodes.insert(new, node);
         }
         for ((o, d), w) in old_weights {
-            self.weights.insert((map[&o], map[&d]), w);
+            // get(), not indexing: an orphan weight is dropped
+            if let (Some(&no), Some(&nd)) = (map.get(&o), map.get(&d)) {
+                new_weights.insert((no, nd), w);
+            }
         }
+        self.nodes = new_nodes;
+        self.weights = new_weights;
         self.closure_valid = false; // ids changed: closure stale
         map
     }
@@ -1874,6 +1914,10 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
     /// list of (node id, new completed value) updates and applies them to
     /// the in-memory graph.
     pub fn backprop(&mut self, start: Ix) -> Vec<(Ix, Option<i64>)> {
+        // Unknown start: nothing to propagate, never panic.
+        if self.get(start).is_none() {
+            return Vec::new();
+        }
         let mut ancestors: HashSet<Ix> = HashSet::from([start]);
         ancestors.extend(self.ancestor_ids(start));
 
@@ -1881,7 +1925,11 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
         // all its children that are themselves ancestors have been processed.
         let mut child_count: HashMap<Ix, usize> = HashMap::new();
         for &a in &ancestors {
-            let n = &self.nodes[&a];
+            // get(), not indexing: ancestor_ids can return dangling parent
+            // ids on an incoherent graph — skip them, never panic.
+            let Some(n) = self.nodes.get(&a) else {
+                continue;
+            };
             child_count.insert(
                 a,
                 n.children.iter().filter(|c| ancestors.contains(c)).count(),
@@ -1893,12 +1941,21 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
             .map(|(id, _)| *id)
             .collect();
         let mut order: Vec<Ix> = Vec::new();
+        // `done` guarantees each node is processed at most once: on an
+        // incoherent graph a node can be re-queued (saturating decrement
+        // below holds the count at 0).
+        let mut done: HashSet<Ix> = HashSet::new();
         while let Some(n) = queue.pop_front() {
+            if !done.insert(n) {
+                continue;
+            }
             order.push(n);
             if let Some(node) = self.get(n) {
                 for &p in &node.parents {
                     if let Some(c) = child_count.get_mut(&p) {
-                        *c -= 1;
+                        // saturating: duplicate parent backlinks on an
+                        // incoherent graph must not underflow
+                        *c = c.saturating_sub(1);
                         if *c == 0 {
                             queue.push_back(p);
                         }
@@ -1909,22 +1966,33 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
 
         let mut updates = Vec::new();
         for n in order {
-            let node = &self.nodes[&n];
+            let Some(node) = self.nodes.get(&n) else {
+                continue;
+            };
             if node.children.is_empty() {
                 continue; // leaves keep their own completion value
             }
-            let all_done = node
-                .children
-                .iter()
-                .all(|c| self.nodes[c].completed.is_some());
+            // get(): a dangling child id counts as not completed
+            let all_done = node.children.iter().all(|c| {
+                self.nodes
+                    .get(c)
+                    .map(|n| n.completed.is_some())
+                    .unwrap_or(false)
+            });
             if node.completed.is_some() != all_done {
                 let new_val = if all_done {
-                    self.nodes[&node.children[0]].completed
+                    // first child's completion time; dangling child -> None
+                    node.children
+                        .first()
+                        .and_then(|c| self.nodes.get(c))
+                        .and_then(|n| n.completed)
                 } else {
                     None
                 };
                 updates.push((n, new_val));
-                self.nodes.get_mut(&n).expect("node in graph").completed = new_val;
+                if let Some(node) = self.nodes.get_mut(&n) {
+                    node.completed = new_val;
+                }
             }
         }
         updates
@@ -1958,11 +2026,18 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
             .collect();
         for n in self.nodes.values_mut() {
             match mode {
-                SortMode::Name => n
-                    .children
-                    .sort_by(|a, b| crate::sort::natural_cmp(&names[a], &names[b])),
+                SortMode::Name => n.children.sort_by(|a, b| {
+                    // get(): a dangling child id sorts as an empty name
+                    // rather than panicking in the comparator
+                    let na = names.get(a).map(String::as_str).unwrap_or("");
+                    let nb = names.get(b).map(String::as_str).unwrap_or("");
+                    crate::sort::natural_cmp(na, nb)
+                }),
                 SortMode::Id => n.children.sort_unstable(),
-                SortMode::Status => n.children.sort_by_key(|c| ranks[c]),
+                SortMode::Status => n.children.sort_by_key(|c| {
+                    // get(): a dangling child id sorts as rank 0
+                    ranks.get(c).copied().unwrap_or(0)
+                }),
             }
         }
     }
@@ -2646,5 +2721,117 @@ mod lot_b_regression_tests {
         assert_eq!(g.height(1), 2);
         assert_eq!(g.height(2), 1);
         assert_eq!(g.height(3), 0);
+    }
+    use crate::constraints::Dag;
+
+    fn weighted_graph(
+        nodes: HashMap<i64, Node>,
+        weights: HashMap<(i64, i64), f64>,
+    ) -> Graph<Dag, Node, f64> {
+        Graph {
+            nodes,
+            weights,
+            desc: HashMap::new(),
+            anc: HashMap::new(),
+            closure_valid: false,
+            _constraints: PhantomData,
+        }
+    }
+
+    /// Alert #7: canonical hashes indexed child labels by id — panic on a
+    /// dangling child. All three hash functions must be panic-free.
+    #[test]
+    fn canonical_hashes_no_panic_on_dangling_child() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2, 99])); // 99 dangling
+        nodes.insert(2, node(2, vec![1], vec![]));
+        let g = graph(nodes);
+        let _ = g.canonical_hash();
+        let _ = g.canonical_hash_fast();
+        let _ = g.dfs_sequence_hash();
+    }
+
+    /// Alert #10: compact_ids indexed the id map directly — panic on dangling
+    /// links/orphan weights, and mem::take left the graph half-renumbered
+    /// after the panic. Now dangling links and orphan weights are dropped and
+    /// the rebuild is transactional.
+    #[test]
+    fn compact_ids_drops_dangling_links_and_orphan_weights() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2, 99])); // 99 dangling child
+        nodes.insert(2, node(2, vec![1, 88], vec![])); // 88 dangling parent
+        let mut weights = HashMap::new();
+        weights.insert((1, 2), 1.5);
+        weights.insert((1, 99), 2.5); // orphan: dangling destination
+        weights.insert((5, 2), 3.5); // orphan: unknown origin
+        let mut g = weighted_graph(nodes, weights);
+        let map = g.compact_ids();
+        assert_eq!(map.get(&1), Some(&0));
+        assert_eq!(map.get(&2), Some(&1));
+        assert_eq!(g.nodes().len(), 2);
+        // dangling links dropped, real links remapped
+        assert_eq!(g.nodes()[&0].children, vec![1]);
+        assert_eq!(g.nodes()[&1].parents, vec![0]);
+        // orphan weights dropped, real weight remapped
+        assert_eq!(g.weights().len(), 1);
+        assert_eq!(g.edge_weight(0, 1), Some(&1.5));
+    }
+
+    /// Alert #11 (vector 1): backprop on an unknown start panicked on
+    /// `&self.nodes[&a]`.
+    #[test]
+    fn backprop_unknown_start_returns_empty() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2]));
+        nodes.insert(2, node(2, vec![1], vec![]));
+        let mut g = graph(nodes);
+        assert!(g.backprop(99).is_empty());
+    }
+
+    /// Alert #11 (vector 2): a dangling child id panicked in the
+    /// `self.nodes[c]` lookup; it now counts as not completed.
+    #[test]
+    fn backprop_no_panic_on_dangling_child() {
+        let mut nodes = HashMap::new();
+        let mut n1 = node(1, vec![], vec![2, 99]); // 99 dangling
+        n1.completed = Some(50);
+        nodes.insert(1, n1);
+        let mut n2 = node(2, vec![1], vec![]);
+        n2.completed = Some(100);
+        nodes.insert(2, n2);
+        let mut g = graph(nodes);
+        let updates = g.backprop(2);
+        assert_eq!(updates, vec![(1, None)]);
+        assert_eq!(g.nodes()[&1].completed, None);
+    }
+
+    /// Alert #11 (vector 3): duplicate parent backlinks made `*c -= 1`
+    /// underflow (panic in debug, silent wrap in release).
+    #[test]
+    fn backprop_no_underflow_on_duplicate_backlinks() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2]));
+        let mut n2 = node(2, vec![1, 1], vec![]); // duplicate backlink
+        n2.completed = Some(100);
+        nodes.insert(2, n2);
+        let mut g = graph(nodes);
+        let updates = g.backprop(2);
+        assert_eq!(updates, vec![(1, Some(100))]);
+    }
+
+    /// Alert #12: sort_children indexed the name/rank maps by child id —
+    /// panic in the comparator on a dangling child.
+    #[test]
+    fn sort_children_no_panic_on_dangling_child() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2, 99])); // 99 dangling
+        nodes.insert(2, node(2, vec![1], vec![]));
+        let mut g = graph(nodes);
+        g.sort_children_by_name();
+        g.sort_children(crate::sort::SortMode::Status);
+        // structure preserved (only the order may change)
+        let mut children = g.nodes()[&1].children.clone();
+        children.sort_unstable();
+        assert_eq!(children, vec![2, 99]);
     }
 }
