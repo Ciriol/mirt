@@ -741,7 +741,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             .copied()
             .filter(|n| indeg[n] == 0)
             .collect();
+        // `done` guarantees each node is processed at most once: on an
+        // incoherent graph (imported/deserialized without validation) the
+        // decrements below can re-queue a node forever without this guard.
+        let mut done: HashSet<Ix> = HashSet::new();
         while let Some(n) = queue.pop_front() {
+            if !done.insert(n) {
+                continue;
+            }
             let d = depth.get(&n).copied().unwrap_or(0);
             if let Some(node) = self.get(n) {
                 for &c in node.children() {
@@ -751,7 +758,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                         .and_modify(|e| *e = (*e).max(nd))
                         .or_insert(nd);
                     if let Some(e) = indeg.get_mut(&c) {
-                        *e -= 1;
+                        // saturating: an incoherent graph may list more
+                        // child-edges than parent backlinks — never underflow
+                        *e = e.saturating_sub(1);
                         if *e == 0 {
                             queue.push_back(c);
                         }
@@ -763,31 +772,53 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     }
 
     /// Height of `id`: length of the longest directed path from `id` down to a
-    /// leaf (0 for a leaf). Memoized DFS, O(V + E).
+    /// leaf (0 for a leaf). Iterative post-order DFS with memoization,
+    /// O(V + E).
+    ///
+    /// Cycle-safe: on an incoherent graph (e.g. deserialized without
+    /// validation) a back edge is skipped instead of being followed, so the
+    /// traversal terminates instead of overflowing the stack; the returned
+    /// value is then simply not meaningful. Dangling child ids count as
+    /// leaves (height 0), as before.
     #[must_use]
     pub fn height(&self, id: Ix) -> usize {
         let mut memo: HashMap<Ix, usize> = HashMap::new();
-        self.height_rec(id, &mut memo)
-    }
-
-    fn height_rec(&self, id: Ix, memo: &mut HashMap<Ix, usize>) -> usize {
-        if let Some(&h) = memo.get(&id) {
-            return h;
-        }
-        let h = match self.get(id) {
-            Some(n) if n.children().is_empty() => 0,
-            Some(n) => {
-                1 + n
-                    .children()
-                    .iter()
-                    .map(|&c| self.height_rec(c, memo))
-                    .max()
-                    .unwrap_or(0)
+        // (node, next child index) stack; `on_stack` marks the gray nodes so
+        // a back edge can be skipped instead of followed (cycle guard).
+        let mut on_stack: HashSet<Ix> = HashSet::from([id]);
+        let mut stack: Vec<(Ix, usize)> = vec![(id, 0)];
+        while let Some((cur, idx)) = stack.pop() {
+            if memo.contains_key(&cur) {
+                on_stack.remove(&cur);
+                continue;
             }
-            None => 0,
-        };
-        memo.insert(id, h);
-        h
+            let children: Vec<Ix> = self
+                .get(cur)
+                .map(|n| n.children().to_vec())
+                .unwrap_or_default();
+            if idx < children.len() {
+                stack.push((cur, idx + 1));
+                let c = children[idx];
+                if memo.contains_key(&c) || on_stack.contains(&c) {
+                    continue; // already computed, or back edge (cycle): skip
+                }
+                on_stack.insert(c);
+                stack.push((c, 0));
+            } else {
+                let h = if children.is_empty() {
+                    0
+                } else {
+                    1 + children
+                        .iter()
+                        .map(|c| memo.get(c).copied().unwrap_or(0))
+                        .max()
+                        .unwrap_or(0)
+                };
+                memo.insert(cur, h);
+                on_stack.remove(&cur);
+            }
+        }
+        memo.get(&id).copied().unwrap_or(0)
     }
 
     /// Number of nodes in the subtree rooted at `id` (including `id`).
@@ -896,6 +927,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
 
     /// Topological order of all nodes (Kahn's algorithm), parents before
     /// children, ties broken by ascending id. O(V + E).
+    ///
+    /// On an incoherent graph (e.g. deserialized without validation, with a
+    /// cycle), Kahn's algorithm cannot emit the nodes inside the cycle:
+    /// they are appended at the end in ascending id order, so the result
+    /// always contains every node exactly once and the traversal terminates.
     #[must_use]
     pub fn topological_order(&self) -> Vec<Ix> {
         let mut indeg: HashMap<Ix, usize> = HashMap::new();
@@ -909,10 +945,15 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             .filter(|n| indeg[n] == 0)
             .collect();
         queue.sort_unstable();
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(self.nodes.len());
+        // `done` guarantees each node is emitted at most once: on an
+        // incoherent graph the saturating decrement below can hold an
+        // indegree at 0 and re-queue a node forever without this guard (OOM).
+        let mut done: HashSet<Ix> = HashSet::new();
         while let Some(n) = queue.pop() {
-            // use a sorted stack behaviour: pop smallest via binary heap would be
-            // overkill; sort each batch instead
+            if !done.insert(n) {
+                continue;
+            }
             out.push(n);
             if let Some(node) = self.get(n) {
                 for &c in node.children() {
@@ -928,6 +969,16 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             }
             queue.sort_unstable();
         }
+        // Nodes inside a cycle (unreached by Kahn): appended so that every
+        // node appears exactly once in the result.
+        let mut rest: Vec<Ix> = self
+            .nodes
+            .keys()
+            .copied()
+            .filter(|n| !done.contains(n))
+            .collect();
+        rest.sort_unstable();
+        out.extend(rest);
         out
     }
 
@@ -952,7 +1003,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             .copied()
             .filter(|n| indeg[n] == 0)
             .collect();
+        // `done` guarantees each node is processed at most once (see
+        // `topological_order`): without it an incoherent graph re-queues
+        // nodes forever.
+        let mut done: HashSet<Ix> = HashSet::new();
         while let Some(n) = queue.pop_front() {
+            if !done.insert(n) {
+                continue;
+            }
             let d = depth.get(&n).copied().unwrap_or(0);
             if let Some(node) = self.get(n) {
                 for &c in node.children() {
@@ -970,11 +1028,20 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 }
             }
         }
-        // Group by depth, sort each generation by ascending id
-        let max_depth = depth.values().copied().max().unwrap_or(0);
+        // Group by depth, sort each generation by ascending id. Only real
+        // nodes are grouped: a dangling child id can receive a depth entry
+        // above but must not appear in the output.
+        let max_depth = depth
+            .iter()
+            .filter(|(id, _)| self.nodes.contains_key(*id))
+            .map(|(_, &d)| d)
+            .max()
+            .unwrap_or(0);
         let mut generations: Vec<Vec<Ix>> = vec![Vec::new(); max_depth + 1];
         for (&id, &d) in &depth {
-            generations[d].push(id);
+            if self.nodes.contains_key(&id) {
+                generations[d].push(id);
+            }
         }
         // Nodes not reached (incoherent graph with cycles) go to generation 0
         for &id in self.nodes.keys() {
@@ -994,7 +1061,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Equivalent to networkx `lexicographical_topological_sort(G, key)`.
     /// Nodes are emitted parents-before-children; when multiple nodes are
     /// available (indegree 0), the one with the smallest key comes first.
-    /// O((V + E) log V).
+    /// On an incoherent graph (cycle), the nodes Kahn's algorithm cannot emit
+    /// are appended at the end sorted by (key, id), so every node appears
+    /// exactly once. O((V + E) log V).
     #[must_use]
     pub fn lexicographical_topological_sort<K: Ord>(&self, key: impl Fn(&N) -> K) -> Vec<Ix> {
         let mut indeg: HashMap<Ix, usize> = HashMap::new();
@@ -1012,7 +1081,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             }
         }
         let mut out = Vec::with_capacity(self.nodes.len());
+        // `done` guarantees each node is emitted at most once (see
+        // `topological_order`): without it an incoherent graph re-queues
+        // nodes forever.
+        let mut done: HashSet<Ix> = HashSet::new();
         while let Some((_, n)) = heap.pop() {
+            if !done.insert(n) {
+                continue;
+            }
             out.push(n);
             if let Some(node) = self.get(n) {
                 for &c in node.children() {
@@ -1027,6 +1103,16 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 }
             }
         }
+        // Nodes inside a cycle (unreached by Kahn): appended at the end,
+        // sorted by (key, id), so every node appears exactly once.
+        let mut rest: Vec<Ix> = self
+            .nodes
+            .keys()
+            .copied()
+            .filter(|n| !done.contains(n))
+            .collect();
+        rest.sort_by_key(|&n| self.get(n).map(&key));
+        out.extend(rest);
         out
     }
 
@@ -2432,5 +2518,133 @@ mod unchecked_tests {
         g.link(1, 2).unwrap();
         // Duplicate link should still error
         assert!(g.link(1, 2).is_err());
+    }
+}
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod lot_b_regression_tests {
+    //! Regression tests for code-scanning audit lot B (alerts #2, #1/#14, #9,
+    //! #7, #10, #11, #12): incoherent graphs (hand-crafted or deserialized
+    //! without validation) must never cause an infinite loop, an OOM, a stack
+    //! overflow or a panic. All graphs are built by struct literal so the
+    //! tests are independent of the `unchecked` feature.
+    use super::*;
+
+    fn node(id: i64, parents: Vec<i64>, children: Vec<i64>) -> Node {
+        Node {
+            id,
+            name: format!("n{id}"),
+            alias: None,
+            created: 0,
+            completed: None,
+            parents,
+            children,
+        }
+    }
+
+    fn graph(nodes: HashMap<i64, Node>) -> Graph {
+        Graph {
+            nodes,
+            weights: HashMap::new(),
+            desc: HashMap::new(),
+            anc: HashMap::new(),
+            closure_valid: false,
+            _constraints: PhantomData,
+        }
+    }
+
+    /// Alert #2: asymmetric 2-cycle without parent backlinks — the saturating
+    /// decrement held indegrees at 0 and re-queued nodes forever (OOM).
+    #[test]
+    fn topological_order_terminates_on_incoherent_cycle() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2]));
+        nodes.insert(2, node(2, vec![], vec![1]));
+        let g = graph(nodes);
+        let out = g.topological_order();
+        let mut sorted = out.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, vec![1, 2]); // every node exactly once
+    }
+
+    /// Alert #2: consistent 2-cycle (no root in the component) — Kahn cannot
+    /// emit the cycle nodes; they are appended so every node appears once.
+    #[test]
+    fn topological_order_appends_cycle_nodes() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![])); // isolated root
+        nodes.insert(2, node(2, vec![3], vec![3]));
+        nodes.insert(3, node(3, vec![2], vec![2]));
+        let g = graph(nodes);
+        assert_eq!(g.topological_order(), vec![1, 2, 3]);
+    }
+
+    /// Alert #2: generations must terminate on a cyclic graph and must not
+    /// emit phantom (dangling) child ids.
+    #[test]
+    fn topological_generations_terminates_and_excludes_phantoms() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2, 99])); // 99 dangling
+        nodes.insert(2, node(2, vec![], vec![3]));
+        nodes.insert(3, node(3, vec![], vec![2])); // cycle 2 <-> 3
+        let g = graph(nodes);
+        let generations = g.topological_generations();
+        let flat: Vec<i64> = generations.iter().flatten().copied().collect();
+        let mut sorted = flat.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, vec![1, 2, 3]);
+        assert!(!flat.contains(&99));
+    }
+
+    /// Alert #2: same termination guarantee for the lexicographical sort.
+    #[test]
+    fn lexicographical_topological_sort_terminates_on_cycle() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![]));
+        nodes.insert(2, node(2, vec![3], vec![3]));
+        nodes.insert(3, node(3, vec![2], vec![2]));
+        let g = graph(nodes);
+        let out = g.lexicographical_topological_sort(|n: &Node| n.name.clone());
+        let mut sorted = out.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, vec![1, 2, 3]);
+    }
+
+    /// Alert #2 (same pattern in `depth`): the raw `*e -= 1` underflowed on
+    /// asymmetric graphs (panic in debug) and could re-queue forever.
+    #[test]
+    fn depth_terminates_on_incoherent_graph() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2]));
+        nodes.insert(2, node(2, vec![], vec![1]));
+        let g = graph(nodes);
+        let _ = g.depth(1);
+        let _ = g.depth(2);
+    }
+
+    /// Alerts #1/#14: height recursed without a cycle guard — stack overflow
+    /// on a deserialized 2-cycle. Now iterative and cycle-safe.
+    #[test]
+    fn height_terminates_on_cycle() {
+        let mut nodes = HashMap::new();
+        nodes.insert(2, node(2, vec![3], vec![3]));
+        nodes.insert(3, node(3, vec![2], vec![2]));
+        let g = graph(nodes);
+        let _ = g.height(2);
+        let _ = g.height(3);
+    }
+
+    /// Control: height is unchanged on a valid chain (1 -> 2 -> 3).
+    #[test]
+    fn height_unchanged_on_valid_chain() {
+        let mut g: Graph = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(2, 3).unwrap();
+        assert_eq!(g.height(1), 2);
+        assert_eq!(g.height(2), 1);
+        assert_eq!(g.height(3), 0);
     }
 }
