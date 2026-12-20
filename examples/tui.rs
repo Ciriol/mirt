@@ -180,8 +180,18 @@ fn draw(f: &mut Frame, app: &App) {
     f.render_widget(footer, chunks[1]);
 }
 
-/// Map a ratatui color to RGB for the PNG snapshot.
-fn rgb(c: Color) -> (u8, u8, u8) {
+/// Map a ratatui color to RGB for the PNG snapshot background.
+fn rgb_bg(c: Color) -> (u8, u8, u8) {
+    match c {
+        Color::Reset => (255, 255, 255), // default terminal bg → white for PNG
+        other => rgb_fg(other),
+    }
+}
+
+/// Map a ratatui color to RGB for the PNG snapshot foreground (glyphs).
+/// `Reset` maps to near-black so text is visible on the white PNG background
+/// (in a real terminal, Reset = terminal default which is typically light-on-dark).
+fn rgb_fg(c: Color) -> (u8, u8, u8) {
     match c {
         Color::Rgb(r, g, b) => (r, g, b),
         Color::Black => (0, 0, 0),
@@ -194,7 +204,7 @@ fn rgb(c: Color) -> (u8, u8, u8) {
         Color::Gray => (229, 229, 229),
         Color::DarkGray => (127, 127, 127),
         Color::White => (255, 255, 255),
-        Color::Reset => (255, 255, 255),
+        Color::Reset => (30, 30, 30), // near-black for visibility on white bg
         other => {
             let _ = other;
             (180, 180, 180)
@@ -221,7 +231,7 @@ fn shot(app: &App, path: &str) -> Result<(), Box<dyn std::error::Error>> {
     for y in 0..h {
         for x in 0..w {
             let cell = &buf[(x, y)];
-            let (r, g, b) = rgb(cell.bg);
+            let (r, g, b) = rgb_bg(cell.bg);
             for dy in 0..ch {
                 for dx in 0..cw {
                     img.put_pixel(
@@ -251,7 +261,7 @@ fn shot(app: &App, path: &str) -> Result<(), Box<dyn std::error::Error>> {
                 if ch_ == ' ' {
                     continue;
                 }
-                let (fr, fg, fb) = rgb(cell.fg);
+                let (fr, fg, fb) = rgb_fg(cell.fg);
                 let glyph = font.glyph_id(ch_).with_scale_and_position(
                     PxScale::from(13.0),
                     point(x as f32 * cw as f32, y as f32 * ch as f32 + 13.0),
