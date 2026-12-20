@@ -31,13 +31,11 @@ jobs:
       # fast, cached installs of the cargo plugins
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deny, cargo-semver-checks, cargo-llvm-cov, cargo-nextest
+          tool: cargo-deny, cargo-audit, cargo-semver-checks, cargo-llvm-cov, cargo-nextest
       - name: cargo deny (licenses / bans / advisories)
         run: cargo deny check
       - name: cargo audit (RustSec vulnerabilities)
-        uses: rustsec/audit-check@v1
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+        run: cargo audit
       - name: cargo semver-checks (vs latest crates.io release)
         run: cargo semver-checks check-release
       - name: test coverage (llvm-cov + nextest)
