@@ -19,6 +19,7 @@ Feuille de route du projet. Dernière mise à jour : 2026-12-20.
 | v0.7.0 | 2026-12-20 | `remove_node` + ids stables, `dag_longest_path` O(V+E), fermeture transitive incrémentale |
 | v0.7.1 | 2026-12-20 | Correctif détection diamant, hardening robustesse import |
 | v0.8.0 | 2026-12-20 | Module `date` (DateRange, parse_date_flexible), module `entropy`, exemple `vault_import`, docs bilingues, AGENTS.md |
+| v0.9.0 | 2026-12-20 | `topological_generations()` (couches), `to_dot()` (export Graphviz), keywords/topics enrichis |
 
 ## En cours 🚧
 

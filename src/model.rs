@@ -923,6 +923,105 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         out
     }
 
+    /// Topological generations (layers): nodes grouped by their depth in the
+    /// DAG. Generation 0 contains all roots (nodes with no predecessors),
+    /// generation `n` contains nodes whose longest path from any root has
+    /// length `n`. Within each generation, nodes are sorted by ascending id.
+    ///
+    /// Equivalent to networkx `topological_generations` / rustworkx `layers()`.
+    /// Useful for layered rendering (TUI, SVG export) and level-based
+    /// algorithms. O(V + E).
+    #[must_use]
+    pub fn topological_generations(&self) -> Vec<Vec<Ix>> {
+        let mut depth: HashMap<Ix, usize> = HashMap::new();
+        let mut indeg: HashMap<Ix, usize> = HashMap::new();
+        for &n in self.nodes.keys() {
+            indeg.insert(n, self.get(n).map(|x| x.parents().len()).unwrap_or(0));
+        }
+        let mut queue: VecDeque<Ix> = self
+            .nodes
+            .keys()
+            .copied()
+            .filter(|n| indeg[n] == 0)
+            .collect();
+        while let Some(n) = queue.pop_front() {
+            let d = depth.get(&n).copied().unwrap_or(0);
+            if let Some(node) = self.get(n) {
+                for &c in node.children() {
+                    let nd = d + 1;
+                    depth
+                        .entry(c)
+                        .and_modify(|e| *e = (*e).max(nd))
+                        .or_insert(nd);
+                    if let Some(e) = indeg.get_mut(&c) {
+                        *e = e.saturating_sub(1);
+                        if *e == 0 {
+                            queue.push_back(c);
+                        }
+                    }
+                }
+            }
+        }
+        // Group by depth, sort each generation by ascending id
+        let max_depth = depth.values().copied().max().unwrap_or(0);
+        let mut generations: Vec<Vec<Ix>> = vec![Vec::new(); max_depth + 1];
+        for (&id, &d) in &depth {
+            generations[d].push(id);
+        }
+        // Nodes not reached (incoherent graph with cycles) go to generation 0
+        for &id in self.nodes.keys() {
+            if !depth.contains_key(&id) {
+                generations[0].push(id);
+            }
+        }
+        for generation in &mut generations {
+            generation.sort_unstable();
+        }
+        generations
+    }
+
+    /// Export the graph in DOT format (Graphviz). Node labels use the
+    /// payload's `Debug` representation. Edge weights (if `E: Debug`) are
+    /// included as edge labels.
+    ///
+    /// The output can be rendered with `dot -Tsvg graph.dot -o graph.svg`.
+    /// O(V + E).
+    #[must_use]
+    pub fn to_dot(&self) -> String
+    where
+        N: fmt::Debug,
+        E: fmt::Debug,
+    {
+        let mut out = String::from("digraph {\n");
+        out.push_str("  rankdir=TB;\n");
+        out.push_str("  node [shape=box];\n");
+        // Nodes
+        let mut ids: Vec<Ix> = self.nodes.keys().copied().collect();
+        ids.sort_unstable();
+        for id in &ids {
+            if let Some(node) = self.get(*id) {
+                out.push_str(&format!("  \"{}\" [label=\"{:?}\"];\n", id, node));
+            }
+        }
+        // Edges
+        for id in &ids {
+            if let Some(node) = self.get(*id) {
+                for &child in node.children() {
+                    if let Some(w) = self.weights.get(&(*id, child)) {
+                        out.push_str(&format!(
+                            "  \"{}\" -> \"{}\" [label=\"{:?}\"];\n",
+                            id, child, w
+                        ));
+                    } else {
+                        out.push_str(&format!("  \"{}\" -> \"{}\";\n", id, child));
+                    }
+                }
+            }
+        }
+        out.push_str("}\n");
+        out
+    }
+
     /// Transitive reduction. In a multitree every edge is essential (there is a
     /// unique directed path between comparable nodes, so no edge is transitive),
     /// hence on a valid multitree this is the identity; on a general DAG it
@@ -1701,5 +1800,105 @@ mod hardening_tests {
         let _ = g.topological_order();
         let _ = g.ancestor_ids(3);
         let _ = g.dag_longest_path_length(Some(1), |_, _| 1.0);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod generations_and_dot_tests {
+    use super::*;
+    use crate::constraints::Dag;
+
+    #[test]
+    fn topological_generations_diamond() {
+        // DAG with diamond: 1 -> {2,3} -> 4
+        // Note: Graph<Multitree> would reject the diamond, so we use Graph<Dag>
+        let mut g: Graph<Dag> = Graph::new();
+        g.add_node(Node::new(1, "root"));
+        g.add_node(Node::new(2, "a"));
+        g.add_node(Node::new(3, "b"));
+        g.add_node(Node::new(4, "leaf"));
+        g.link(1, 2).unwrap();
+        g.link(1, 3).unwrap();
+        g.link(2, 4).unwrap();
+        g.link(3, 4).unwrap();
+
+        let gens = g.topological_generations();
+        assert_eq!(gens.len(), 3);
+        assert_eq!(gens[0], vec![1]); // root
+        assert_eq!(gens[1], vec![2, 3]); // middle layer
+        assert_eq!(gens[2], vec![4]); // leaf (depth 2 via either path)
+    }
+
+    #[test]
+    fn topological_generations_chain() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "n1"));
+        g.add_node(Node::new(2, "n2"));
+        g.add_node(Node::new(3, "n3"));
+        g.link(1, 2).unwrap();
+        g.link(2, 3).unwrap();
+
+        let gens = g.topological_generations();
+        assert_eq!(gens.len(), 3);
+        assert_eq!(gens[0], vec![1]);
+        assert_eq!(gens[1], vec![2]);
+        assert_eq!(gens[2], vec![3]);
+    }
+
+    #[test]
+    fn topological_generations_empty() {
+        let g: Graph = Graph::new();
+        let gens = g.topological_generations();
+        assert!(gens.is_empty() || (gens.len() == 1 && gens[0].is_empty()));
+    }
+
+    #[test]
+    fn topological_generations_multiple_roots() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "r1"));
+        g.add_node(Node::new(2, "r2"));
+        g.add_node(Node::new(3, "child"));
+        g.link(1, 3).unwrap();
+        g.link(2, 3).unwrap();
+
+        let gens = g.topological_generations();
+        assert_eq!(gens.len(), 2);
+        assert_eq!(gens[0], vec![1, 2]); // both roots, sorted by id
+        assert_eq!(gens[1], vec![3]);
+    }
+
+    #[test]
+    fn to_dot_basic() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "root"));
+        g.add_node(Node::new(2, "child"));
+        g.link(1, 2).unwrap();
+
+        let dot = g.to_dot();
+        assert!(dot.contains("digraph {"));
+        assert!(dot.contains("\"1\" -> \"2\""));
+        assert!(dot.contains("rankdir=TB"));
+        assert!(dot.ends_with("}\n"));
+    }
+
+    #[test]
+    fn to_dot_with_weights() {
+        let mut g: Graph<Multitree, Node, i32> = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        g.add_node(Node::new(2, "b"));
+        g.link_weighted(1, 2, 42).unwrap();
+
+        let dot = g.to_dot();
+        assert!(dot.contains("\"1\" -> \"2\""));
+        assert!(dot.contains("42"));
+    }
+
+    #[test]
+    fn to_dot_empty() {
+        let g: Graph = Graph::new();
+        let dot = g.to_dot();
+        assert!(dot.contains("digraph {"));
+        assert!(dot.ends_with("}\n"));
     }
 }

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 🇫🇷 [Version française](CHANGELOG.fr.md)
 
+## [0.9.0] — 2026-12-20
+
+### Added
+- `topological_generations()` — nodes grouped by topological generation (layer).
+  Generation 0 = roots, generation n = nodes at depth n. Equivalent to networkx
+  `topological_generations` / rustworkx `layers()`. O(V+E). Useful for layered
+  rendering (TUI, SVG export).
+- `to_dot()` — export the graph in DOT format (Graphviz). Node labels use the
+  payload's `Debug` representation, edge weights included as labels. Standard
+  debug/visualization format.
+
+### Infrastructure
+- Enriched crates.io keywords: added `petgraph`, `constraints`, `graph-algorithms`.
+- Updated GitHub topics: removed `french`, added `constraints`, `graph-algorithms`, `petgraph`.
+- Shortened GitHub description (English primary).
+
 ## [0.8.0] — 2026-12-20
 
 ### Added
@@ -129,6 +145,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `model.rs` + 16 functions + `random.rs` + `date.rs` + `sort.rs`.
 - First crates.io publication.
 
+[0.9.0]: https://github.com/Ciriol/mirt/releases/tag/v0.9.0
 [0.8.0]: https://github.com/Ciriol/mirt/releases/tag/v0.8.0
 [0.7.1]: https://github.com/Ciriol/mirt/releases/tag/v0.7.1
 [0.7.0]: https://github.com/Ciriol/mirt/releases/tag/v0.7.0
