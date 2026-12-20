@@ -1,11 +1,16 @@
 //! Demo graphs shared by the examples (`genealogy`, `tasks`, `tui`), plus the
 //! hand-rolled SVG renderer used for the README/docs images (no graphviz needed).
 //!
+//! Submodules:
+//! - `vault`: shared markdown-vault parser (`vault_import`, `vault_health`)
+//!
 //! Layout: nodes are placed by **depth** (y) and by **DFS pre-order** (x), so
 //! family branches / task groups stay contiguous and links don't cross —
 //! unlike an alphabetical per-level ordering.
 
 #![allow(dead_code)] // shared module: each example binary uses a subset
+
+pub mod vault;
 
 use mirt_core::constraints::DateRooted;
 use mirt_core::model::{Graph, Node, Status};

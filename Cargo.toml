@@ -43,6 +43,10 @@ ab_glyph = "0.2"
 name = "genealogy"
 required-features = ["petgraph-compat"]
 
+[[example]]
+name = "vault_health"
+required-features = ["petgraph-compat"]
+
 [[bench]]
 name = "bench"
 harness = false

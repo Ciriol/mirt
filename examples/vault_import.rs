@@ -1,7 +1,12 @@
 //! Import a markdown vault (Obsidian/Logseq/clin-rs style) into a mirt
 //! `Graph<Dag>`: each `.md` note is a node, each `[[wikilink]]` is an edge
 //! note -> target. Wikilink graphs are naturally cyclic (A ↔ B), hence `Dag`
-//! (the strict `Multitree` would reject back-edges as cycles).
+//! (the strict `Multitree` would reject back-edges as cycles) — links that
+//! would close a cycle are skipped and counted, not silently dropped.
+//!
+//! Parsing (shared with `vault_health`) lives in `demos::vault`: alias and
+//! fragment stripping, fenced-code/inline-code skipping, path-segment
+//! fallback. See that module for the exact rules.
 //!
 //! Run with:
 //! ```text
@@ -17,26 +22,10 @@
 #[path = "demos/mod.rs"]
 mod demos;
 
+use demos::vault::Vault;
 use mirt_core::constraints::Dag;
 use mirt_core::model::{Graph, LinkError, Node};
-use std::collections::HashMap;
-
-/// Extract `[[target]]` / `[[target|alias]]` wikilinks from markdown text.
-fn wikilinks(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = text;
-    while let Some(i) = rest.find("[[") {
-        rest = &rest[i + 2..];
-        let Some(j) = rest.find("]]") else { break };
-        let inner = &rest[..j];
-        rest = &rest[j + 2..];
-        let target = inner.split('|').next().unwrap_or("").trim();
-        if !target.is_empty() {
-            out.push(target.to_string());
-        }
-    }
-    out
-}
+use std::path::Path;
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -54,48 +43,33 @@ fn main() {
         }
     }
 
-    // index notes by title (filename without .md)
-    let mut files: Vec<(String, std::path::PathBuf)> = Vec::new();
-    for entry in std::fs::read_dir(&vault).unwrap() {
-        let p = entry.unwrap().path();
-        if p.extension().is_some_and(|e| e == "md") {
-            let title = p.file_stem().unwrap().to_string_lossy().to_string();
-            files.push((title, p));
-        }
-    }
-    files.sort();
-    let mut id_of: HashMap<String, i64> = HashMap::new();
-    let mut g: Graph<Dag> = Graph::new();
-    for (i, (title, _)) in files.iter().enumerate() {
-        id_of.insert(title.clone(), i as i64 + 1);
-        g.add_node(Node::new(i as i64 + 1, title.clone()));
-    }
+    let v = Vault::load(Path::new(&vault)).unwrap_or_else(|e| {
+        eprintln!("error reading vault: {e}");
+        std::process::exit(1);
+    });
 
-    let mut total_links = 0usize;
+    // Build the Graph<Dag> from the resolved links, in file order: links
+    // that would close a cycle are rejected by the Dag constraint.
+    let mut g: Graph<Dag> = Graph::new();
+    for n in &v.notes {
+        g.add_node(Node::new(n.id, n.title.clone()));
+    }
     let mut kept = 0usize;
     let mut cycles = 0usize;
-    let mut dangling = 0usize;
-    for (title, path) in &files {
-        let text = std::fs::read_to_string(path).unwrap();
-        for target in wikilinks(&text) {
-            total_links += 1;
-            let Some(&to) = id_of.get(&target) else {
-                dangling += 1; // link to a note that doesn't exist
-                continue;
-            };
-            let from = id_of[title];
-            match g.link(from, to) {
-                Ok(()) => kept += 1,
-                Err(LinkError::Cycle) => cycles += 1, // back-edge in the link graph
-                Err(_) => {}
-            }
+    for l in &v.links {
+        match g.link(l.from, l.to) {
+            Ok(()) => kept += 1,
+            Err(LinkError::Cycle) => cycles += 1, // back-edge in the link graph
+            Err(_) => {}                          // duplicate / self-loop
         }
     }
 
     println!("vault: {vault}");
-    println!("notes: {}", files.len());
+    println!("notes: {}", v.notes.len());
     println!(
-        "wikilinks: {total_links} (kept {kept}, cyclic skipped {cycles}, dangling {dangling})"
+        "wikilinks: {} (kept {kept}, cyclic skipped {cycles}, dangling {})",
+        v.total_wikilinks(),
+        v.broken.len()
     );
     println!("has_back_edge: {}", g.has_back_edge());
     println!("has_diamond: {}", g.has_diamond());

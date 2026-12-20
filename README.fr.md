@@ -133,6 +133,16 @@ cargo run --example tui -- --shot docs/assets/tui-tasks.png
 (`--demo genealogy` affiche l'arbre généalogique ; le snapshot est rendu avec
 de vrais glyphes si une police monospace est disponible, couleurs seules sinon.)
 
+**Vaults markdown** (style Obsidian/Logseq/clin-rs) : import et diagnostic
+avec `cargo run --example vault_import -- <vault>` (construit un `Graph<Dag>`
+des `[[wikilinks]]`, les liens créateurs de cycles sont ignorés et comptés) et
+`cargo run --example vault_health --features petgraph-compat -- <vault>`
+(notes orphelines, liens cassés avec suggestions « did you mean », notes
+hubs, backlinks, et un **verdict de contrainte** — quelle contrainte mirt le
+vault satisfait, ou combien de liens un import `Graph<Dag>` perdrait ; la
+couche graphe pleine fidélité est alors un `StableGraph` petgraph, cycles
+inclus). Ajouter `--json` pour une sortie exploitable par machine.
+
 ## Contraintes (v0.2.0)
 
 `Graph` vaut `Graph<Multitree>` par défaut : pas de cycles, pas de diamants.
