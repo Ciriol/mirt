@@ -59,3 +59,14 @@ let mut g: Graph<Multitree, Node, f64> = Graph::new();
 // use petgraph::algo::toposort;
 // let order = toposort(&g, None).unwrap();
 ```
+
+## Import d'un vault markdown (liens [[wikilinks]])
+
+```text
+cargo run --example vault_import -- ~/Documents/Vaults-clin/mirt\ Vault --svg docs/assets/vault-mirt.svg
+```
+
+Chaque note `.md` devient un nœud, chaque `[[lien]]` une arête dans un
+`Graph<Dag>` (les vaults ont des cycles A↔B). Stats agrégées uniquement :
+notes, liens gardés/cycliques ignorés/dangling, diamants, plus longue chaîne
+de références (`dag_longest_path`).
