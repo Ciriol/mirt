@@ -1,0 +1,21 @@
+# release-plz — configuration pour mirt-core
+# https://release-plz.dev/docs/config-parameters
+#
+# Mode DRY-RUN volontaire (décision 2026-12-20, goal outillage 1-3) :
+# - publish = false          → jamais de `cargo publish` (crates.io) sans
+#                              autorisation explicite et modification de ce fichier ;
+# - git_release_enable=false → jamais de release GitHub automatique ;
+# - git_tag_enable = false   → jamais de tag git automatique ;
+# - changelog_update = false → le CHANGELOG.md est géré par git-cliff
+#                              (voir cliff.toml et RELEASING.md), pas par release-plz.
+#
+# Usage prévu : le workflow .github/workflows/release-dry-run.yml exécute
+# `release-plz update` en CI (aperçu du prochain bump de version, sans aucun
+# effet de bord distant). Pour passer en vrai mode release, modifier ce
+# fichier ET obtenir l'autorisation explicite du mainteneur.
+
+[workspace]
+publish = false
+git_release_enable = false
+git_tag_enable = false
+changelog_update = false

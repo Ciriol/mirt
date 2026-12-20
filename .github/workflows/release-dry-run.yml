@@ -1,0 +1,51 @@
+name: Release dry-run
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+
+# ==========================================================================
+# Aperçu du prochain bump de version via release-plz — SANS effet de bord.
+#
+# - `release-plz update` ne modifie que les fichiers locaux du runner
+#   (environnement jetable) : aucune PR, aucun tag, aucun publish distant ;
+# - release-plz.toml impose publish = false, git_release_enable = false,
+#   git_tag_enable = false, changelog_update = false (le CHANGELOG.md est
+#   géré par git-cliff, voir cliff.toml et RELEASING.md) ;
+# - aucun token n'est utilisé par ce workflow.
+#
+# Pour passer en vrai mode release : modifier release-plz.toml ET obtenir
+# l'autorisation explicite du mainteneur (voir RELEASING.md).
+# ==========================================================================
+
+jobs:
+  preview:
+    name: release-plz update (aperçu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Historique complet : release-plz analyse les commits depuis le
+          # dernier tag pour déterminer le prochain bump semver.
+          fetch-depth: 0
+
+      # release-plz exige une branche avec amont configuré (rev-parse
+      # @{upstream}) ; le checkout CI est en HEAD détaché → on recrée une
+      # branche locale suivant origin/master.
+      - name: Configure git upstream (required by release-plz)
+        run: git checkout -B master --track origin/master
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # Installation rapide du binaire précompilé (même mécanisme que ci.yml).
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: release-plz
+
+      - name: Aperçu du prochain bump (aucun effet de bord distant)
+        run: |
+          release-plz update -v
+          echo "--- Changements qui seraient commités (aperçu local) ---"
+          git diff --stat
+          git diff Cargo.toml
