@@ -14,7 +14,7 @@ use mirt_core::constraints::{Dag, DateRooted, Multitree};
 
 use mirt_core::date::{self, parse_date};
 use mirt_core::model::{
-    DAY_START_OFFSET_HOURS, Graph, LinkError, Node, NodeId, Status, is_date_name,
+    DAY_START_OFFSET_HOURS, Graph, LinkError, Node, NodeData, NodeId, Status, is_date_name,
     validate_node_name,
 };
 
@@ -381,20 +381,45 @@ fn check_invariants_healthy_and_broken() {
 
 #[test]
 fn meld_unions_and_stays_valid() {
+    // No id conflict: nodes of `other` keep their ids (documented behavior).
     let mut a = p1_graph();
     let b = graph_with(&[(10, 11)], &[(10, "x"), (11, "y")]);
     a.meld(&b).expect("meld ok");
-    assert_eq!(a.all_ids().len(), 9); // 7 + 2 new nodes (fresh ids)
+    assert_eq!(a.all_ids().len(), 9); // 7 + 2 nodes, ids 10 and 11 kept
+    assert_eq!(a.nodes()[&10].name, "x");
+    assert_eq!(a.nodes()[&11].name, "y");
+    assert_eq!(a.nodes()[&10].children().to_vec(), vec![11]);
     assert!(a.check_invariants().is_empty());
-    // melding a diamond-forming graph must fail and leave self unchanged
+
+    // Id conflict: nodes of `other` are added with fresh ids and their
+    // payload is preserved (regression: code-scanning alert #13 — the old
+    // code silently mapped conflicting nodes onto unrelated existing ones,
+    // dropping their payload and corrupting the union).
     let mut c = p1_graph();
-    let before = c.all_ids();
     let mut d2 = Graph::new();
-    d2.add_node(Node::new(1, "root"));
-    d2.add_node(Node::new(5, "d"));
-    let _ = d2.link(1, 5); // in the union, 1->5 plus 1->2->4->5 = diamond
-    assert!(c.meld(&d2).is_err());
-    assert_eq!(c.all_ids(), before);
+    d2.add_node(Node::new(1, "other-root"));
+    d2.add_node(Node::new(5, "other-d"));
+    let _ = d2.link(1, 5);
+    c.meld(&d2)
+        .expect("meld ok: conflicting nodes get fresh ids");
+    assert_eq!(c.all_ids().len(), 9); // 7 + 2 fresh nodes
+    // Existing nodes are untouched.
+    assert_eq!(c.nodes()[&1].name, "root");
+    assert_eq!(c.nodes()[&5].name, "d");
+    // The conflicting nodes of `other` were added under fresh ids with
+    // their payload and link preserved.
+    let fresh: Vec<NodeId> = c.all_ids().into_iter().filter(|id| *id > 7).collect();
+    assert_eq!(fresh.len(), 2);
+    let root_copy = fresh
+        .iter()
+        .find(|id| c.nodes()[*id].name == "other-root")
+        .unwrap();
+    let d_copy = fresh
+        .iter()
+        .find(|id| c.nodes()[*id].name == "other-d")
+        .unwrap();
+    assert_eq!(c.nodes()[root_copy].children().to_vec(), vec![*d_copy]);
+    assert!(c.check_invariants().is_empty());
 }
 
 #[test]

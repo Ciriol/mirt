@@ -1557,23 +1557,31 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         map
     }
 
-    /// True if the directed graph contains a back edge (a cycle). Each root
-    /// gets a fresh DFS state, as in the Go original.
+    /// True if the directed graph contains a back edge (a cycle). The DFS
+    /// state is shared across all starts: roots first, then any unvisited
+    /// node, so a cycle in a disconnected component without a root (possible
+    /// in an imported/incoherent graph) is still detected.
     #[must_use]
     pub fn has_back_edge(&self) -> bool {
-        let mut roots = self.root_ids();
-        if roots.is_empty() && !self.nodes.is_empty() {
-            // Cyclic graph: start from any node.
-            roots.push(*self.nodes.keys().next().expect("non-empty graph"));
-        }
-        for r in roots {
-            let mut state: HashMap<Ix, u8> = HashMap::new();
+        // A back edge is an edge to a node still on the current stack
+        // (state 1); nodes finished by a previous start (state 2) are cross
+        // edges, not cycles.
+        let mut state: HashMap<Ix, u8> = HashMap::new();
+        let mut starts = self.root_ids();
+        starts.extend(self.nodes.keys().copied());
+        for r in starts {
+            if state.get(&r).copied().unwrap_or(0) != 0 {
+                continue;
+            }
             let mut stack: Vec<(Ix, usize)> = vec![(r, 0)];
             state.insert(r, 1);
             while let Some((cur, idx)) = stack.pop() {
                 // get(), not indexing: an imported/incoherent graph may have
                 // dangling child ids (reported by check_invariants); never panic
                 let Some(children) = self.nodes.get(&cur).map(|n| n.children().to_vec()) else {
+                    // Dangling id: mark as finished so a later edge to it is
+                    // not misread as a back edge (gray node).
+                    state.insert(cur, 2);
                     continue;
                 };
                 if idx < children.len() {
@@ -1688,9 +1696,9 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
     }
 
     /// Union of `self` with `other`, staying a strict multitree: nodes of
-    /// `other` are added (fresh ids on conflict), then its links are applied
-    /// through the usual validation. Atomic: on any link error, `self` is left
-    /// unchanged and the error is returned.
+    /// `other` are added (keeping their id, or a fresh id on conflict), then
+    /// its links are applied through the usual validation. Atomic: on any
+    /// link error, `self` is left unchanged and the error is returned.
     /// Ref: Demaine et al., "Confluently Persistent Tries" (meld operation),
     /// here constrained to keep the no-diamond property.
     pub fn meld(&mut self, other: &Graph<C, Node<Ix>, E, Ix>) -> Result<(), LinkError<Ix>>
@@ -1700,20 +1708,21 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
     {
         let mut clone = self.clone();
         let mut id_map: HashMap<Ix, Ix> = HashMap::new();
+        // Fresh ids start above every id present in either graph, so they
+        // can never collide with a kept id.
+        let mut next_fresh = clone
+            .nodes
+            .keys()
+            .chain(other.nodes.keys())
+            .map(|k| k.to_usize())
+            .max()
+            .map_or(0, |m| m.saturating_add(1));
         for (&id, n) in &other.nodes {
             let new_id = if clone.nodes.contains_key(&id) {
-                id
-            } else {
-                let nid = Ix::from_usize(
-                    clone
-                        .nodes
-                        .keys()
-                        .copied()
-                        .map(|k| k.to_usize())
-                        .max()
-                        .unwrap_or(0)
-                        + 1,
-                );
+                // Conflict: the node of `other` is added with a fresh id
+                // (documented behavior) and its payload is preserved.
+                let nid = Ix::from_usize(next_fresh);
+                next_fresh = next_fresh.saturating_add(1);
                 clone.add_node(Node::<Ix> {
                     id: nid,
                     name: n.name.clone(),
@@ -1724,12 +1733,29 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
                     children: Vec::new(),
                 });
                 nid
+            } else {
+                // No conflict: the node keeps its id.
+                clone.add_node(Node::<Ix> {
+                    id,
+                    name: n.name.clone(),
+                    alias: n.alias.clone(),
+                    created: n.created,
+                    completed: n.completed,
+                    parents: Vec::new(),
+                    children: Vec::new(),
+                });
+                id
             };
             id_map.insert(id, new_id);
         }
         for (&id, n) in &other.nodes {
             for &c in &n.children {
-                clone.link(id_map[&id], id_map[&c])?;
+                // get(), not indexing: a dangling child id in `other`
+                // (incoherent import) must return an error, not panic.
+                let Some(&mapped_c) = id_map.get(&c) else {
+                    return Err(LinkError::NodeNotFound(c));
+                };
+                clone.link(id_map[&id], mapped_c)?;
             }
         }
         *self = clone;
@@ -1970,6 +1996,109 @@ mod hardening_tests {
         let _ = g.ancestor_ids(3);
         let _ = g.dag_longest_path_length(Some(1), |_, _| 1.0);
     }
+
+    /// Regression (code-scanning alert #3): a cycle in a disconnected
+    /// component that has no root must be detected even when another
+    /// component has a root — check_invariants must not pass a cyclic graph.
+    #[test]
+    fn back_edge_in_disconnected_component_is_detected() {
+        let mut nodes = HashMap::new();
+        // Isolated root: no parents, no children.
+        nodes.insert(1, node(1, vec![]));
+        // Disconnected 2-cycle 2 <-> 3 with consistent parent backlinks:
+        // no dangling id, and no root in this component.
+        nodes.insert(
+            2,
+            Node {
+                id: 2,
+                name: "n2".to_string(),
+                alias: None,
+                created: 0,
+                completed: None,
+                parents: vec![3],
+                children: vec![3],
+            },
+        );
+        nodes.insert(
+            3,
+            Node {
+                id: 3,
+                name: "n3".to_string(),
+                alias: None,
+                created: 0,
+                completed: None,
+                parents: vec![2],
+                children: vec![2],
+            },
+        );
+        let g: Graph = Graph {
+            nodes,
+            weights: HashMap::new(),
+            desc: HashMap::new(),
+            anc: HashMap::new(),
+            closure_valid: false,
+            _constraints: PhantomData,
+        };
+        assert!(g.has_back_edge());
+        let problems = g.check_invariants();
+        assert!(problems.iter().any(|p| p.contains("cycle")));
+    }
+
+    /// Control: a valid multitree has no back edge and passes the audit.
+    /// Built by struct literal so the test is independent of the `unchecked`
+    /// feature (which skips link validation under `--all-features`).
+    #[test]
+    fn back_edge_absent_on_valid_multitree() {
+        // 1 -> {2, 3}, 2 -> 4 : a valid multitree (no cycle, no diamond).
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![2, 3]));
+        nodes.insert(
+            2,
+            Node {
+                id: 2,
+                name: "n2".to_string(),
+                alias: None,
+                created: 0,
+                completed: None,
+                parents: vec![1],
+                children: vec![4],
+            },
+        );
+        nodes.insert(
+            3,
+            Node {
+                id: 3,
+                name: "n3".to_string(),
+                alias: None,
+                created: 0,
+                completed: None,
+                parents: vec![1],
+                children: vec![],
+            },
+        );
+        nodes.insert(
+            4,
+            Node {
+                id: 4,
+                name: "n4".to_string(),
+                alias: None,
+                created: 0,
+                completed: None,
+                parents: vec![2],
+                children: vec![],
+            },
+        );
+        let g: Graph = Graph {
+            nodes,
+            weights: HashMap::new(),
+            desc: HashMap::new(),
+            anc: HashMap::new(),
+            closure_valid: false,
+            _constraints: PhantomData,
+        };
+        assert!(!g.has_back_edge());
+        assert!(g.check_invariants().is_empty());
+    }
 }
 
 #[cfg(test)]
@@ -2185,6 +2314,75 @@ mod generations_and_dot_tests {
         let json = g.to_node_link_json();
         assert!(json.contains("\"nodes\":[]"));
         assert!(json.contains("\"links\":[]"));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod meld_tests {
+    use super::*;
+
+    /// Regression (code-scanning alert #13): on id conflict, the node of
+    /// `other` must be added with a fresh id (documented behavior) and its
+    /// payload preserved; non-conflicting nodes keep their id.
+    #[test]
+    fn meld_conflict_gets_fresh_id_and_keeps_payload() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "self-one"));
+
+        let mut other: Graph = Graph::new();
+        other.add_node(Node::new(1, "other-one"));
+        other.add_node(Node::new(2, "other-two"));
+        other.link(1, 2).unwrap();
+
+        g.meld(&other).unwrap();
+
+        assert_eq!(g.nodes().len(), 3);
+        // Conflict on id 1: self's node is untouched…
+        assert_eq!(g.nodes()[&1].name, "self-one");
+        // …and other's node 1 is added under a fresh id (max id 2 + 1 = 3).
+        assert_eq!(g.nodes()[&3].name, "other-one");
+        // Non-conflicting node keeps its id.
+        assert_eq!(g.nodes()[&2].name, "other-two");
+        // The link of `other` is applied through the id mapping: 3 -> 2.
+        assert_eq!(g.nodes()[&3].children().to_vec(), vec![2]);
+        assert_eq!(g.nodes()[&2].parents().to_vec(), vec![3]);
+    }
+
+    /// Regression (alert #13, second vector): a dangling child id in `other`
+    /// must return an error, not panic — and `self` stays unchanged (atomic).
+    #[test]
+    fn meld_dangling_child_errors_without_panic() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "self-one"));
+
+        let mut nodes = HashMap::new();
+        nodes.insert(
+            1,
+            Node {
+                id: 1,
+                name: "other-one".to_string(),
+                alias: None,
+                created: 0,
+                completed: None,
+                parents: vec![],
+                children: vec![99],
+            },
+        );
+        let other: Graph = Graph {
+            nodes,
+            weights: HashMap::new(),
+            desc: HashMap::new(),
+            anc: HashMap::new(),
+            closure_valid: false,
+            _constraints: PhantomData,
+        };
+
+        let err = g.meld(&other).unwrap_err();
+        assert_eq!(err, LinkError::NodeNotFound(99));
+        // Atomic: self is unchanged.
+        assert_eq!(g.nodes().len(), 1);
+        assert_eq!(g.nodes()[&1].name, "self-one");
     }
 }
 
