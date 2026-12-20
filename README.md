@@ -109,15 +109,24 @@ It also renders a styled SVG image (nodes colored by status) to
 
 ![genealogy multitree](docs/assets/genealogy.svg)
 
+A **task-plan** example (the grit-rs use case: date node + tasks with
+statuses, `DateRooted<Multitree>`) renders the same way:
+`cargo run --example tasks` writes `docs/assets/tasks.svg`:
+
+![task plan](docs/assets/tasks.svg)
+
 An interactive **ratatui TUI** is available too (dev-dependencies only, the
 library stays headless) — `cargo run --example tui`, or a headless PNG
 snapshot with `--shot`:
 
 ```text
-cargo run --example tui -- --shot docs/assets/tui-genealogy.png
+cargo run --example tui -- --shot docs/assets/tui-tasks.png
 ```
 
-![tui genealogy](docs/assets/tui-genealogy.png)
+![tui tasks](docs/assets/tui-tasks.png)
+
+(`--demo genealogy` shows the family tree instead; the snapshot is rendered
+with real glyphs when a monospace font is available, color-only otherwise.)
 
 ## Constraints (v0.2.0)
 

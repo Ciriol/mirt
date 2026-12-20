@@ -5,8 +5,9 @@
 //!
 //! Run with:
 //! ```text
-//! cargo run --example tui                          # interactive TUI (demo: genealogy)
-//! cargo run --example tui -- --demo genealogy      # explicit demo name
+//! cargo run --example tui                          # interactive TUI (demo: tasks)
+//! cargo run --example tui -- --demo genealogy      # family-tree demo
+//! cargo run --example tui -- --demo tasks          # task-plan demo (default)
 //! cargo run --example tui -- --shot out.png        # headless PNG snapshot (CI)
 //! ```
 
@@ -16,7 +17,7 @@ use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
-use mirt_core::model::{Graph, Node, Status};
+use mirt_core::model::{Graph, Status};
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::style::{Color, Modifier, Style};
@@ -25,34 +26,31 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 use ratatui::{Frame, Terminal};
 use std::io;
 
+#[path = "demos/mod.rs"]
+mod demos;
+
 /// Build one of the embedded demo graphs.
 fn demo_graph(name: &str) -> Graph {
     match name {
         // pierre & marie -> jean ; claire & paul -> luc ; jean & luc -> anna
-        "genealogy" => {
+        "genealogy" => demos::genealogy(),
+        "tasks" => {
+            // same content as examples/tasks.rs, on a plain Multitree so the
+            // TUI's `Graph` type matches (DateRooted is a construction-time rule)
+            let src = demos::tasks();
             let mut g: Graph = Graph::new();
-            for (id, name) in [
-                (1, "pierre"),
-                (2, "marie"),
-                (3, "jean"),
-                (4, "claire"),
-                (5, "paul"),
-                (6, "luc"),
-                (7, "anna"),
-            ] {
-                g.add_node(Node::new(id, name));
+            for id in src.all_ids() {
+                let n = src.get(id).unwrap();
+                let mut copy = mirt_core::model::Node::new(id, n.to_string());
+                copy.completed = n.completed;
+                g.add_node(copy);
             }
-            g.link(1, 3).unwrap();
-            g.link(2, 3).unwrap();
-            g.link(4, 6).unwrap();
-            g.link(5, 6).unwrap();
-            g.link(3, 7).unwrap();
-            g.link(6, 7).unwrap();
-            g.get_mut(3).unwrap().completed = Some(1_700_000_000);
-            g.get_mut(7).unwrap().completed = Some(1_750_000_000);
+            for &(a, b) in src.weights().keys() {
+                g.link(a, b).unwrap();
+            }
             g
         }
-        other => panic!("unknown demo '{other}' (available: genealogy)"),
+        other => panic!("unknown demo '{other}' (available: genealogy, tasks)"),
     }
 }
 
@@ -212,22 +210,64 @@ fn shot(app: &App, path: &str) -> Result<(), Box<dyn std::error::Error>> {
 
     let buf = terminal.backend().buffer();
     let (w, h) = (buf.area.width, buf.area.height);
-    let scale = 8u32;
-    let mut img =
-        image::ImageBuffer::<image::Rgba<u8>, Vec<u8>>::new(w as u32 * scale, h as u32 * scale);
+    let cw = 8u32; // cell width in px
+    let ch = 16u32; // cell height in px
+    let mut img = image::ImageBuffer::<image::Rgba<u8>, Vec<u8>>::new(w as u32 * cw, h as u32 * ch);
+    // white background
+    for p in img.pixels_mut() {
+        *p = image::Rgba([255, 255, 255, 255]);
+    }
+    // terminal cells painted with their bg color
     for y in 0..h {
         for x in 0..w {
             let cell = &buf[(x, y)];
-            let (r, g, b) = if cell.symbol() == " " {
-                rgb(cell.bg)
-            } else {
-                rgb(cell.fg)
-            };
-            let pixel = image::Rgba([r, g, b, 255]);
-            for dy in 0..scale {
-                for dx in 0..scale {
-                    img.put_pixel(x as u32 * scale + dx, y as u32 * scale + dy, pixel);
+            let (r, g, b) = rgb(cell.bg);
+            for dy in 0..ch {
+                for dx in 0..cw {
+                    img.put_pixel(
+                        x as u32 * cw + dx,
+                        y as u32 * ch + dy,
+                        image::Rgba([r, g, b, 255]),
+                    );
                 }
+            }
+        }
+    }
+    // glyphs on top, if a monospace font is available (readable snapshot);
+    // otherwise the PNG stays color-only (CI without fonts)
+    let candidates = [
+        "/usr/share/fonts/TTF/NotoMonoNerdFont-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
+    ];
+    let font_data = candidates.iter().find_map(|p| std::fs::read(p).ok());
+    if let Some(data) = font_data {
+        let font = rusttype::Font::try_from_bytes(&data).ok_or("bad font")?;
+        for y in 0..h {
+            for x in 0..w {
+                let cell = &buf[(x, y)];
+                let ch_ = cell.symbol().chars().next().unwrap_or(' ');
+                if ch_ == ' ' {
+                    continue;
+                }
+                let (fr, fg, fb) = rgb(cell.fg);
+                let glyph = font
+                    .glyph(ch_)
+                    .scaled(rusttype::Scale::uniform(13.0))
+                    .positioned(rusttype::point(
+                        x as f32 * cw as f32,
+                        y as f32 * ch as f32 + 13.0,
+                    ));
+                glyph.draw(|gx, gy, v| {
+                    if v > 0.0 && gx < img.width() && gy < img.height() {
+                        let a = (v * 255.0) as u8;
+                        let p = img.get_pixel_mut(gx, gy);
+                        let inv = 255 - a;
+                        p.0[0] = ((fr as u32 * a as u32 + p.0[0] as u32 * inv as u32) / 255) as u8;
+                        p.0[1] = ((fg as u32 * a as u32 + p.0[1] as u32 * inv as u32) / 255) as u8;
+                        p.0[2] = ((fb as u32 * a as u32 + p.0[2] as u32 * inv as u32) / 255) as u8;
+                    }
+                });
             }
         }
     }
@@ -236,7 +276,6 @@ fn shot(app: &App, path: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Interactive terminal loop.
 fn run(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
@@ -268,7 +307,7 @@ fn run(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut demo = "genealogy".to_string();
+    let mut demo = "tasks".to_string();
     let mut shot_path: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {

@@ -114,15 +114,24 @@ Il génère aussi une image SVG stylée (nœuds colorés selon le statut) dans
 
 ![arbre généalogique multitree](docs/assets/genealogy.svg)
 
+Un exemple **plan de tâches** (le cas d'usage grit-rs : nœud date + tâches
+avec statuts, `DateRooted<Multitree>`) se rend pareil :
+`cargo run --example tasks` écrit `docs/assets/tasks.svg` :
+
+![plan de tâches](docs/assets/tasks.svg)
+
 Une **TUI interactive ratatui** est aussi disponible (dev-dependencies
 uniquement, la bibliothèque reste headless) — `cargo run --example tui`,
 ou un snapshot PNG headless avec `--shot` :
 
 ```text
-cargo run --example tui -- --shot docs/assets/tui-genealogy.png
+cargo run --example tui -- --shot docs/assets/tui-tasks.png
 ```
 
-![TUI généalogie](docs/assets/tui-genealogy.png)
+![TUI tâches](docs/assets/tui-tasks.png)
+
+(`--demo genealogy` affiche l'arbre généalogique ; le snapshot est rendu avec
+de vrais glyphes si une police monospace est disponible, couleurs seules sinon.)
 
 ## Contraintes (v0.2.0)
 
