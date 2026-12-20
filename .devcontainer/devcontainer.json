@@ -1,0 +1,10 @@
+{
+  "name": "mirt-core",
+  "image": "rust:slim-bookworm",
+  "postCreateCommand": "cargo build --examples --features petgraph-compat",
+  "customizations": {
+    "vscode": {
+      "extensions": ["rust-lang.rust-analyzer"]
+    }
+  }
+}

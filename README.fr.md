@@ -143,6 +143,10 @@ vault satisfait, ou combien de liens un import `Graph<Dag>` perdrait ; la
 couche graphe pleine fidélité est alors un `StableGraph` petgraph, cycles
 inclus). Ajouter `--json` pour une sortie exploitable par machine.
 
+**Essayez dans votre navigateur, sans rien installer** :
+[![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb)
+· [![Ouvrir dans GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Ciriol/mirt)
+
 ## Contraintes (v0.2.0)
 
 `Graph` vaut `Graph<Multitree>` par défaut : pas de cycles, pas de diamants.

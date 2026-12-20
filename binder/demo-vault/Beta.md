@@ -1,0 +1,3 @@
+# Beta
+
+Lié à [[Alpha]].

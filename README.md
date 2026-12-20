@@ -138,6 +138,10 @@ mirt constraint the vault satisfies, or how many links a `Graph<Dag>`
 import would drop (the full-fidelity graph layer is then a petgraph
 `StableGraph`, cycles included). Add `--json` for machine-readable output.
 
+**Try it in your browser, nothing to install** :
+[![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb)
+· [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Ciriol/mirt)
+
 ## Constraints (v0.2.0)
 
 `Graph` is `Graph<Multitree>` by default: no cycles, no diamonds. Use
