@@ -9,7 +9,7 @@ repository = "https://github.com/Ciriol/mirt"
 readme = "README.md"
 documentation = "https://docs.rs/mirt-core"
 homepage = "https://github.com/Ciriol/mirt"
-keywords = ["multitree", "dag", "graph", "tree", "data-structure"]
+keywords = ["multitree", "dag", "graph", "tree", "data-structure", "petgraph", "constraints", "graph-algorithms"]
 categories = ["data-structures", "algorithms"]
 
 [features]
