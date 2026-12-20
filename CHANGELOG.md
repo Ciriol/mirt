@@ -1,108 +1,110 @@
 # Changelog
 
-Tous les changements notables de mirt-core sont documentés dans ce fichier.
+All notable changes to mirt-core are documented in this file.
 
-Le format est basé sur [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-et ce projet adhère au [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+🇫🇷 [Version française](CHANGELOG.fr.md)
 
 ## [0.7.1] — 2026-12-20
 
-### Corrigé
-- **Détection de diamant incomplète** dans `validate_new_link` (introduit en 0.7.0) :
-  la condition « ancêtre commun » manquait le cas où le diamant a pour sommet
-  l'origine du lien. Trouvé par property test (2000 opérations aléatoires).
-- `has_back_edge` / `has_diamond` / `topological_order` ne panic plus sur un
-  graphe incohérent (liens dangling après désérialisation).
+### Fixed
+- **Incomplete diamond detection** in `validate_new_link` (introduced in 0.7.0):
+  the "common ancestor" condition missed the case where the diamond's top vertex
+  is the link's origin. Found by property test (2000 random operations).
+- `has_back_edge` / `has_diamond` / `topological_order` no longer panic on
+  inconsistent graphs (dangling links after deserialization).
 
 ### Performance
-- Validation de lien : 164 ns → 35,8 µs après correction du check diamant
-  (toujours ~28x mieux que le ~1 ms d'avant 0.7.0).
+- Link validation: 164 ns → 35.8 µs after diamond check fix
+  (still ~28x better than the ~1 ms before 0.7.0).
 
 ## [0.7.0] — 2026-12-20
 
-### Ajouté
-- `remove_node(id)` — suppression d'un nœud et de ses liens incidents, **ids stables**
-  (trous conservés), plus `compact_ids()` pour renuméroter en `0..n` à la demande.
+### Added
+- `remove_node(id)` — remove a node and its incident links, **stable ids**
+  (gaps preserved), plus `compact_ids()` to renumber to `0..n` on demand.
 - `dag_longest_path` / `dag_longest_path_length` / `dag_longest_path_weighted` —
-  plus long chemin du DAG en **O(V+E)** par relaxation topologique, **coûts négatifs admis**.
-- `rebuild_closure()` — fermeture transitive incrémentale (`desc`/`anc`) maintenue paresseusement.
-- Module `entropy` — H(degrés out/in) + entropie normalisée + taux d'entropie de marche aléatoire.
-- Exemple `vault_import` — import d'un vault markdown (.md + [[wikilinks]]) en `Graph<Dag>`.
+  DAG longest path in **O(V+E)** via topological relaxation, **negative costs allowed**.
+- `rebuild_closure()` — incremental transitive closure (`desc`/`anc`) maintained lazily.
+- `entropy` module — H(out/in degrees) + normalized entropy + random walk entropy rate.
+- `vault_import` example — import markdown vault (.md + [[wikilinks]]) into `Graph<Dag>`.
 
-### Modifié (breaking)
-- `Constraints::check_link` reçoit désormais le graphe **sans** l'arête tentative
-  et répond « l'ajouter violerait-il la contrainte ? » (checks de reachabilité locaux,
-  plus de clone par lien).
+### Changed (breaking)
+- `Constraints::check_link` now receives the graph **without** the tentative edge
+  and answers "would adding it violate the constraint?" (local reachability checks,
+  no more clone per link).
 
 ### Performance
-- `validate_new_link` : ~1 ms → **164 ns** (−99,9 %)
-- Build + ops DAG n=1000 : 665 ms → **39–57 ms**
+- `validate_new_link`: ~1 ms → **164 ns** (−99.9%)
+- Build + ops DAG n=1000: 665 ms → **39–57 ms**
 
 ## [0.6.0] — 2026-12-15
 
-### Modifié (breaking)
-- `Graph` gagne un 4ᵉ paramètre de type `Ix: IndexType` (défaut `i64` ;
-  le code existant `Graph` / `Graph<Dag>` est inchangé).
-- Nouveau module `index` : `IndexType` implémenté pour `u16, u32, u64, usize, i16, i32, i64`.
-- `Node`, `NodeData`, `LinkError`, `SubtreeDiff`, `ShortestPaths` génériques sur `Ix`.
+### Changed (breaking)
+- `Graph` gains a 4th type parameter `Ix: IndexType` (default `i64`;
+  existing `Graph` / `Graph<Dag>` code is unchanged).
+- New `index` module: `IndexType` implemented for `u16, u32, u64, usize, i16, i32, i64`.
+- `Node`, `NodeData`, `LinkError`, `SubtreeDiff`, `ShortestPaths` generic over `Ix`.
 
 ## [0.5.2] — 2026-12-15
 
 ### Documentation
-- Le répertoire `docs/` contient désormais la documentation utilisateur complète
-  en français, embarquée dans le package crates.io.
+- The `docs/` directory now contains the complete French user documentation,
+  shipped in the crates.io package.
 
 ## [0.5.1] — 2026-12-15
 
 ### Documentation
-- README bilingue à jour sur crates.io (badges, comparatif petgraph, exemple généalogie).
+- Bilingual README updated on crates.io (badges, petgraph comparison, genealogy example).
 
 ## [0.5.0] — 2026-12-15
 
-### Modifié (breaking)
-- La règle « date node cannot be unrooted » n'est plus codée en dur — les contraintes
-  par défaut `Multitree`/`Dag` sont désormais **purement structurelles**.
+### Changed (breaking)
+- The "date node cannot be unrooted" rule is no longer hard-coded — default
+  `Multitree`/`Dag` constraints are now **purely structural**.
   Opt-in via `Graph<DateRooted<Multitree>>`.
-- `Constraints::check_link` reçoit désormais les extrémités du lien tentative.
+- `Constraints::check_link` now receives the tentative link endpoints.
 
 ## [0.4.0] — 2026-12-15
 
-### Ajouté
-- `Graph<C = Multitree, N = Node, E = ()>` : payload de nœud générique (`NodeData`)
-  et poids d'arêtes génériques.
-- `link_weighted` / `edge_weight` / `unlink` ; poids préservés par
+### Added
+- `Graph<C = Multitree, N = Node, E = ()>`: generic node payload (`NodeData`)
+  and generic edge weights.
+- `link_weighted` / `edge_weight` / `unlink`; weights preserved by
   `filter`/`induced_subtree`/`transitive_reduction`.
-- `shortest_path` : `dijkstra` + `astar`.
-- `dominators` : `immediate_dominators` / `dominator_chain` / `dominates`.
-- Feature `petgraph-compat` : traits `visit` de petgraph sur `&Graph`.
+- `shortest_path`: `dijkstra` + `astar`.
+- `dominators`: `immediate_dominators` / `dominator_chain` / `dominates`.
+- `petgraph-compat` feature: petgraph's `visit` traits on `&Graph`.
 
-### Modifié (breaking)
-- `Constraints::check_link` générique en `N`/`E`.
+### Changed (breaking)
+- `Constraints::check_link` generic over `N`/`E`.
 
 ## [0.3.0] — 2026-12-15
 
-### Modifié (breaking)
-- `Graph::nodes` est désormais privé ; utiliser l'accesseur en lecture seule `nodes()`.
+### Changed (breaking)
+- `Graph::nodes` is now private; use the read-only `nodes()` accessor.
 
-### Ajouté
-- `#[non_exhaustive]` sur `LinkError`, `Status`, `SortMode`.
-- `#[must_use]` sur les requêtes pures ; `filter(impl Fn)` ; `PartialEq/Eq` pour `Graph`.
-- `[lints]` dans Cargo.toml (missing_docs, unsafe_code=forbid, clippy unwrap_used=deny).
+### Added
+- `#[non_exhaustive]` on `LinkError`, `Status`, `SortMode`.
+- `#[must_use]` on pure queries; `filter(impl Fn)`; `PartialEq/Eq` for `Graph`.
+- `[lints]` in Cargo.toml (missing_docs, unsafe_code=forbid, clippy unwrap_used=deny).
 
 ## [0.2.0] — 2026-12-14
 
-### Ajouté
-- `Graph<C: Constraints = Multitree>` : multitree strict par défaut, `Graph<Dag>`
-  pour les graphes acycliques généraux.
-- `lowest_common_ancestors` (pluriel) pour tout DAG ; LCA singulier réservé au strict.
-- Générateur `random_dag`.
+### Added
+- `Graph<C: Constraints = Multitree>`: strict multitree by default, `Graph<Dag>`
+  for general acyclic graphs.
+- `lowest_common_ancestors` (plural) for any DAG; singular LCA reserved for strict.
+- `random_dag` generator.
 
 ## [0.1.0] — 2026-12-18
 
-### Ajouté
-- Extraction depuis grit-rs : multitree strict (pas de cycles, pas de diamants).
-- `model.rs` + 16 fonctions + `random.rs` + `date.rs` + `sort.rs`.
-- Première publication sur crates.io.
+### Added
+- Extracted from grit-rs: strict multitree (no cycles, no diamonds).
+- `model.rs` + 16 functions + `random.rs` + `date.rs` + `sort.rs`.
+- First crates.io publication.
 
 [0.7.1]: https://github.com/Ciriol/mirt/releases/tag/v0.7.1
 [0.7.0]: https://github.com/Ciriol/mirt/releases/tag/v0.7.0

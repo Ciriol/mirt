@@ -1,62 +1,64 @@
-# Releasing / Publier une version
+# Releasing mirt-core
 
-Process de release pour mirt-core. À suivre dans l'ordre.
+🇬🇧 **English** (primary) · 🇫🇷 [Version française](RELEASING.fr.md)
 
-## 1. Préparer la release
+Release process for mirt-core. Follow in order.
+
+## 1. Prepare the release
 
 ```bash
-# Vérifier que tout est vert
+# Verify everything is green
 cargo test --all-features
 cargo clippy --all-targets --all-features -- -D warnings
 cargo fmt --check
 cargo deny check
 cargo audit
 
-# Mettre à jour la version dans Cargo.toml
-# Éditer manuellement : version = "X.Y.Z"
+# Update version in Cargo.toml
+# Manual edit: version = "X.Y.Z"
 ```
 
-## 2. Mettre à jour les docs
+## 2. Update documentation
 
-- [ ] `README.md` et `README.fr.md` — version, nouvelles features
-- [ ] `CHANGELOG.md` — ajouter l'entrée `[X.Y.Z]` pour cette version
-- [ ] `docs/README.md` — version, changements d'architecture
-- [ ] `docs/roadmap.md` — déplacer les éléments livrés vers la section « Livré »
+- [ ] `README.md` and `README.fr.md` — version, new features
+- [ ] `CHANGELOG.md` and `CHANGELOG.fr.md` — add `[X.Y.Z]` entry
+- [ ] `docs/README.md` — version, architecture changes
+- [ ] `docs/roadmap.md` and `docs/roadmap.fr.md` — move delivered items to "Delivered" section
 
-## 3. Commit et tag
+## 3. Commit and tag
 
 ```bash
 git add -A
-git commit -m "release vX.Y.Z — description courte"
+git commit -m "release vX.Y.Z — short description"
 git tag vX.Y.Z
 git push origin master --tags
 ```
 
-## 4. Publier sur crates.io
+## 4. Publish to crates.io
 
 ```bash
 cargo publish
 ```
 
-## 5. Créer la release GitHub
+## 5. Create GitHub release
 
 ```bash
-gh release create vX.Y.Z --title "vX.Y.Z — titre" --notes "Notes de release..."
+gh release create vX.Y.Z --title "vX.Y.Z — title" --notes "Release notes..."
 ```
 
-Ou via l'interface web : https://github.com/Ciriol/mirt/releases/new
+Or via web interface: https://github.com/Ciriol/mirt/releases/new
 
-## Versioning — SemVer strict
+## Versioning — Strict SemVer
 
-- **SemVer strict** : `MAJOR.MINOR.PATCH` — bibliothèque partagée, SemVer strict dès maintenant.
-- **MAJOR** (1.0.0) : stabilisation de l'API publique. Avant 1.0, breaking changes
-  possibles mais documentés dans `CHANGELOG.md` et les notes de release.
-- **MINOR** (0.x.0) : nouvelles fonctionnalités rétrocompatibles.
-- **PATCH** (0.x.y) : corrections de bugs rétrocompatibles uniquement.
+- **Strict SemVer**: `MAJOR.MINOR.PATCH` — shared library, strict SemVer from now on.
+- **MAJOR** (1.0.0): public API stabilization. Before 1.0, breaking changes
+  possible but documented in `CHANGELOG.md` and release notes.
+- **MINOR** (0.x.0): new backward-compatible features.
+- **PATCH** (0.x.y): backward-compatible bug fixes only.
 
-## Vérification post-release
+## Post-release verification
 
-- [ ] La CI passe sur le tag
-- [ ] `cargo semver-checks check-release` passe (si applicable)
-- [ ] La doc docs.rs est à jour : https://docs.rs/mirt-core
-- [ ] Le README crates.io est à jour
+- [ ] CI passes on the tag
+- [ ] `cargo semver-checks check-release` passes (if applicable)
+- [ ] docs.rs documentation is up to date: https://docs.rs/mirt-core
+- [ ] crates.io README is up to date

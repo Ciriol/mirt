@@ -1,63 +1,65 @@
-# Roadmap mirt-core
+# mirt-core Roadmap
 
-Feuille de route du projet. Dernière mise à jour : 2026-12-20.
+Project roadmap. Last updated: 2026-12-20.
 
-## Livré ✅
+🇫🇷 [Version française](roadmap.fr.md)
 
-| Version | Date | Contenu |
+## Delivered ✅
+
+| Version | Date | Content |
 |---------|------|---------|
-| v0.1.0 | 2026-12-18 | Extraction depuis grit-rs, multitree strict, première publication crates.io |
-| v0.2.0 | 2026-12-14 | Contraintes généralisées `Graph<C: Constraints>`, `Graph<Dag>`, LCA pluriel |
-| v0.3.0 | 2026-12-15 | Correctifs revue experte : `nodes` privé, `#[non_exhaustive]`, `[lints]` |
-| v0.4.0 | 2026-12-15 | Payload générique `N: NodeData`, poids d'arêtes `E`, dijkstra/astar, dominateurs, petgraph-compat |
-| v0.5.0 | 2026-12-15 | `DateRooted<C>` opt-in, contraintes par défaut purement structurelles |
-| v0.5.1 | 2026-12-15 | Docs bilingues à jour sur crates.io |
-| v0.5.2 | 2026-12-15 | Documentation utilisateur FR complète dans `docs/` |
-| v0.6.0 | 2026-12-15 | Généricité `Ix: IndexType` (u16/u32/u64/…) |
-| v0.7.0 | 2026-12-20 | `remove_node` + ids stables, `dag_longest_path` O(V+E), fermeture transitive incrémentale |
-| v0.7.1 | 2026-12-20 | Correctif détection diamant, hardening robustesse import |
+| v0.1.0 | 2026-12-18 | Extracted from grit-rs, strict multitree, first crates.io publication |
+| v0.2.0 | 2026-12-14 | Generalized constraints `Graph<C: Constraints>`, `Graph<Dag>`, plural LCA |
+| v0.3.0 | 2026-12-15 | Expert review fixes: private `nodes`, `#[non_exhaustive]`, `[lints]` |
+| v0.4.0 | 2026-12-15 | Generic payload `N: NodeData`, edge weights `E`, dijkstra/astar, dominators, petgraph-compat |
+| v0.5.0 | 2026-12-15 | `DateRooted<C>` opt-in, default constraints purely structural |
+| v0.5.1 | 2026-12-15 | Bilingual docs updated on crates.io |
+| v0.5.2 | 2026-12-15 | Complete French user documentation in `docs/` |
+| v0.6.0 | 2026-12-15 | Genericity `Ix: IndexType` (u16/u32/u64/…) |
+| v0.7.0 | 2026-12-20 | `remove_node` + stable ids, `dag_longest_path` O(V+E), incremental transitive closure |
+| v0.7.1 | 2026-12-20 | Diamond detection fix, import robustness hardening |
 
-## En cours 🚧
+## In Progress 🚧
 
-- [ ] **Module `entropy`** — H(degrés out/in), entropie normalisée, taux d'entropie
-  de marche aléatoire. Livré dans le code, à documenter.
-- [ ] **Exemple `vault_import`** — import vault markdown → `Graph<Dag>`. Fonctionne,
-  à stabiliser et documenter.
-- [ ] **Démos métier lisibles** — layout SVG en ordre DFS (liens sans croisement),
-  démo plan de tâches (DateRooted), snapshots TUI avec glyphes.
+- [ ] **`entropy` module** — H(out/in degrees), normalized entropy, random walk
+  entropy rate. Code delivered, needs documentation.
+- [ ] **`vault_import` example** — markdown vault → `Graph<Dag>` import. Works,
+  needs stabilization and documentation.
+- [ ] **Readable business demos** — DFS-order SVG layout (crossing-free links),
+  task plan demo (DateRooted), TUI snapshots with glyphs.
 
-## Prochaines étapes prévues 📋
+## Planned Next Steps 📋
 
-### Court terme (v0.8.x)
-- [ ] Stabiliser l'API publique en vue de la v1.0
-- [ ] Compléter la documentation des modules `entropy` et `date`
-- [ ] Ajouter des exemples d'import pour les domaines cibles (voir ci-dessous)
-- [ ] audit de sécurité complet avant v1.0
+### Short term (v0.8.x)
+- [ ] Stabilize public API in preparation for v1.0
+- [ ] Complete documentation for `entropy` and `date` modules
+- [ ] Add import examples for target domains (see below)
+- [ ] Full security audit before v1.0
 
-### Moyen terme (v0.9.x → v1.0)
-- [ ] **v1.0.0** quand l'API sera jugée stable — SemVer strict à partir de là
-- [ ] Intégration continue avec grit-rs (ré-export rétrocompatible)
-- [ ] Benchmark suite complète vs petgraph/daggy/rustworkx
+### Medium term (v0.9.x → v1.0)
+- [ ] **v1.0.0** when the API is deemed stable — strict SemVer from there
+- [ ] Continuous integration with grit-rs (backward-compatible re-export)
+- [ ] Complete benchmark suite vs petgraph/daggy/rustworkx
 
-### Domaines cibles d'import (veille 2026-12-20)
+### Target import domains (research 2026-12-20)
 
-Par facilité d'implémentation :
+By implementation ease:
 
-1. **Vault markdown** (clin/Obsidian/Logseq) → `Dag` de liens `[[...]]` — *fait (exemple)*
-2. **Taskwarrior JSON** → tâches avec dépendances natives
-3. **Gramps** `.gramps` XML / `.gpkg` SQLite → `Dag` généalogique (PoC validé)
-4. **schema.org JSON-LD** (curricula) → `Dag` de prérequis + `dag_longest_path`
-5. **GEDCOM 7.0** → standard interop généalogique
+1. **Markdown vault** (clin/Obsidian/Logseq) → `Dag` of `[[...]]` links — *done (example)*
+2. **Taskwarrior JSON** → tasks with native dependencies
+3. **Gramps** `.gramps` XML / `.gpkg` SQLite → genealogical `Dag` (PoC validated)
+4. **schema.org JSON-LD** (curricula) → prerequisite `Dag` + `dag_longest_path`
+5. **GEDCOM 7.0** → genealogical interop standard
 
-Voir `docs/domains.md` (à créer) pour la carte complète des domaines compatibles.
+See `docs/domaines.md` for the complete domain map.
 
-## Principes directeurs
+## Guiding Principles
 
-- **Bibliothèque généraliste** : mirt-core ne contient pas de logique métier.
-  Les règles domaine vont dans des combinateurs opt-in (`DateRooted<C>`).
-- **Contraintes structurelles pures** : `Multitree` (strict) et `Dag` sont les
-  seules contraintes de base. Tout le reste est composition.
-- **Performance** : chaque algorithme doit être comparé à petgraph/daggy/rustworkx.
-- **Documentation scientifique** : les algorithmes citent leurs sources (CHI'94,
+- **General-purpose library**: mirt-core contains no business logic.
+  Domain rules go in opt-in combinators (`DateRooted<C>`).
+- **Purely structural constraints**: `Multitree` (strict) and `Dag` are the
+  only base constraints. Everything else is composition.
+- **Performance**: every algorithm must be benchmarked against petgraph/daggy/rustworkx.
+- **Scientific documentation**: algorithms cite their sources (CHI'94,
   Cormen, Cooper-Harvey-Kennedy, etc.).
-- **Zéro unsafe** : `unsafe_code = "forbid"` dans les lints.
+- **Zero unsafe**: `unsafe_code = "forbid"` in lints.
