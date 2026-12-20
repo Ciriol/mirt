@@ -91,8 +91,15 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Visitable for Graph<C, N
 }
 
 impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> NodeIndexable for Graph<C, N, E, Ix> {
+    /// Upper bound on node indices: `max_id + 1`, not the node count, so the
+    /// petgraph contract `to_index(a) < node_bound()` holds with stable ids
+    /// and the holes left by `remove_node`.
     fn node_bound(&self) -> usize {
-        self.nodes().len()
+        self.nodes()
+            .keys()
+            .map(|k| k.to_usize())
+            .max()
+            .map_or(0, |m| m.saturating_add(1))
     }
     fn to_index(&self, id: Ix) -> usize {
         id.to_usize()
@@ -232,5 +239,33 @@ mod tests {
         // strongly connected components (petgraph): a multitree is fully acyclic
         let sccs = petgraph::algo::kosaraju_scc(&g);
         assert_eq!(sccs.len(), 5);
+    }
+
+    /// Regression (code-scanning alert #8): `node_bound` must exceed every
+    /// `to_index`, even with stable ids and the holes left by `remove_node`
+    /// (petgraph allocates node-indexed arrays of size `node_bound`).
+    /// Not gated on `unchecked`: this test does not rely on link validation,
+    /// and the module only exists under the `petgraph-compat` feature — gating
+    /// it on `not(unchecked)` would make it run in no CI configuration.
+    #[test]
+    fn node_bound_covers_stable_ids_and_holes() {
+        use super::*;
+        use crate::model::Node;
+
+        let mut g: Graph = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(2, 3).unwrap();
+        g.remove_node(2).unwrap(); // hole: remaining ids {1, 3}
+
+        assert_eq!(g.node_bound(), 4); // max id 3 + 1, not the node count (2)
+        assert!(g.to_index(1) < g.node_bound());
+        assert!(g.to_index(3) < g.node_bound());
+
+        // A petgraph algo allocating by node_bound must not panic.
+        let sccs = petgraph::algo::tarjan_scc(&g);
+        assert_eq!(sccs.len(), 2);
     }
 }
