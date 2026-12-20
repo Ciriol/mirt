@@ -36,6 +36,8 @@ jobs:
         run: cargo deny check
       - name: cargo audit (RustSec vulnerabilities)
         uses: rustsec/audit-check@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
       - name: cargo semver-checks (vs latest crates.io release)
         run: cargo semver-checks check-release
       - name: test coverage (llvm-cov + nextest)
