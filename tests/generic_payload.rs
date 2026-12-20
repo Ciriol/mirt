@@ -29,6 +29,9 @@ impl NodeData for Task {
     fn id(&self) -> NodeId {
         self.id
     }
+    fn set_id(&mut self, id: NodeId) {
+        self.id = id;
+    }
     fn parents(&self) -> &[NodeId] {
         &self.parents
     }

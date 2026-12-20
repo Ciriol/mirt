@@ -40,7 +40,9 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   petgraph, donc tous les algorithmes de petgraph (SCC, tri topologique,
   connectivité, flot max, …) tournent directement sur un multitree contraint
 - Manipulation : `duplicate_subtree`, `induced_subtree`, `filter`,
-  `diff_subtrees`, `meld`, `link_weighted`/`edge_weight`/`unlink`
+  `diff_subtrees`, `meld`, `link_weighted`/`edge_weight`/`unlink`,
+  `remove_node` (ids stables, trous conservés — comme le `StableGraph` de
+  petgraph) / `compact_ids` (renumérotation dense optionnelle)
 - Validation/ops : `check_invariants`, `has_back_edge`/`has_diamond`,
   `topological_order`, `transitive_reduction`, `canonical_hash` /
   `canonical_hash_fast` / `dfs_sequence_hash`, `random_multitree`

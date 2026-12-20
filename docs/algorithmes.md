@@ -15,6 +15,9 @@
 ## Manipulation
 
 - `link` / `link_weighted` / `unlink` (validation par `C` à chaque lien)
+- `remove_node` (supprime le nœud + ses liens incidents ; ids stables, aucune
+  re-validation nécessaire) et `compact_ids` (renumérotation dense `0..n`,
+  renvoie l'ancienne carte old -> new)
 - `duplicate_subtree`, `induced_subtree`, `filter`, `diff_subtrees`, `meld`
   (confluent, Demaine et al. — `UniquePath` seulement)
 

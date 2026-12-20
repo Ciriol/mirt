@@ -104,6 +104,9 @@ impl<Ix: IndexType> fmt::Display for Node<Ix> {
 pub trait NodeData<Ix: IndexType = i64> {
     /// Unique node identifier.
     fn id(&self) -> Ix;
+    /// Overwrite the node identifier (called by `Graph::compact_ids`, which
+    /// renumbers ids densely; the storage key and `id()` must stay in sync).
+    fn set_id(&mut self, id: Ix);
     /// Parent ids (incoming links).
     fn parents(&self) -> &[Ix];
     /// Child ids (outgoing links).
@@ -133,6 +136,9 @@ pub trait NodeData<Ix: IndexType = i64> {
 impl<Ix: IndexType> NodeData<Ix> for Node<Ix> {
     fn id(&self) -> Ix {
         self.id
+    }
+    fn set_id(&mut self, id: Ix) {
+        self.id = id;
     }
     fn parents(&self) -> &[Ix] {
         &self.parents
@@ -1073,6 +1079,74 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         d.remove_parent(origin);
         self.weights.remove(&(origin, dest));
         Ok(())
+    }
+
+    /// Removes a node and all its incident links (incoming and outgoing),
+    /// together with their edge weights. Returns the removed payload.
+    ///
+    /// Node ids are **stable**: the remaining nodes keep their ids (holes are
+    /// left behind, like petgraph's `StableGraph`), so external references to
+    /// other nodes stay valid. Call [`Graph::compact_ids`] afterwards to
+    /// renumber densely if needed.
+    ///
+    /// Removing a node can never create a cycle or a diamond (the remaining
+    /// links are a subset of the previous ones), so the constraints
+    /// (`Multitree`, `Dag`, …) stay satisfied without re-validation.
+    ///
+    /// # Errors
+    /// `LinkError::NodeNotFound` if `id` is not in the graph.
+    pub fn remove_node(&mut self, id: Ix) -> Result<N, LinkError<Ix>> {
+        let node = self.nodes.remove(&id).ok_or(LinkError::NodeNotFound(id))?;
+        for &p in node.parents() {
+            if let Some(parent) = self.nodes.get_mut(&p) {
+                parent.remove_child(id);
+            }
+        }
+        for &c in node.children() {
+            if let Some(child) = self.nodes.get_mut(&c) {
+                child.remove_parent(id);
+            }
+        }
+        self.weights.retain(|&(o, d), _| o != id && d != id);
+        Ok(node)
+    }
+
+    /// Renumbers all node ids densely to `0..n` (in ascending order of the
+    /// current ids), remapping adjacency lists and edge weights accordingly.
+    /// Returns the old -> new id map.
+    ///
+    /// This is the optional counterpart of the stable ids kept by
+    /// [`Graph::remove_node`]: call it when holes have accumulated and a
+    /// compact `0..n` range is wanted (e.g. before serializing or exporting).
+    #[must_use]
+    pub fn compact_ids(&mut self) -> HashMap<Ix, Ix> {
+        let mut old_ids: Vec<Ix> = self.nodes.keys().copied().collect();
+        old_ids.sort_unstable();
+        let map: HashMap<Ix, Ix> = old_ids
+            .iter()
+            .enumerate()
+            .map(|(i, &old)| (old, Ix::from_usize(i)))
+            .collect();
+        let old_nodes = std::mem::take(&mut self.nodes);
+        let old_weights = std::mem::take(&mut self.weights);
+        for (old, mut node) in old_nodes {
+            let new = map[&old];
+            node.set_id(new);
+            let parents: Vec<Ix> = node.parents().to_vec();
+            let children: Vec<Ix> = node.children().to_vec();
+            node.clear_links();
+            for p in parents {
+                node.add_parent(map[&p]);
+            }
+            for c in children {
+                node.add_child(map[&c]);
+            }
+            self.nodes.insert(new, node);
+        }
+        for ((o, d), w) in old_weights {
+            self.weights.insert((map[&o], map[&d]), w);
+        }
+        map
     }
 
     /// True if the directed graph contains a back edge (a cycle). Each root

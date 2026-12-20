@@ -485,3 +485,67 @@ fn generic_index_type_u32_and_u16() {
     h.link(1, 2).unwrap();
     assert_eq!(h.subtree_size(1), 2);
 }
+
+#[test]
+fn remove_node_detaches_incident_links_and_keeps_ids_stable() {
+    let mut g: Graph<Multitree, Node, i64> = Graph::new();
+    for (id, name) in [(1, "root"), (2, "mid"), (3, "leaf"), (10, "other")] {
+        g.add_node(node(id, name));
+    }
+    g.link_weighted(1, 2, 5).unwrap();
+    g.link_weighted(2, 3, 7).unwrap();
+    g.link_weighted(1, 10, 1).unwrap();
+
+    let removed = g.remove_node(2).unwrap();
+    assert_eq!(removed.id, 2);
+    assert!(g.get(2).is_none());
+    // incident links and weights are gone, on both sides
+    assert_eq!(g.get(1).unwrap().children, &[10]);
+    assert!(g.get(3).unwrap().parents.is_empty());
+    assert!(g.edge_weight(1, 2).is_none());
+    assert!(g.edge_weight(2, 3).is_none());
+    assert_eq!(g.edge_weight(1, 10), Some(&1));
+    // stable ids: no renumbering, holes are kept
+    assert!(g.get(3).is_some() && g.get(10).is_some());
+    assert!(g.check_invariants().is_empty());
+    assert!(!g.has_back_edge());
+    assert!(!g.has_diamond());
+    assert!(g.is_ancestor(1, 10));
+    assert!(!g.is_ancestor(1, 3));
+    // removing an unknown id is an error, graph untouched
+    assert_eq!(g.remove_node(99), Err(LinkError::NodeNotFound(99)));
+    assert_eq!(g.all_ids().len(), 3);
+    // removing a root works too
+    g.remove_node(1).unwrap();
+    assert!(g.get(1).is_none());
+    assert!(g.check_invariants().is_empty());
+}
+
+#[test]
+fn compact_ids_renumbers_densely_and_remaps_links() {
+    let mut g: Graph<Multitree, Node, i64> = Graph::new();
+    for (id, name) in [(5, "a"), (2, "b"), (9, "c")] {
+        g.add_node(node(id, name));
+    }
+    g.link_weighted(5, 2, 3).unwrap();
+    g.link_weighted(2, 9, 4).unwrap();
+    g.remove_node(5).unwrap(); // leaves a hole at 5
+
+    let map = g.compact_ids();
+    assert_eq!(map, HashMap::from([(2, 0), (9, 1)]));
+    assert!(g.get(0).is_some() && g.get(1).is_some());
+    assert!(g.get(2).is_none() && g.get(5).is_none() && g.get(9).is_none());
+    // structure and weights remapped
+    assert!(g.has_child(0, 1));
+    assert!(g.is_ancestor(0, 1));
+    assert_eq!(g.edge_weight(0, 1), Some(&4));
+    assert_eq!(g.get(0).unwrap().children, &[1]);
+    assert_eq!(g.get(1).unwrap().parents, &[0]);
+    assert!(g.check_invariants().is_empty());
+    assert!(!g.has_diamond());
+    // names travel with the node
+    assert_eq!(g.get(0).unwrap().name, "b");
+    // compacting an empty graph is a no-op
+    let mut e: Graph<Multitree, Node, i64> = Graph::new();
+    assert!(e.compact_ids().is_empty());
+}
