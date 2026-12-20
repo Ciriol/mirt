@@ -6,6 +6,16 @@ all-features = true
 
 # Vulnerabilities in the RustSec advisory DB fail the check by default in 0.22;
 # ignore list available here if a specific advisory is a false positive.
+#
+# Accepted informational warnings (kept visible, not ignored):
+# - RUSTSEC-2026-0192 `ttf-parser` unmaintained (2026-06-28): reached only via
+#   the dev-dependency ab_glyph (TUI example glyph rendering, examples/tui.rs).
+#   The published library does not depend on it. No patched version exists and
+#   newer ones would break MSRV 1.89. Accepted as a dev-only warning; migration
+#   of the TUI glyph rendering from ab_glyph to skrifa (RustSec's recommended
+#   alternative) is planned if TUI rendering becomes a priority.
+#   (RUSTSEC-2024-0436 `paste` was removed 2026-12-20 by restricting the image
+#   dev-dependency to its png feature.)
 [advisories]
 ignore = []
 
