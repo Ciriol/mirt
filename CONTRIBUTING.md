@@ -5,6 +5,16 @@ merci de votre intérêt pour mirt-core ! (You can write in either language;
 the README and wiki are bilingual. / Vous pouvez écrire dans l'une ou l'autre
 langue ; le README et le wiki sont bilingues.)
 
+> **Status: early development (v0.x)** — The API is not yet stable. The workflow
+> below describes the **target state** for when external contributors join.
+> Currently, the maintainer pushes directly to `master`. **We switch to Merge
+> Requests as soon as an external contributor shows interest.**
+>
+> **Statut : développement early (v0.x)** — L'API n'est pas encore stable. Le workflow
+> ci-dessous décrit l'**état cible** pour quand des contributeurs externes arriveront.
+> Actuellement, le mainteneur push directement sur `master`. **Nous passons aux
+> Merge Requests dès qu'un contributeur externe se manifeste.**
+
 ## Workflow / Flux de travail
 
 1. Fork the repo, create a branch (`feat/…`, `fix/…`, `docs/…`).
@@ -22,12 +32,19 @@ langue ; le README et le wiki sont bilingues.)
 - No `unwrap()` outside tests (`clippy::unwrap_used = deny`).
 - Keep `Constraints` purely structural; domain rules go in opt-in combinators
   (see `DateRooted`).
+- MSRV is **1.89** — do not use features stabilized after this version.
 
 ## Tests / Tests
 
 - Unit tests live with their module in `src/`; public-API integration tests in
   `tests/` (`tests/model.rs`, `tests/generic_payload.rs`).
 - New feature → add integration tests in `tests/` rather than growing `src/`.
+
+## Dependencies / Dépendances
+
+- Keep the library lean — justify any new dependency in the PR description.
+- Dev-dependencies (examples, benchmarks) are more flexible but still need justification.
+- Run `cargo deny check` locally before submitting to catch license/advisory issues early.
 
 ## Reporting bugs / Signaler un bug
 
