@@ -47,7 +47,10 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   petgraph) / `compact_ids` (renumérotation dense optionnelle)
 - Validation/ops : `check_invariants`, `has_back_edge`/`has_diamond`,
   `topological_order`, `transitive_reduction`, `canonical_hash` /
-  `canonical_hash_fast` / `dfs_sequence_hash`, `random_multitree`
+  `canonical_hash_fast` / `dfs_sequence_hash`, `random_multitree`,
+  `rebuild_closure` (fermeture transitive incrémentale derrière les checks O(1))
+- Import robuste : aucun panic sur un graphe désérialisé incohérent (liens
+  dangling rapportés par `check_invariants`)
 - Helpers de domaine sur le `Node` par défaut : `status`/`backprop`,
   `sort_children`, module `date` (parsing/formatage). La règle de grit-rs
   « les nœuds de date restent des racines » est **optionnelle** : enveloppez
@@ -180,6 +183,23 @@ Nouvelles API : `remove_node` (ids stables, trous conservés) / `compact_ids`
 `dag_longest_path_weighted` (O(V+E), coûts négatifs admis), `rebuild_closure`
 (fermeture transitive incrémentale). Perf : validation de lien ~1 ms -> 164 ns/lien,
 build DAG n=1000 : 665 ms -> 39 ms en wall (hyperfine, petgraph 10 ms).
+
+Patch 0.7.1 (2026-12-20) : le chiffre 164 ns/lien ci-dessus était mesuré avec un
+check diamant incomplet (bug attrapé par un property test de 2000 ops) ; le check
+corrigé coûte **35,8 µs/lien**, toujours ~28× mieux que 0.6.x. Robustesse : plus
+de panic sur graphe importé incohérent. 53 tests.
+
+## Performance & CI
+
+- Validation de lien : **~1 ms → 35,8 µs/lien** entre v0.6.0 et v0.7.1 (checks de
+  reachabilité locaux, sans clone par lien ; fermeture transitive incrémentale).
+  Build+ops DAG n=1000 en wall (hyperfine, même entrée que petgraph/daggy) :
+  **665 ms → ~56 ms** (petgraph 10,1 ms, daggy 10,3 ms).
+- **Historique des benchmarks version par version** (évolution, pas classement)
+  sur le wiki : https://github.com/Ciriol/mirt/wiki/Benchmarks
+- Gates CI : `fmt --check`, `clippy -D warnings`, tests (dont property test),
+  MSRV 1.89, **cargo-deny** (licences/bans), **cargo-audit** (RustSec),
+  **cargo-semver-checks**, couverture via cargo-llvm-cov.
 
 ## mirt-core vs petgraph
 

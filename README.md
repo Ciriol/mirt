@@ -43,7 +43,10 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   like petgraph's `StableGraph`) / `compact_ids` (optional dense renumbering)
 - Validation/ops: `check_invariants`, `has_back_edge`/`has_diamond`,
   `topological_order`, `transitive_reduction`, `canonical_hash` /
-  `canonical_hash_fast` / `dfs_sequence_hash`, `random_multitree`
+  `canonical_hash_fast` / `dfs_sequence_hash`, `random_multitree`,
+  `rebuild_closure` (incremental transitive closure behind the O(1) link checks)
+- Robust import: algorithms never panic on an incoherent deserialized graph
+  (dangling links are reported by `check_invariants`)
 - Domain helpers on the default `Node`: `status`/`backprop`, `sort_children`,
   `date` module (parsing/formatting). The grit-rs rule "date nodes stay
   rooted" is **opt-in**: wrap your constraints in `DateRooted`
@@ -173,6 +176,23 @@ adding it violate the constraint?" — built-in sets use local reachability chec
 allowed), `rebuild_closure` (incremental transitive closure). Perf: link
 validation ~1 ms -> 164 ns/link, DAG n=1000 build 665 ms -> 39 ms wall
 (hyperfine, vs petgraph 10 ms).
+
+Patch 0.7.1 (2026-12-20): the 164 ns/link figure above was measured with an
+incomplete diamond check (bug caught by a 2000-op property test); the correct
+check costs **35.8 µs/link**, still ~28x faster than 0.6.x. Robustness: no more
+panics on incoherent imported graphs. 53 tests.
+
+## Performance & CI
+
+- Link validation: **~1 ms → 35.8 µs/link** between v0.6.0 and v0.7.1 (local
+  reachability checks, no per-link clone; incremental transitive closure).
+  DAG n=1000 build+ops wall (hyperfine, same input as petgraph/daggy):
+  **665 ms → ~56 ms** (petgraph 10.1 ms, daggy 10.3 ms).
+- Full **version-by-version benchmark history** (evolution, not a leaderboard)
+  on the wiki: https://github.com/Ciriol/mirt/wiki/Benchmarks
+- CI gates: `fmt --check`, `clippy -D warnings`, tests (incl. property test),
+  MSRV 1.89, **cargo-deny** (licenses/bans), **cargo-audit** (RustSec),
+  **cargo-semver-checks**, coverage via cargo-llvm-cov.
 
 ## mirt-core vs petgraph
 
