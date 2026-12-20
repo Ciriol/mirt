@@ -1001,11 +1001,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// exist). Structural checks are delegated to [`Constraints::check_link`];
     /// domain rules such as "date nodes stay rooted" are opt-in via
     /// [`crate::constraints::DateRooted`].
-    pub fn validate_new_link(&self, origin: Ix, dest: Ix) -> Result<(), LinkError<Ix>>
-    where
-        N: Clone,
-        E: Clone,
-    {
+    pub fn validate_new_link(&self, origin: Ix, dest: Ix) -> Result<(), LinkError<Ix>> {
         if !self.nodes.contains_key(&origin) || !self.nodes.contains_key(&dest) {
             return Err(LinkError::NodeNotFound(
                 if !self.nodes.contains_key(&origin) {
@@ -1022,19 +1018,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             return Err(LinkError::AlreadyExists);
         }
 
-        // Tentatively add the edge and run the constraint checks.
-        let mut g = self.clone();
-        g.nodes
-            .get_mut(&origin)
-            .expect("origin in graph")
-            .add_child(dest);
-        g.nodes
-            .get_mut(&dest)
-            .expect("dest in graph")
-            .add_parent(origin);
-        // Constraint-specific checks (cycle always; diamond only under the
-        // strict multitree constraints; date-node rule only under DateRooted).
-        C::check_link(&g, origin, dest)
+        // Constraint-specific checks on the graph *without* the tentative edge
+        // (local reachability tests — no per-link clone of the whole graph).
+        // Cycle always; diamond only under the strict multitree constraints;
+        // date-node rule only under DateRooted.
+        C::check_link(self, origin, dest)
     }
 
     /// Creates a directed link origin -> dest with the default edge weight

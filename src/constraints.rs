@@ -23,15 +23,17 @@ use std::marker::PhantomData;
 use crate::index::IndexType;
 use crate::model::{Graph, LinkError, NodeData};
 
-/// A set of constraints checked when a link is added.
+/// A set of constraints checked when a link is about to be added.
 ///
-/// `check_link` receives the graph **already containing the tentative
-/// `origin -> dest` edge**, plus the endpoints, and returns the first
-/// violated constraint, if any. It is generic over the graph's constraint set
-/// `G` (so combinators like [`DateRooted`] can delegate to the wrapped set on
-/// the *wrapper's* graph), the node payload `N` and the edge weight `E`.
+/// `check_link` receives the graph **without** the tentative `origin -> dest`
+/// edge and must answer: *would adding that edge violate the constraint?*
+/// Local reachability checks (e.g. `g.is_ancestor(dest, origin)` detects a
+/// cycle) answer that without cloning the graph per link. It is generic over
+/// the graph's constraint set `G` (so combinators like [`DateRooted`] can
+/// delegate to the wrapped set on the *wrapper's* graph), the node payload
+/// `N` and the edge weight `E`.
 pub trait Constraints: Sized + 'static {
-    /// Validate the tentative graph state (edge `origin -> dest` already added).
+    /// Validate a tentative link `origin -> dest` (edge not yet added).
     fn check_link<G: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
         g: &Graph<G, N, E, Ix>,
         origin: Ix,
@@ -54,13 +56,18 @@ pub struct Multitree;
 impl Constraints for Multitree {
     fn check_link<G: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
         g: &Graph<G, N, E, Ix>,
-        _origin: Ix,
-        _dest: Ix,
+        origin: Ix,
+        dest: Ix,
     ) -> Result<(), LinkError<Ix>> {
-        if g.has_back_edge() {
+        // Adding origin -> dest creates a cycle iff dest already reaches origin.
+        if g.is_ancestor(dest, origin) {
             return Err(LinkError::Cycle);
         }
-        if g.has_diamond() {
+        // ... and a diamond iff a second origin ->...-> dest path appears:
+        // either origin already reaches dest (the direct edge is a second
+        // path), or the two nodes already share a common ancestor (two paths
+        // through it once the edge is added).
+        if g.is_ancestor(origin, dest) || !g.common_ancestors(origin, dest).is_empty() {
             return Err(LinkError::Diamond);
         }
         Ok(())
@@ -78,10 +85,11 @@ pub struct Dag;
 impl Constraints for Dag {
     fn check_link<G: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
         g: &Graph<G, N, E, Ix>,
-        _origin: Ix,
-        _dest: Ix,
+        origin: Ix,
+        dest: Ix,
     ) -> Result<(), LinkError<Ix>> {
-        if g.has_back_edge() {
+        // Adding origin -> dest creates a cycle iff dest already reaches origin.
+        if g.is_ancestor(dest, origin) {
             return Err(LinkError::Cycle);
         }
         Ok(())
