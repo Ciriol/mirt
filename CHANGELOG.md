@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 🇫🇷 [Version française](CHANGELOG.fr.md)
 
+## [0.13.0] — 2026-12-20
+
+### Added
+- `examples/vault_health.rs` — vault health diagnostic for markdown vaults
+  (Obsidian/Logseq/clin-rs): orphan notes, broken wikilinks with
+  "did you mean" suggestions, hub notes (top-N by degree), direct and
+  transitive backlinks, and a **constraint verdict** — which mirt constraint
+  the vault's link structure satisfies, or how many links a `Graph<Dag>`
+  import would silently drop. The full-fidelity graph layer is a petgraph
+  `StableGraph` (cycles included): cyclic detection and strongly-connected
+  clusters. Text report plus `--json` output. Requires the `petgraph-compat`
+  feature.
+- `examples/demos/vault.rs` — shared, graph-agnostic markdown vault parser:
+  wikilinks with line numbers, alias `|` / fragment `#` stripping, fenced
+  code block and inline code skipping, resolution against frontmatter
+  `title:` + file stem (clin's resolution model), path-segment fallback.
+
+### Changed
+- `examples/vault_import.rs` refactored onto the shared parser. Graph
+  construction is unchanged (kept/cyclic counts identical on the mirt vault);
+  false-positive "dangling" links coming from code blocks are eliminated.
+- CI: new `cargo test --examples --all-features` step (the default
+  `cargo test` target selection does not run example `#[test]` functions);
+  `actions/checkout@v4` → `@v7` and `codecov/codecov-action@v5` → `@v7`
+  (eliminates the Node.js 20 deprecation warnings).
+- Dev-dependencies: `image` restricted to its `png` feature (TUI snapshots
+  are PNG-only) — removes the unmaintained `paste` crate
+  (RUSTSEC-2024-0436) and the whole AV1 chain from the dev tree.
+- `deny.toml`: documents the accepted informational advisory
+  RUSTSEC-2026-0192 (`ttf-parser` unmaintained, dev-only via `ab_glyph`).
+
+No public API change in this release (examples, CI and dev-dependencies
+only).
+
 ## [0.12.0] — 2026-12-20
 
 ### Added

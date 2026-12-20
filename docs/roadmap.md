@@ -22,12 +22,13 @@ Project roadmap. Last updated: 2026-12-20.
 | v0.9.0 | 2026-12-20 | `topological_generations()` (layers), `to_dot()` (Graphviz export), enriched keywords/topics |
 | v0.10.0 | 2026-12-20 | `lexicographical_topological_sort()`, `edge_weight_mut()`, `to_graphml()`, `to_node_link_json()` |
 | v0.11.0 | 2026-12-20 | Feature `unchecked` (build rapide sans validation), benchmarks cross-librairies documentés |
-| v0.12.0 | 2026-12-20 | Exemple `phylo.rs` (parser Newick, MRCA, détection hybridation), phylogénie dans domaines |
+| v0.12.0 | 2026-12-20 | `phylo.rs` example (Newick parser, MRCA, hybridization detection), phylogenetics in domains |
+| v0.13.0 | 2026-12-20 | `vault_health.rs` example (vault diagnostic: orphans, broken links, hubs, backlinks, constraint verdict) + shared vault parser, CI example tests + node24 actions, supply-chain (image png-only, deny.toml docs) |
 
 ## In Progress 🚧
 
 - [ ] Complete documentation for `entropy` and `date` modules (code delivered in v0.8.0)
-- [ ] Stabilize `vault_import` example (delivered in v0.8.0, needs polish)
+- [x] Stabilize `vault_import` example (refactored on the shared parser in v0.13.0)
 
 ## Planned Next Steps 📋
 

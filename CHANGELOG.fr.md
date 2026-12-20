@@ -7,6 +7,42 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 🇬🇧 [English version](CHANGELOG.md)
 
+## [0.13.0] — 2026-12-20
+
+### Ajouté
+- `examples/vault_health.rs` — diagnostic de santé pour vaults markdown
+  (Obsidian/Logseq/clin-rs) : notes orphelines, liens cassés avec suggestions
+  « did you mean », notes hubs (top-N par degré), backlinks directs et
+  transitifs, et un **verdict de contrainte** — quelle contrainte mirt la
+  structure de liens du vault satisfait, ou combien de liens un import
+  `Graph<Dag>` perdrait silencieusement. La couche graphe pleine fidélité
+  est un `StableGraph` petgraph (cycles inclus) : détection de cycles et
+  clusters fortement connexes. Rapport texte + sortie `--json`. Nécessite
+  la feature `petgraph-compat`.
+- `examples/demos/vault.rs` — parser de vault markdown partagé et
+  graph-agnostic : wikilinks avec numéros de ligne, strip alias `|` /
+  fragment `#`, ignorance des blocs de code fence et du code inline,
+  résolution par titre frontmatter + file stem (modèle de résolution clin),
+  fallback dernier segment de chemin.
+
+### Modifié
+- `examples/vault_import.rs` refactoré sur le parser partagé. Construction
+  du graphe inchangée (comptes kept/cyclic identiques sur le vault mirt) ;
+  les faux positifs « dangling » venant des blocs de code sont éliminés.
+- CI : nouvelle étape `cargo test --examples --all-features` (la sélection
+  de cibles par défaut de `cargo test` n'exécute pas les `#[test]` des
+  exemples) ; `actions/checkout@v4` → `@v7` et
+  `codecov/codecov-action@v5` → `@v7` (élimine les warnings de dépréciation
+  Node.js 20).
+- Dev-dependencies : `image` restreint à sa feature `png` (les snapshots TUI
+  sont uniquement PNG) — retire le crate non maintenu `paste`
+  (RUSTSEC-2024-0436) et toute la chaîne AV1 de l'arbre de dev.
+- `deny.toml` : documente l'avis informationnel accepté RUSTSEC-2026-0192
+  (`ttf-parser` non maintenu, dev-only via `ab_glyph`).
+
+Aucun changement d'API publique dans cette release (exemples, CI et
+dev-dependencies uniquement).
+
 ## [0.12.0] — 2026-12-20
 
 ### Ajouté

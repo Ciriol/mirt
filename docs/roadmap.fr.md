@@ -23,11 +23,12 @@ Feuille de route du projet. Dernière mise à jour : 2026-12-20.
 | v0.10.0 | 2026-12-20 | `lexicographical_topological_sort()`, `edge_weight_mut()`, `to_graphml()`, `to_node_link_json()` |
 | v0.11.0 | 2026-12-20 | Feature `unchecked` (build rapide sans validation), benchmarks cross-librairies documentés |
 | v0.12.0 | 2026-12-20 | Exemple `phylo.rs` (parser Newick, MRCA, détection hybridation), phylogénie dans domaines |
+| v0.13.0 | 2026-12-20 | Exemple `vault_health.rs` (diagnostic vault : orphelins, liens cassés, hubs, backlinks, verdict de contrainte) + parser partagé, CI tests exemples + actions node24, supply-chain (image png-only, doc deny.toml) |
 
 ## En cours 🚧
 
 - [ ] Compléter la documentation des modules `entropy` et `date` (code livré en v0.8.0)
-- [ ] Stabiliser l'exemple `vault_import` (livré en v0.8.0, à peaufiner)
+- [x] Stabiliser l'exemple `vault_import` (refactoré sur le parser partagé en v0.13.0)
 
 ## Prochaines étapes prévues 📋
 
