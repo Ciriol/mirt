@@ -596,3 +596,127 @@ fn rebuild_closure_is_idempotent_and_keeps_checks_correct() {
     assert_eq!(g.link(4, 1), Err(LinkError::Cycle));
     assert!(g.check_invariants().is_empty());
 }
+
+#[test]
+fn aberrant_link_inputs_are_rejected_cleanly() {
+    let mut g: Graph = Graph::new();
+    g.add_node(node(1, "a"));
+    g.add_node(node(2, "b"));
+    assert_eq!(g.link(1, 1), Err(LinkError::SelfLoop));
+    assert_eq!(g.link(1, 99), Err(LinkError::NodeNotFound(99)));
+    assert_eq!(g.link(99, 1), Err(LinkError::NodeNotFound(99)));
+    g.link(1, 2).unwrap();
+    assert_eq!(g.link(1, 2), Err(LinkError::AlreadyExists));
+    assert_eq!(g.link(2, 1), Err(LinkError::Cycle)); // 1 reaches 2
+    assert_eq!(g.remove_node(42), Err(LinkError::NodeNotFound(42)));
+    // empty graph: every op is a clean error / no-op
+    let mut e: Graph = Graph::new();
+    assert_eq!(e.link(1, 2), Err(LinkError::NodeNotFound(1)));
+    assert_eq!(e.remove_node(1), Err(LinkError::NodeNotFound(1)));
+    assert!(e.compact_ids().is_empty());
+    assert!(e.check_invariants().is_empty());
+    // extreme id
+    let mut h: Graph = Graph::new();
+    h.add_node(node(i64::MAX, "max"));
+    h.add_node(node(0, "zero"));
+    h.link(0, i64::MAX).unwrap();
+    assert!(h.is_ancestor(0, i64::MAX));
+    assert!(h.check_invariants().is_empty());
+}
+
+#[test]
+fn malformed_imports_fail_without_panicking() {
+    // malformed JSON -> clean Err, no panic
+    assert!(serde_json::from_str::<Graph>("not json").is_err());
+    assert!(serde_json::from_str::<Graph>("{\"nodes\":").is_err());
+    // missing required fields -> Err
+    assert!(serde_json::from_str::<Graph>("{}").is_err());
+    // wrong types -> Err
+    assert!(serde_json::from_str::<Graph>(r#"{"nodes":[],"weights":{}}"#).is_err());
+    // valid empty graph round-trips
+    let g: Graph = Graph::new();
+    let s = serde_json::to_string(&g).unwrap();
+    let h: Graph = serde_json::from_str(&s).unwrap();
+    assert!(h.check_invariants().is_empty());
+}
+
+/// Property test: random op sequences must keep the multitree invariants,
+/// and validate_new_link must agree with on-the-fly reachability.
+#[test]
+fn random_op_sequences_keep_invariants_and_consistent_validation() {
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0 = x;
+            x
+        }
+    }
+    let mut rng = Rng(0x9E3779B97F4A7C15);
+    let mut g: Graph = Graph::new();
+    let mut next_id: i64 = 1;
+    for step in 0..2000 {
+        let op = rng.next() % 10;
+        let ids = g.all_ids();
+        match op {
+            0..=3 => {
+                // add node
+                g.add_node(node(next_id, &format!("n{next_id}")));
+                next_id += 1;
+            }
+            4..=7 if !ids.is_empty() => {
+                // random link (mostly rejected: fine)
+                let a = ids[(rng.next() as usize) % ids.len()];
+                let b = ids[(rng.next() as usize) % ids.len()];
+                let _ = g.link(a, b);
+            }
+            8 if !ids.is_empty() => {
+                let a = ids[(rng.next() as usize) % ids.len()];
+                let b = ids[(rng.next() as usize) % ids.len()];
+                let _ = g.unlink(a, b);
+            }
+            9 if !ids.is_empty() => {
+                if rng.next().is_multiple_of(4) {
+                    let _ = g.compact_ids();
+                } else {
+                    let a = ids[(rng.next() as usize) % ids.len()];
+                    let _ = g.remove_node(a);
+                }
+            }
+            _ => {}
+        }
+        assert!(
+            g.check_invariants().is_empty(),
+            "invariants broken at step {step}: {:?}",
+            g.check_invariants()
+        );
+        // validation agrees with on-the-fly reachability on a sample pair
+        let ids = g.all_ids();
+        if ids.len() >= 2 {
+            let a = ids[(rng.next() as usize) % ids.len()];
+            let b = ids[(rng.next() as usize) % ids.len()];
+            let expect_cycle = a != b && g.is_ancestor(b, a);
+            // diamond iff some a' in {a} ∪ anc(a) reaches some b' in {b} ∪ desc(b)
+            let mut b_set: std::collections::HashSet<i64> =
+                g.descendant_ids(b).into_iter().collect();
+            b_set.insert(b);
+            let mut a_list = g.ancestor_ids(a);
+            a_list.push(a);
+            let expect_diamond = a != b
+                && a_list
+                    .iter()
+                    .any(|x| g.descendant_ids(*x).iter().any(|y| b_set.contains(y)));
+            match g.validate_new_link(a, b) {
+                Err(LinkError::Cycle) => assert!(expect_cycle, "step {step}: {a}->{b}"),
+                Err(LinkError::Diamond) => assert!(expect_diamond && !expect_cycle, "step {step}"),
+                Err(LinkError::AlreadyExists) => assert!(g.has_child(a, b)),
+                Err(LinkError::SelfLoop) => assert_eq!(a, b),
+                Ok(()) => assert!(!expect_cycle && !expect_diamond && !g.has_child(a, b)),
+                Err(other) => panic!("unexpected error {other:?} at step {step}"),
+            }
+        }
+    }
+}

@@ -63,11 +63,10 @@ impl Constraints for Multitree {
         if g.reaches(dest, origin) {
             return Err(LinkError::Cycle);
         }
-        // ... and a diamond iff a second origin ->...-> dest path appears:
-        // either origin already reaches dest (the direct edge is a second
-        // path), or the two nodes already share a common ancestor (two paths
-        // through it once the edge is added).
-        if g.reaches(origin, dest) || g.share_ancestor(origin, dest) {
+        // ... and a diamond iff the new edge closes two distinct paths between
+        // some pair (a, b) — see Graph::link_creates_diamond (caught by the
+        // property test of random op sequences in tests/model.rs).
+        if g.link_creates_diamond(origin, dest) {
             return Err(LinkError::Diamond);
         }
         Ok(())

@@ -433,16 +433,34 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         }
     }
 
-    /// `true` if `a` and `b` share a common ancestor. Uses the incremental
-    /// closure when fresh, on-the-fly ancestor sets otherwise.
-    pub(crate) fn share_ancestor(&self, a: Ix, b: Ix) -> bool {
+    /// `true` if adding the edge `u -> v` would create a diamond (two distinct
+    /// directed paths between some pair). Pre-add graph is a multitree, so any
+    /// new diamond uses the new edge once: some `a` in `{u} ∪ ancestors(u)`
+    /// must already reach some `b` in `{v} ∪ descendants(v)` (then
+    /// a⇝u→v⇝b and a⇝b are two paths). Uses the incremental closure when
+    /// fresh, on-the-fly sets otherwise.
+    pub(crate) fn link_creates_diamond(&self, u: Ix, v: Ix) -> bool {
         if self.closure_fresh() {
             let empty = HashSet::new();
-            let aa = self.anc.get(&a).unwrap_or(&empty);
-            let bb = self.anc.get(&b).unwrap_or(&empty);
-            aa.iter().any(|x| bb.contains(x))
+            let mut b_set = self.desc.get(&v).unwrap_or(&empty).clone();
+            b_set.insert(v);
+            let mut a_list = self.anc.get(&u).unwrap_or(&empty).clone();
+            a_list.insert(u);
+            a_list.iter().any(|a| {
+                self.desc
+                    .get(a)
+                    .unwrap_or(&empty)
+                    .iter()
+                    .any(|b| b_set.contains(b))
+            })
         } else {
-            !self.common_ancestors(a, b).is_empty()
+            let mut b_set: HashSet<Ix> = self.descendant_ids(v).into_iter().collect();
+            b_set.insert(v);
+            let mut a_list: Vec<Ix> = self.ancestor_ids(u);
+            a_list.push(u);
+            a_list
+                .iter()
+                .any(|a| self.descendant_ids(*a).iter().any(|b| b_set.contains(b)))
         }
     }
 
@@ -891,7 +909,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             if let Some(node) = self.get(n) {
                 for &c in node.children() {
                     if let Some(e) = indeg.get_mut(&c) {
-                        *e -= 1;
+                        // saturating: an incoherent/imported graph may have a
+                        // child whose parents list does not backlink — never panic
+                        *e = e.saturating_sub(1);
                         if *e == 0 {
                             queue.push(c);
                         }
@@ -1283,7 +1303,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             let mut stack: Vec<(Ix, usize)> = vec![(r, 0)];
             state.insert(r, 1);
             while let Some((cur, idx)) = stack.pop() {
-                let children = self.nodes[&cur].children().to_vec();
+                // get(), not indexing: an imported/incoherent graph may have
+                // dangling child ids (reported by check_invariants); never panic
+                let Some(children) = self.nodes.get(&cur).map(|n| n.children().to_vec()) else {
+                    continue;
+                };
                 if idx < children.len() {
                     stack.push((cur, idx + 1));
                     let nxt = children[idx];
@@ -1313,7 +1337,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             let mut stack: Vec<(Ix, usize)> = vec![(r, 0)];
             state.insert(r, 1);
             while let Some((cur, idx)) = stack.pop() {
-                let children = self.nodes[&cur].children().to_vec();
+                // get(), not indexing: an imported/incoherent graph may have
+                // dangling child ids (reported by check_invariants); never panic
+                let Some(children) = self.nodes.get(&cur).map(|n| n.children().to_vec()) else {
+                    continue;
+                };
                 if idx < children.len() {
                     stack.push((cur, idx + 1));
                     let nxt = children[idx];
@@ -1630,5 +1658,48 @@ impl TreeSpec {
     /// count (see source).
     pub fn count(&self) -> usize {
         1 + self.children.iter().map(|c| c.count()).sum::<usize>()
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod hardening_tests {
+    use super::*;
+
+    fn node(id: i64, children: Vec<i64>) -> Node {
+        Node {
+            id,
+            name: format!("n{id}"),
+            alias: None,
+            created: 0,
+            completed: None,
+            parents: Vec::new(),
+            children,
+        }
+    }
+
+    /// Incoherent graph (e.g. hand-crafted or partially corrupted import):
+    /// node 1 lists child 2 which does not exist. Algorithms must not panic.
+    #[test]
+    fn dangling_child_never_panics() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![2, 3]));
+        nodes.insert(3, node(3, vec![]));
+        let g: Graph = Graph {
+            nodes,
+            weights: HashMap::new(),
+            desc: HashMap::new(),
+            anc: HashMap::new(),
+            closure_valid: false,
+            _constraints: PhantomData,
+        };
+        assert!(!g.has_back_edge());
+        assert!(!g.has_diamond());
+        let problems = g.check_invariants();
+        assert!(problems.iter().any(|p| p.contains("missing child 2")));
+        // traversals are safe too
+        let _ = g.topological_order();
+        let _ = g.ancestor_ids(3);
+        let _ = g.dag_longest_path_length(Some(1), |_, _| 1.0);
     }
 }
