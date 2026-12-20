@@ -5,15 +5,16 @@ merci de votre intérêt pour mirt-core ! (You can write in either language;
 the README and wiki are bilingual. / Vous pouvez écrire dans l'une ou l'autre
 langue ; le README et le wiki sont bilingues.)
 
-> **Status: early development (v0.x)** — The API is not yet stable. The workflow
-> below describes the **target state** for when external contributors join.
-> Currently, the maintainer pushes directly to `master`. **We switch to Merge
-> Requests as soon as an external contributor shows interest.**
+> **Status: early development (v0.x)** — The API is not yet stable.
+> **External contributions go through Pull Requests against `master`** (workflow
+> below) — in effect since PR #8 (2026-12-20, first external contributor).
+> The maintainer may still push directly to `master` for their own changes.
 >
-> **Statut : développement early (v0.x)** — L'API n'est pas encore stable. Le workflow
-> ci-dessous décrit l'**état cible** pour quand des contributeurs externes arriveront.
-> Actuellement, le mainteneur push directement sur `master`. **Nous passons aux
-> Merge Requests dès qu'un contributeur externe se manifeste.**
+> **Statut : développement early (v0.x)** — L'API n'est pas encore stable.
+> **Les contributions externes passent par des Pull Requests vers `master`**
+> (workflow ci-dessous) — en vigueur depuis la PR #8 (2026-12-20, premier
+> contributeur externe). Le mainteneur peut toujours pusher directement sur
+> `master` pour ses propres changements.
 
 ## Workflow / Flux de travail
 
