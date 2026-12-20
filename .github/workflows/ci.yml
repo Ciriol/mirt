@@ -22,3 +22,27 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.89.0
       # Cargo.lock is gitignored (library convention): generate it, don't --locked
       - run: cargo test
+  quality:
+    name: supply-chain / semver / coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # fast, cached installs of the cargo plugins
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny, cargo-semver-checks, cargo-llvm-cov, cargo-nextest
+      - name: cargo deny (licenses / bans / advisories)
+        run: cargo deny check
+      - name: cargo audit (RustSec vulnerabilities)
+        uses: rustsec/audit-check@v1
+      - name: cargo semver-checks (vs latest crates.io release)
+        run: cargo semver-checks check-release
+      - name: test coverage (llvm-cov + nextest)
+        run: |
+          cargo nextest run --all-features
+          cargo llvm-cov --all-features --lcov --output-path lcov.info
+      - uses: codecov/codecov-action@v5
+        with:
+          files: lcov.info
+          fail_ci_if_error: false

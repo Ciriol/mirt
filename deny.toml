@@ -1,0 +1,28 @@
+# cargo-deny configuration — supply-chain policy for mirt-core.
+# Schema: cargo-deny 0.22 (deny.template.toml). Run: cargo deny check
+
+[graph]
+all-features = true
+
+# Vulnerabilities in the RustSec advisory DB fail the check by default in 0.22;
+# ignore list available here if a specific advisory is a false positive.
+[advisories]
+ignore = []
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+unused-allowed-license = "warn"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
