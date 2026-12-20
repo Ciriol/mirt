@@ -142,6 +142,7 @@ import would drop (the full-fidelity graph layer is then a petgraph
 
 **Try it in your browser, nothing to install** :
 [Binder](https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb)
+([backup mirror](https://gesis.mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb) on the GESIS BinderHub if mybinder.org is down)
 · [GitHub Codespaces](https://codespaces.new/Ciriol/mirt)
 
 ## Constraints (v0.2.0)

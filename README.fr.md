@@ -147,6 +147,7 @@ inclus). Ajouter `--json` pour une sortie exploitable par machine.
 
 **Essayez dans votre navigateur, sans rien installer** :
 [Binder](https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb)
+([miroir de secours](https://gesis.mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb) sur le BinderHub GESIS si mybinder.org est en panne)
 · [GitHub Codespaces](https://codespaces.new/Ciriol/mirt)
 
 ## Contraintes (v0.2.0)
