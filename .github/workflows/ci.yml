@@ -1,47 +1,108 @@
 name: CI
+
 on:
   pull_request:
   push:
     branches: [master]
+
+# ==========================================================================
+# CI mirt-core
+#
+# Trois jobs complémentaires :
+#   1. test    — qualité du code (fmt, clippy, tests, doc)
+#   2. msrv    — compatibility avec la version Rust minimale supportée (1.89)
+#   3. quality — supply-chain, semver, couverture de code
+# ==========================================================================
+
 jobs:
+  # ------------------------------------------------------------------
+  # Job 1 : Qualité du code
+  # Vérifie le formatage, les lints, les tests et la documentation.
+  # ------------------------------------------------------------------
   test:
     name: fmt / clippy / test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+
+      # Formatage standard Rust — doit être propre pour tous les fichiers
       - run: cargo fmt --check
+
+      # Lints stricts : zéro warning toléré sur tous les targets et features.
+      # Couvre : code mort, mauvaises pratiques, unwrap() interdis (deny dans Cargo.toml)
       - run: cargo clippy --all-targets --all-features -- -D warnings
+
+      # Tous les tests (unitaires + intégration + doctests) avec toutes les features
       - run: cargo test --all-features
+
+      # Vérifie que la documentation compile sans erreurs (liens intra-doc, exemples)
       - run: cargo doc --no-deps
+
+  # ------------------------------------------------------------------
+  # Job 2 : MSRV (Minimum Supported Rust Version)
+  # Garantit que la bibliothèque compile avec Rust 1.89, notre version
+  # minimale supportée. Évite d'utiliser accidentellement des features
+  # stabilisées dans des versions plus récentes.
+  # ------------------------------------------------------------------
   msrv:
     name: MSRV 1.89
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.89.0
-      # Cargo.lock is gitignored (library convention): generate it, don't --locked
+      # Cargo.lock est gitignoré (convention bibliothèque) : on le génère,
+      # on n'utilise pas --locked
       - run: cargo test
+
+  # ------------------------------------------------------------------
+  # Job 3 : Supply-chain, SemVer et couverture
+  # - cargo-deny       : licences, bans, advisories RustSec
+  # - cargo-audit      : vulnérabilités connues dans les dépendances
+  # - cargo-semver-checks : détecte les breaking changes accidentels
+  # - llvm-cov/nextest : couverture de code envoyée à Codecov
+  # ------------------------------------------------------------------
   quality:
     name: supply-chain / semver / coverage
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      # fast, cached installs of the cargo plugins
+
+      # Installation rapide et cachée des plugins cargo via taiki-e/install-action
+      # (beaucoup plus rapide que cargo install qui recompile à chaque fois)
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny, cargo-audit, cargo-semver-checks, cargo-llvm-cov, cargo-nextest
+
+      # cargo-deny : vérifie les licences (MIT/Apache-2.0/etc.), les bans
+      # (versions multiples, wildcards) et les advisories RustSec.
+      # Configuration dans deny.toml à la racine.
       - name: cargo deny (licenses / bans / advisories)
         run: cargo deny check
+
+      # cargo-audit : scanne les dépendances contre la base RustSec
+      # des vulnérabilités connues. Complète cargo-deny avec plus de détails.
       - name: cargo audit (RustSec vulnerabilities)
         run: cargo audit
+
+      # cargo-semver-checks : compare l'API publique avec la dernière version
+      # publiée sur crates.io et détecte les breaking changes accidentels
+      # (suppression de fonction, changement de signature, etc.)
       - name: cargo semver-checks (vs latest crates.io release)
         run: cargo semver-checks check-release
+
+      # Couverture de code avec llvm-cov (basé sur LLVM, plus précis que
+      # tarpaulin) et nextest (runner de tests nouvelle génération, plus rapide).
+      # Le résultat est envoyé à Codecov pour le suivi dans le temps.
       - name: test coverage (llvm-cov + nextest)
         run: |
           cargo nextest run --all-features
           cargo llvm-cov --all-features --lcov --output-path lcov.info
+
+      # Upload du rapport de couverture vers Codecov.
+      # fail_ci_if_error: false — on ne fait pas échouer la CI si Codecov
+      # est indisponible (service externe).
       - uses: codecov/codecov-action@v5
         with:
           files: lcov.info

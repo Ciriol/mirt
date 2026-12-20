@@ -1,23 +1,39 @@
 ---
-name: ✨ Feature request / Demande de fonctionnalité
-about: Suggest an idea / Proposer une idée
-labels: enhancement
+name: "Feature request / Demande de fonctionnalité"
+about: "Proposer une nouvelle fonctionnalité pour mirt-core"
+title: "[Feature] "
+labels: ["enhancement"]
+assignees: ["Ciriol"]
 ---
 
-🇬🇧 **English** — describe your idea in English (French welcome too, see 🇫🇷).
+<!-- Réponds en français ou en anglais, au choix. -->
+<!-- Answer in French or English, your choice. -->
 
-🇫🇷 **Français** — vous pouvez aussi rédiger votre proposition en français.
+## Description / Description
 
-**Is your feature request related to a problem? / Le problème lié à cette demande**
-A clear description of the problem / Une description claire du problème.
+<!-- Quelle fonctionnalité aimerais-tu voir dans mirt-core ? -->
+<!-- What feature would you like to see in mirt-core? -->
 
-**Describe the solution you'd like / Solution souhaitée**
-A clear description of what you want to happen / Ce que vous voudriez qu'il se passe.
+## Cas d'usage / Use case
 
-**Alternatives considered / Alternatives envisagées**
-Other solutions you've considered / Les autres solutions envisagées.
+<!-- Quel problème cette fonctionnalité résoudrait-elle ? -->
+<!-- What problem would this feature solve? -->
 
-**Additional context / Contexte additionnel**
-Any other context, e.g. genealogical trees, phylogenetic trees, chronological
-event graphs — use cases the library should serve / Cas d'usage (arbres
-généalogiques, phylogénétiques, graphes d'événements chronologiques…).
+## Proposition d'API / Proposed API
+
+<!-- Si tu as une idée de à quoi l'API pourrait ressembler : -->
+<!-- If you have an idea of what the API could look like: -->
+
+```rust
+// Exemple / Example
+```
+
+## Alternatives considérées / Alternatives considered
+
+<!-- As-tu envisagé d'autres approaches ? Des bibliothèques existantes ? -->
+<!-- Have you considered other approaches? Existing libraries? -->
+
+## Contexte supplémentaire / Additional context
+
+<!-- Tout autre élément utile : liens, papiers de recherche, exemples... -->
+<!-- Anything else useful: links, research papers, examples... -->
