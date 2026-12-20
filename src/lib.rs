@@ -35,6 +35,7 @@
 pub mod constraints;
 pub mod date;
 pub mod dominators;
+pub mod entropy;
 pub mod index;
 pub mod model;
 #[cfg(feature = "petgraph-compat")]

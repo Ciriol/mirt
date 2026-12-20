@@ -1,0 +1,219 @@
+//! Information-theory measures on a constrained graph: degree entropies and
+//! the random-walk entropy rate.
+//!
+//! - `out_degree_entropy` / `in_degree_entropy`: Shannon entropy (bits) of the
+//!   degree histograms — detect hubs (high in-degree concentration) and
+//!   orphans, comparable across graphs via the normalized variant.
+//! - `random_walk_entropy_rate`: entropy per step of a random walk on the
+//!   graph (stationary distribution by power iteration; dangling nodes get a
+//!   self-loop). Near 0 on tree-like/DAG-ish graphs (walks end in sinks),
+//!   high on well-connected cyclic graphs — a "navigability" measure.
+//!
+//! Refs: Shannon 1948 (*A Mathematical Theory of Communication*).
+
+use std::collections::HashMap;
+
+use crate::constraints::Constraints;
+use crate::index::IndexType;
+use crate::model::{Graph, NodeData};
+
+/// Shannon entropy (bits) of a histogram `counts` (values summed to n).
+fn shannon(counts: &HashMap<usize, usize>) -> f64 {
+    let n: usize = counts.values().sum();
+    if n == 0 {
+        return 0.0;
+    }
+    let n = n as f64;
+    -counts
+        .values()
+        .map(|&c| {
+            let p = c as f64 / n;
+            if p > 0.0 { p * p.log2() } else { 0.0 }
+        })
+        .sum::<f64>()
+}
+
+impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
+    /// Shannon entropy (bits) of the **out-degree** histogram: how spread the
+    /// "number of outgoing links per node" is across the graph.
+    #[must_use]
+    pub fn out_degree_entropy(&self) -> f64 {
+        let mut hist: HashMap<usize, usize> = HashMap::new();
+        for n in self.nodes().values() {
+            *hist.entry(n.children().len()).or_insert(0) += 1;
+        }
+        shannon(&hist)
+    }
+
+    /// Shannon entropy (bits) of the **in-degree** histogram: high when
+    /// incoming references are concentrated on few hub nodes.
+    #[must_use]
+    pub fn in_degree_entropy(&self) -> f64 {
+        let mut indeg: HashMap<Ix, usize> = HashMap::new();
+        for n in self.nodes().values() {
+            for &p in n.parents() {
+                *indeg.entry(p).or_insert(0) += 1;
+            }
+        }
+        let mut hist: HashMap<usize, usize> = HashMap::new();
+        for &d in indeg.values() {
+            *hist.entry(d).or_insert(0) += 1;
+        }
+        // nodes with in-degree 0 also count toward the histogram
+        let zeros = self.nodes().len() - indeg.len();
+        if zeros > 0 {
+            *hist.entry(0).or_insert(0) += zeros;
+        }
+        shannon(&hist)
+    }
+
+    /// In-degree entropy normalized to `[0, 1]` by `log2(n)` — comparable
+    /// across graphs of different sizes. 0.0 for empty/singleton graphs.
+    #[must_use]
+    pub fn normalized_in_degree_entropy(&self) -> f64 {
+        let n = self.nodes().len();
+        if n <= 1 {
+            return 0.0;
+        }
+        self.in_degree_entropy() / (n as f64).log2()
+    }
+
+    /// Entropy rate (bits/step) of a random walk following outgoing links
+    /// uniformly; dangling nodes self-loop. Stationary distribution by power
+    /// iteration (`iterations` rounds, default-ish 200 is plenty for small
+    /// graphs). 0.0 on an empty graph.
+    ///
+    /// Note: mirt graphs are acyclic by construction, so walks are absorbed at
+    /// sinks and the rate is ≈ 0 — use it on the raw (pre-rejection) link set
+    /// to compare tree-like vs cyclic structures.
+    #[must_use]
+    pub fn random_walk_entropy_rate(&self, iterations: usize) -> f64 {
+        let ids: Vec<Ix> = self.all_ids();
+        let n = ids.len();
+        if n == 0 {
+            return 0.0;
+        }
+        let idx: HashMap<Ix, usize> = ids.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+        // row-stochastic transition matrix
+        let mut p = vec![vec![0.0f64; n]; n];
+        for &id in &ids {
+            let i = idx[&id];
+            let children = self.nodes()[&id].children();
+            if children.is_empty() {
+                p[i][i] = 1.0;
+            } else {
+                for &c in children {
+                    if let Some(&j) = idx.get(&c) {
+                        p[i][j] += 1.0 / children.len() as f64;
+                    }
+                }
+            }
+        }
+        // stationary distribution by power iteration
+        let mut pi = vec![1.0 / n as f64; n];
+        for _ in 0..iterations {
+            let mut next = vec![0.0f64; n];
+            for i in 0..n {
+                for j in 0..n {
+                    if p[i][j] > 0.0 {
+                        next[j] += pi[i] * p[i][j];
+                    }
+                }
+            }
+            pi = next;
+        }
+        // entropy rate H = -Σ_i π_i Σ_j P_ij log2 P_ij
+        -pi.iter()
+            .enumerate()
+            .map(|(i, &pi_i)| {
+                pi_i * p[i]
+                    .iter()
+                    .map(|&pij| if pij > 0.0 { pij * pij.log2() } else { 0.0 })
+                    .sum::<f64>()
+            })
+            .sum::<f64>()
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::model::Node;
+
+    fn star() -> Graph {
+        // center 1 -> leaves 2,3,4
+        let mut g: Graph = Graph::new();
+        for id in 1..=4 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(1, 3).unwrap();
+        g.link(1, 4).unwrap();
+        g
+    }
+
+    fn path3() -> Graph {
+        // 1 -> 2 -> 3
+        let mut g: Graph = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(2, 3).unwrap();
+        g
+    }
+
+    fn h2(p: f64) -> f64 {
+        if p <= 0.0 || p >= 1.0 {
+            0.0
+        } else {
+            -(p * p.log2() + (1.0 - p) * (1.0 - p).log2())
+        }
+    }
+
+    #[test]
+    fn degree_entropies_on_star_and_path() {
+        let s = star();
+        // out-degree histogram {3:1, 0:3} -> H = h2(1/4)
+        assert!((s.out_degree_entropy() - h2(0.25)).abs() < 1e-12);
+        // in-degree histogram {1:3, 0:1} -> same value
+        assert!((s.in_degree_entropy() - h2(0.25)).abs() < 1e-12);
+        assert!((s.normalized_in_degree_entropy() - h2(0.25) / 2.0).abs() < 1e-12);
+
+        let p = path3();
+        // out-degree histogram {1:2, 0:1} -> H = h2(1/3)
+        assert!((p.out_degree_entropy() - h2(1.0 / 3.0)).abs() < 1e-12);
+        assert!((p.in_degree_entropy() - h2(1.0 / 3.0)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn edge_cases_and_walk_rate() {
+        let empty: Graph = Graph::new();
+        assert_eq!(empty.out_degree_entropy(), 0.0);
+        assert_eq!(empty.in_degree_entropy(), 0.0);
+        assert_eq!(empty.normalized_in_degree_entropy(), 0.0);
+        assert_eq!(empty.random_walk_entropy_rate(50), 0.0);
+
+        let single: Graph = {
+            let mut g: Graph = Graph::new();
+            g.add_node(Node::new(1, "solo"));
+            g
+        };
+        assert_eq!(single.normalized_in_degree_entropy(), 0.0);
+        // self-loop via dangling rule -> deterministic walk -> 0 bits
+        assert_eq!(single.random_walk_entropy_rate(50), 0.0);
+
+        // star: leaves are dangling -> self-loops -> walk absorbed, rate 0
+        let s = star();
+        assert!(s.random_walk_entropy_rate(200).abs() < 1e-9);
+
+        // mirt graphs are acyclic by construction: any random walk is absorbed
+        // at sinks (dangling self-loops), so the entropy rate is ~0 — the
+        // measure is meaningful when comparing structures *before* cycle
+        // rejection (e.g. raw vault links), where it separates tree-like
+        // (≈0) from well-connected cyclic (high) graphs.
+        let p = path3();
+        assert!(p.random_walk_entropy_rate(200).abs() < 1e-9);
+    }
+}

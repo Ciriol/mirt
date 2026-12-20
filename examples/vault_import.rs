@@ -45,9 +45,12 @@ fn main() {
         std::process::exit(2);
     });
     let mut svg_path: Option<String> = None;
+    let mut entropy = false;
     while let Some(a) = args.next() {
         if a == "--svg" {
             svg_path = args.next();
+        } else if a == "--entropy" {
+            entropy = true;
         }
     }
 
@@ -109,6 +112,22 @@ fn main() {
             .map(|&id| g.get(id).unwrap().name.as_str())
             .collect();
         println!("chain: {}", names.join(" -> "));
+    }
+
+    if entropy {
+        println!(
+            "entropy: H(out-degree) = {:.3} bits",
+            g.out_degree_entropy()
+        );
+        println!(
+            "entropy: H(in-degree)  = {:.3} bits (normalized {:.3})",
+            g.in_degree_entropy(),
+            g.normalized_in_degree_entropy()
+        );
+        println!(
+            "entropy: random-walk rate = {:.3} bits/step",
+            g.random_walk_entropy_rate(200)
+        );
     }
 
     if let Some(out) = svg_path {
