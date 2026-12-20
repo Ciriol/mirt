@@ -7,6 +7,16 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 🇬🇧 [English version](CHANGELOG.md)
 
+## [0.11.1] — 2026-12-20
+
+### Corrigé
+- Les snapshots PNG du TUI étaient entièrement blancs : `Color::Reset`
+  était mappé sur blanc pour le premier plan ET l'arrière-plan, produisant
+  du texte blanc sur fond blanc invisible. Division en `rgb_bg()`
+  (Reset → blanc) et `rgb_fg()` (Reset → quasi-noir). Régénération de
+  `docs/assets/tui-tasks.png` et `tui-genealogy.png`
+  (66 → 12 618 pixels non-blancs, contenu 191x plus visible).
+
 ## [0.11.0] — 2026-12-20
 
 ### Ajouté
@@ -179,6 +189,7 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 - `model.rs` + 16 fonctions + `random.rs` + `date.rs` + `sort.rs`.
 - Première publication sur crates.io.
 
+[0.11.1]: https://github.com/Ciriol/mirt/releases/tag/v0.11.1
 [0.11.0]: https://github.com/Ciriol/mirt/releases/tag/v0.11.0
 [0.10.0]: https://github.com/Ciriol/mirt/releases/tag/v0.10.0
 [0.9.0]: https://github.com/Ciriol/mirt/releases/tag/v0.9.0
