@@ -18,15 +18,12 @@ Feuille de route du projet. Dernière mise à jour : 2026-12-20.
 | v0.6.0 | 2026-12-15 | Généricité `Ix: IndexType` (u16/u32/u64/…) |
 | v0.7.0 | 2026-12-20 | `remove_node` + ids stables, `dag_longest_path` O(V+E), fermeture transitive incrémentale |
 | v0.7.1 | 2026-12-20 | Correctif détection diamant, hardening robustesse import |
+| v0.8.0 | 2026-12-20 | Module `date` (DateRange, parse_date_flexible), module `entropy`, exemple `vault_import`, docs bilingues, AGENTS.md |
 
 ## En cours 🚧
 
-- [ ] **Module `entropy`** — H(degrés out/in), entropie normalisée, taux d'entropie
-  de marche aléatoire. Livré dans le code, à documenter.
-- [ ] **Exemple `vault_import`** — import vault markdown → `Graph<Dag>`. Fonctionne,
-  à stabiliser et documenter.
-- [ ] **Démos métier lisibles** — layout SVG en ordre DFS (liens sans croisement),
-  démo plan de tâches (DateRooted), snapshots TUI avec glyphes.
+- [ ] Compléter la documentation des modules `entropy` et `date` (code livré en v0.8.0)
+- [ ] Stabiliser l'exemple `vault_import` (livré en v0.8.0, à peaufiner)
 
 ## Prochaines étapes prévues 📋
 

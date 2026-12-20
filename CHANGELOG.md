@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 🇫🇷 [Version française](CHANGELOG.fr.md)
 
+## [0.8.0] — 2026-12-20
+
+### Added
+- `date` module: `DateRange` + `parse_date_flexible` — fuzzy dates GEDCOM/Grams-style
+  (ABT/BEF/AFT/BET..AND/FROM..TO), opt-in helper without constraints.
+- `entropy` module — H(out/in degrees) + normalized entropy + random walk entropy rate.
+- `vault_import` example — import markdown vault (.md + [[wikilinks]]) into `Graph<Dag>`,
+  aggregated stats + SVG export. Includes `--entropy` flag.
+- Improved business demos — DFS-order SVG layout (crossing-free links), task plan demo
+  (DateRooted), TUI snapshots with real glyphs.
+
+### Fixed
+- CI: migrated dev-dependency `rusttype` → `ab_glyph` (RUSTSEC-2021-0140, unmaintained crate).
+
+### Documentation
+- Added `AGENTS.md` — conventions for AI agents (push workflow, SemVer strict, branch naming).
+- Added `CHANGELOG.md` / `CHANGELOG.fr.md` — this file, bilingual.
+- Added `RELEASING.md` / `RELEASING.fr.md` — release process documentation.
+- Added `docs/roadmap.md` / `docs/roadmap.fr.md` — project roadmap.
+- Added `docs/domaines.md` / `docs/domaines.fr.md` — application domain map.
+- Added `.github/ISSUE_TEMPLATE/feature_request.md` — bilingual feature request template.
+- Made all documentation bilingual EN/FR — English primary, French available.
+- Commented CI workflow (`.github/workflows/ci.yml`) in English.
+- Updated `CONTRIBUTING.md` — early dev status, MR switch condition, MSRV, dependencies.
+
 ## [0.7.1] — 2026-12-20
 
 ### Fixed
@@ -28,8 +53,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `dag_longest_path` / `dag_longest_path_length` / `dag_longest_path_weighted` —
   DAG longest path in **O(V+E)** via topological relaxation, **negative costs allowed**.
 - `rebuild_closure()` — incremental transitive closure (`desc`/`anc`) maintained lazily.
-- `entropy` module — H(out/in degrees) + normalized entropy + random walk entropy rate.
-- `vault_import` example — import markdown vault (.md + [[wikilinks]]) into `Graph<Dag>`.
 
 ### Changed (breaking)
 - `Constraints::check_link` now receives the graph **without** the tentative edge
@@ -106,6 +129,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `model.rs` + 16 functions + `random.rs` + `date.rs` + `sort.rs`.
 - First crates.io publication.
 
+[0.8.0]: https://github.com/Ciriol/mirt/releases/tag/v0.8.0
 [0.7.1]: https://github.com/Ciriol/mirt/releases/tag/v0.7.1
 [0.7.0]: https://github.com/Ciriol/mirt/releases/tag/v0.7.0
 [0.6.0]: https://github.com/Ciriol/mirt/releases/tag/v0.6.0

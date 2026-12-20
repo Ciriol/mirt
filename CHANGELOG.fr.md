@@ -7,6 +7,31 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 🇬🇧 [English version](CHANGELOG.md)
 
+## [0.8.0] — 2026-12-20
+
+### Ajouté
+- Module `date` : `DateRange` + `parse_date_flexible` — dates floues style GEDCOM/Grams
+  (ABT/BEF/AFT/BET..AND/FROM..TO), helper opt-in sans contrainte.
+- Module `entropy` — H(degrés out/in) + entropie normalisée + taux d'entropie de marche aléatoire.
+- Exemple `vault_import` — import d'un vault markdown (.md + [[wikilinks]]) en `Graph<Dag>`,
+  stats agrégées + export SVG. Inclut le flag `--entropy`.
+- Démos métier améliorées — layout SVG en ordre DFS (liens sans croisement), démo plan de tâches
+  (DateRooted), snapshots TUI avec vrais glyphes.
+
+### Corrigé
+- CI : migration dev-dependency `rusttype` → `ab_glyph` (RUSTSEC-2021-0140, crate non maintenu).
+
+### Documentation
+- Ajout de `AGENTS.md` — conventions pour agents IA (workflow push, SemVer strict, nommage branches).
+- Ajout de `CHANGELOG.md` / `CHANGELOG.fr.md` — ce fichier, bilingue.
+- Ajout de `RELEASING.md` / `RELEASING.fr.md` — documentation du process de release.
+- Ajout de `docs/roadmap.md` / `docs/roadmap.fr.md` — feuille de route du projet.
+- Ajout de `docs/domaines.md` / `docs/domaines.fr.md` — carte des domaines d'application.
+- Ajout de `.github/ISSUE_TEMPLATE/feature_request.md` — template bilingue feature request.
+- Documentation entièrement bilingue EN/FR — anglais primaire, français disponible.
+- Commentaires du workflow CI (`.github/workflows/ci.yml`) traduits en anglais.
+- Mise à jour de `CONTRIBUTING.md` — statut early dev, condition de bascule MR, MSRV, dépendances.
+
 ## [0.7.1] — 2026-12-20
 
 ### Corrigé
@@ -28,8 +53,6 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 - `dag_longest_path` / `dag_longest_path_length` / `dag_longest_path_weighted` —
   plus long chemin du DAG en **O(V+E)** par relaxation topologique, **coûts négatifs admis**.
 - `rebuild_closure()` — fermeture transitive incrémentale (`desc`/`anc`) maintenue paresseusement.
-- Module `entropy` — H(degrés out/in) + entropie normalisée + taux d'entropie de marche aléatoire.
-- Exemple `vault_import` — import d'un vault markdown (.md + [[wikilinks]]) en `Graph<Dag>`.
 
 ### Modifié (breaking)
 - `Constraints::check_link` reçoit désormais le graphe **sans** l'arête tentative
@@ -106,6 +129,7 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 - `model.rs` + 16 fonctions + `random.rs` + `date.rs` + `sort.rs`.
 - Première publication sur crates.io.
 
+[0.8.0]: https://github.com/Ciriol/mirt/releases/tag/v0.8.0
 [0.7.1]: https://github.com/Ciriol/mirt/releases/tag/v0.7.1
 [0.7.0]: https://github.com/Ciriol/mirt/releases/tag/v0.7.0
 [0.6.0]: https://github.com/Ciriol/mirt/releases/tag/v0.6.0

@@ -18,15 +18,12 @@ Project roadmap. Last updated: 2026-12-20.
 | v0.6.0 | 2026-12-15 | Genericity `Ix: IndexType` (u16/u32/u64/…) |
 | v0.7.0 | 2026-12-20 | `remove_node` + stable ids, `dag_longest_path` O(V+E), incremental transitive closure |
 | v0.7.1 | 2026-12-20 | Diamond detection fix, import robustness hardening |
+| v0.8.0 | 2026-12-20 | `date` module (DateRange, parse_date_flexible), `entropy` module, `vault_import` example, bilingual docs, AGENTS.md |
 
 ## In Progress 🚧
 
-- [ ] **`entropy` module** — H(out/in degrees), normalized entropy, random walk
-  entropy rate. Code delivered, needs documentation.
-- [ ] **`vault_import` example** — markdown vault → `Graph<Dag>` import. Works,
-  needs stabilization and documentation.
-- [ ] **Readable business demos** — DFS-order SVG layout (crossing-free links),
-  task plan demo (DateRooted), TUI snapshots with glyphs.
+- [ ] Complete documentation for `entropy` and `date` modules (code delivered in v0.8.0)
+- [ ] Stabilize `vault_import` example (delivered in v0.8.0, needs polish)
 
 ## Planned Next Steps 📋
 
