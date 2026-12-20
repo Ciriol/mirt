@@ -33,6 +33,9 @@
 
 - `dijkstra`, `astar` (`shortest_path`, Dijkstra 1959 ; Hart-Nilsson-Raphael
   1968) — coûts sur les arêtes via `link_weighted`
+- `dag_longest_path` / `dag_longest_path_length` : plus long chemin du DAG en
+  O(V+E) par relaxation sur l'ordre topologique, coûts négatifs admis
+  (Cormen ch. 24.5 ; networkx `dag_longest_path` ; JGraphT `DAGShortestPath`)
 - `immediate_dominators`, `dominator_chain`, `dominates` (Cooper-Harvey-Kennedy
   2001, itératif sur le reverse post-ordre)
 

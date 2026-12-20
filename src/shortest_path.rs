@@ -1,13 +1,16 @@
-//! Weighted shortest paths on a constrained multitree/DAG: Dijkstra and A*.
+//! Weighted paths on a constrained multitree/DAG: Dijkstra, A* and the
+//! DAG longest path.
 //!
 //! Edge costs are supplied by a closure `cost(origin, dest) -> f64`, so the
 //! algorithms work for any payload/weight type — e.g. reading stored weights
 //! with `|a, b| g.edge_weight(a, b).copied().unwrap_or(f64::INFINITY)` on a
-//! `Graph<C, N, f64>`, or any domain cost (durations, …). Costs must be
-//! **non-negative** (Dijkstra/A* assumption).
+//! `Graph<C, N, f64>`, or any domain cost (durations, …). Dijkstra/A* require
+//! **non-negative** costs; `dag_longest_path` is the O(V + E) topological
+//! relaxation and tolerates negative costs (a DAG has no cycle to exploit).
 //!
 //! Refs: Dijkstra 1959; Hart, Nilsson & Raphael 1968 (A*); Cormen et al.,
-//! *Introduction to Algorithms*, ch. 24.
+//! *Introduction to Algorithms*, ch. 24 (24.5 for DAG paths); networkx
+//! `dag_longest_path`; JGraphT `DAGShortestPath`.
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
@@ -145,6 +148,81 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         }
         None // goal unreachable
     }
+
+    /// Longest path in the DAG by relaxation in topological order — O(V + E).
+    /// Unlike Dijkstra/A*, **negative link costs are allowed** (a DAG has no
+    /// cycle to exploit). `cost(origin, dest)` gives the cost of each traversed
+    /// link.
+    ///
+    /// With `start = Some(s)`, returns the longest path starting at `s` (the
+    /// trivial path `[s]` of cost 0 if `s` has no outgoing link); with
+    /// `start = None`, the longest path anywhere in the graph (networkx
+    /// `dag_longest_path` semantics). Returns `(path, total_cost)`, both
+    /// endpoints inclusive, or `None` if the graph is empty or `s` is unknown.
+    /// Ref: Cormen et al., ch. 24.5; networkx `dag_longest_path`; JGraphT
+    /// `DAGShortestPath`.
+    #[must_use]
+    pub fn dag_longest_path(
+        &self,
+        start: Option<Ix>,
+        cost: impl Fn(Ix, Ix) -> f64,
+    ) -> Option<(Vec<Ix>, f64)> {
+        let order = self.topological_order();
+        if order.is_empty() {
+            return None;
+        }
+        let mut dist: HashMap<Ix, f64> = HashMap::new();
+        let mut pred: HashMap<Ix, Ix> = HashMap::new();
+        match start {
+            Some(s) => {
+                self.get(s)?; // unknown start -> None
+                dist.insert(s, 0.0);
+            }
+            None => {
+                // every node may start the longest path
+                for &v in &order {
+                    dist.insert(v, 0.0);
+                }
+            }
+        }
+        for &u in &order {
+            let Some(&du) = dist.get(&u) else {
+                continue; // unreachable from `start`
+            };
+            let children: Vec<Ix> = self
+                .get(u)
+                .map(|n| n.children().to_vec())
+                .unwrap_or_default();
+            for v in children {
+                let nd = du + cost(u, v);
+                let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
+                if better {
+                    dist.insert(v, nd);
+                    pred.insert(v, u);
+                }
+            }
+        }
+        let (&end, &total) = dist.iter().max_by(|a, b| a.1.total_cmp(b.1))?;
+        let mut path = vec![end];
+        let mut cur = end;
+        while let Some(&p) = pred.get(&cur) {
+            path.push(p);
+            cur = p;
+        }
+        path.reverse();
+        Some((path, total))
+    }
+
+    /// Total cost of the longest path (see [`Graph::dag_longest_path`]) without
+    /// reconstructing the path. `None` under the same conditions.
+    #[must_use]
+    pub fn dag_longest_path_length(
+        &self,
+        start: Option<Ix>,
+        cost: impl Fn(Ix, Ix) -> f64,
+    ) -> Option<f64> {
+        self.dag_longest_path(start, cost).map(|(_, total)| total)
+    }
 }
 
 #[cfg(test)]
@@ -189,5 +267,77 @@ mod tests {
         let g = weighted_graph();
         let cost = |a: i64, b: i64| g.edge_weight(a, b).copied().unwrap_or(f64::INFINITY);
         assert!(g.astar(4, 1, cost, |_| 0.0).is_none());
+    }
+
+    /// Diamond DAG with a negative link: 1->2 (2), 1->3 (5), 2->4 (-10),
+    /// 3->4 (1), 4->5 (3), plus an isolated node 6.
+    fn dag_graph() -> Graph<crate::Dag, Node, f64> {
+        let mut g: Graph<crate::Dag, Node, f64> = Graph::new();
+        for id in 1..=6 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link_weighted(1, 2, 2.0).unwrap();
+        g.link_weighted(1, 3, 5.0).unwrap();
+        g.link_weighted(2, 4, -10.0).unwrap(); // negative cost allowed in a DAG
+        g.link_weighted(3, 4, 1.0).unwrap();
+        g.link_weighted(4, 5, 3.0).unwrap();
+        g
+    }
+
+    #[test]
+    fn dag_longest_path_from_start_picks_max_and_allows_negative() {
+        let g = dag_graph();
+        let cost = |a: i64, b: i64| g.edge_weight(a, b).copied().unwrap_or(f64::NEG_INFINITY);
+        // via 3 then 5: 5 + 1 + 3 = 9 beats via 2: 2 - 10 + 3 = -5
+        let (path, total) = g.dag_longest_path(Some(1), cost).unwrap();
+        assert_eq!(path, vec![1, 3, 4, 5]);
+        assert_eq!(total, 9.0);
+        assert_eq!(g.dag_longest_path_length(Some(1), cost), Some(9.0));
+    }
+
+    #[test]
+    fn dag_longest_path_global_ignores_isolated_zero() {
+        let g = dag_graph();
+        let cost = |a: i64, b: i64| g.edge_weight(a, b).copied().unwrap_or(f64::NEG_INFINITY);
+        let (path, total) = g.dag_longest_path(None, cost).unwrap();
+        assert_eq!(path, vec![1, 3, 4, 5]);
+        assert_eq!(total, 9.0); // isolated node 6 only reaches 0.0
+    }
+
+    #[test]
+    fn dag_longest_path_edge_cases() {
+        let cost = |_a: i64, _b: i64| 1.0;
+        // empty graph -> None
+        let empty: Graph<crate::Dag, Node, f64> = Graph::new();
+        assert_eq!(empty.dag_longest_path(None, cost), None);
+        assert_eq!(empty.dag_longest_path(Some(1), cost), None);
+        // unknown start -> None
+        let g = dag_graph();
+        assert_eq!(g.dag_longest_path(Some(99), cost), None);
+        // start without outgoing link -> trivial path of cost 0
+        let (path, total) = g.dag_longest_path(Some(5), cost).unwrap();
+        assert_eq!(path, vec![5]);
+        assert_eq!(total, 0.0);
+        // isolated node as start -> trivial path
+        let (path, total) = g.dag_longest_path(Some(6), cost).unwrap();
+        assert_eq!(path, vec![6]);
+        assert_eq!(total, 0.0);
+    }
+
+    #[test]
+    fn dag_longest_path_on_multitree_matches_deepest_chain() {
+        // multitree (unique paths): 1->2, 2->3, 1->4 ; longest from 1 is 1->2->3
+        let mut g: Graph<crate::Multitree, Node, f64> = Graph::new();
+        for id in 1..=4 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link_weighted(1, 2, 1.5).unwrap();
+        g.link_weighted(2, 3, 2.5).unwrap();
+        g.link_weighted(1, 4, 1.0).unwrap();
+        let cost = |a: i64, b: i64| g.edge_weight(a, b).copied().unwrap_or(f64::NEG_INFINITY);
+        let (path, total) = g.dag_longest_path(Some(1), cost).unwrap();
+        assert_eq!(path, vec![1, 2, 3]);
+        assert_eq!(total, 4.0);
+        assert!(g.check_invariants().is_empty());
     }
 }
