@@ -36,6 +36,8 @@
 - `dag_longest_path` / `dag_longest_path_length` : plus long chemin du DAG en
   O(V+E) par relaxation sur l'ordre topologique, coûts négatifs admis
   (Cormen ch. 24.5 ; networkx `dag_longest_path` ; JGraphT `DAGShortestPath`)
+- `dag_longest_path_weighted` : variante qui lit directement les poids stockés
+  (`E: Into<f64>`), sans closure de coût
 - `immediate_dominators`, `dominator_chain`, `dominates` (Cooper-Harvey-Kennedy
   2001, itératif sur le reverse post-ordre)
 

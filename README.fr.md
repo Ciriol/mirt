@@ -35,8 +35,8 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   `lowest_common_ancestors` (tout DAG), `common_ancestors`,
   `depth`/`height`/`subtree_size`
 - Chemins pondérés : plus courts (`dijkstra`, `astar`) et **plus long en O(V+E)**
-  (`dag_longest_path` / `dag_longest_path_length`, coûts négatifs admis dans un
-  DAG — sémantique networkx/JGraphT), et **dominateurs**
+  (`dag_longest_path` / `dag_longest_path_length` / `dag_longest_path_weighted`,
+  coûts négatifs admis dans un DAG — sémantique networkx/JGraphT), et **dominateurs**
   (`immediate_dominators`, `dominator_chain`, `dominates`) sur tout DAG contraint
 - Fonctionnalité `petgraph-compat` : `&Graph` implémente les traits `visit` de
   petgraph, donc tous les algorithmes de petgraph (SCC, tri topologique,

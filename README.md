@@ -32,8 +32,8 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   (unique path, strict only), `lowest_common_ancestors` (any DAG),
   `common_ancestors`, `depth`/`height`/`subtree_size`
 - Weighted paths: shortest (`dijkstra`, `astar`) and **longest in O(V+E)**
-  (`dag_longest_path` / `dag_longest_path_length`, negative costs allowed in
-  a DAG — networkx/JGraphT semantics), plus **dominators**
+  (`dag_longest_path` / `dag_longest_path_length` / `dag_longest_path_weighted`,
+  negative costs allowed in a DAG — networkx/JGraphT semantics), plus **dominators**
   (`immediate_dominators`, `dominator_chain`, `dominates`) on any constrained DAG
 - `petgraph-compat` feature: `&Graph` implements petgraph's `visit` traits, so
   every petgraph algorithm (SCC, toposort, connectivity, max flow, …) runs

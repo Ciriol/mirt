@@ -189,16 +189,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             let Some(&du) = dist.get(&u) else {
                 continue; // unreachable from `start`
             };
-            let children: Vec<Ix> = self
-                .get(u)
-                .map(|n| n.children().to_vec())
-                .unwrap_or_default();
-            for v in children {
-                let nd = du + cost(u, v);
-                let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
-                if better {
-                    dist.insert(v, nd);
-                    pred.insert(v, u);
+            if let Some(n) = self.get(u) {
+                for &v in n.children() {
+                    let nd = du + cost(u, v);
+                    let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
+                    if better {
+                        dist.insert(v, nd);
+                        pred.insert(v, u);
+                    }
                 }
             }
         }
@@ -242,15 +240,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             let Some(&du) = dist.get(&u) else {
                 continue;
             };
-            let children: Vec<Ix> = self
-                .get(u)
-                .map(|n| n.children().to_vec())
-                .unwrap_or_default();
-            for v in children {
-                let nd = du + cost(u, v);
-                let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
-                if better {
-                    dist.insert(v, nd);
+            if let Some(n) = self.get(u) {
+                for &v in n.children() {
+                    let nd = du + cost(u, v);
+                    let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
+                    if better {
+                        dist.insert(v, nd);
+                    }
                 }
             }
         }
@@ -260,6 +256,65 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 _ => d,
             })
         })
+    }
+
+    /// Longest path reading the **stored edge weights** directly (`E: Into<f64>`),
+    /// without a cost closure: weights are grouped by origin in one O(E) pass,
+    /// then relaxed in topological order — no per-edge hash lookup, no per-node
+    /// allocation. Same semantics as [`Graph::dag_longest_path`] with
+    /// `cost = |a, b| edge_weight(a, b)`. Returns `(path, total_cost)` or `None`
+    /// under the same conditions.
+    #[must_use]
+    pub fn dag_longest_path_weighted(&self, start: Option<Ix>) -> Option<(Vec<Ix>, f64)>
+    where
+        E: Copy + Into<f64>,
+    {
+        // group outgoing edges by origin, reading stored weights directly
+        let mut out: HashMap<Ix, Vec<(Ix, f64)>> = HashMap::new();
+        for (&(o, d), w) in self.weights() {
+            out.entry(o).or_default().push((d, (*w).into()));
+        }
+        let order = self.topological_order();
+        if order.is_empty() {
+            return None;
+        }
+        let mut dist: HashMap<Ix, f64> = HashMap::new();
+        let mut pred: HashMap<Ix, Ix> = HashMap::new();
+        match start {
+            Some(s) => {
+                self.get(s)?;
+                dist.insert(s, 0.0);
+            }
+            None => {
+                for &v in &order {
+                    dist.insert(v, 0.0);
+                }
+            }
+        }
+        for &u in &order {
+            let Some(&du) = dist.get(&u) else {
+                continue;
+            };
+            if let Some(edges) = out.get(&u) {
+                for &(v, w) in edges {
+                    let nd = du + w;
+                    let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
+                    if better {
+                        dist.insert(v, nd);
+                        pred.insert(v, u);
+                    }
+                }
+            }
+        }
+        let (&end, &total) = dist.iter().max_by(|a, b| a.1.total_cmp(b.1))?;
+        let mut path = vec![end];
+        let mut cur = end;
+        while let Some(&p) = pred.get(&cur) {
+            path.push(p);
+            cur = p;
+        }
+        path.reverse();
+        Some((path, total))
     }
 }
 
@@ -359,6 +414,25 @@ mod tests {
         // isolated node as start -> trivial path
         let (path, total) = g.dag_longest_path(Some(6), cost).unwrap();
         assert_eq!(path, vec![6]);
+        assert_eq!(total, 0.0);
+    }
+
+    #[test]
+    fn dag_longest_path_weighted_matches_closure_version() {
+        let g = dag_graph();
+        // same answers as the closure-based version (weights stored as f64)
+        let (path, total) = g.dag_longest_path_weighted(Some(1)).unwrap();
+        assert_eq!(path, vec![1, 3, 4, 5]);
+        assert_eq!(total, 9.0);
+        let (path, total) = g.dag_longest_path_weighted(None).unwrap();
+        assert_eq!(path, vec![1, 3, 4, 5]);
+        assert_eq!(total, 9.0);
+        // edge cases mirror the closure version
+        let empty: Graph<crate::Dag, Node, f64> = Graph::new();
+        assert_eq!(empty.dag_longest_path_weighted(None), None);
+        assert_eq!(g.dag_longest_path_weighted(Some(99)), None);
+        let (path, total) = g.dag_longest_path_weighted(Some(5)).unwrap();
+        assert_eq!(path, vec![5]);
         assert_eq!(total, 0.0);
     }
 
