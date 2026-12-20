@@ -23,7 +23,7 @@ jobs:
     name: fmt / clippy / test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
 
       # Standard Rust formatting — must be clean for all files
@@ -35,6 +35,11 @@ jobs:
 
       # All tests (unit + integration + doctests) with all features
       - run: cargo test --all-features
+
+      # Example tests (vault_health, shared demos modules) — the default
+      # `cargo test` target selection builds examples but does not run
+      # their #[test] functions.
+      - run: cargo test --examples --all-features
 
       # Verify documentation compiles without errors (intra-doc links, examples)
       - run: cargo doc --no-deps
@@ -48,7 +53,7 @@ jobs:
     name: MSRV 1.89
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.89.0
       # Cargo.lock is gitignored (library convention): generate it,
       # don't use --locked
@@ -65,7 +70,7 @@ jobs:
     name: supply-chain / semver / coverage
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
 
       # Fast, cached installation of cargo plugins via taiki-e/install-action
@@ -102,7 +107,7 @@ jobs:
       # Upload coverage report to Codecov.
       # fail_ci_if_error: false — don't fail CI if Codecov
       # is unavailable (external service).
-      - uses: codecov/codecov-action@v5
+      - uses: codecov/codecov-action@v7
         with:
           files: lcov.info
           fail_ci_if_error: false
