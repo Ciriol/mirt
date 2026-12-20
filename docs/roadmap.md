@@ -8,9 +8,9 @@ Project roadmap. Last updated: 2026-12-20.
 
 | Version | Date | Content |
 |---------|------|---------|
-| v0.1.0 | 2026-12-18 | Extracted from grit-rs, strict multitree, first crates.io publication |
+| v0.1.0 | 2026-12-14 | Extracted from grit-rs, strict multitree, first crates.io publication |
 | v0.2.0 | 2026-12-14 | Generalized constraints `Graph<C: Constraints>`, `Graph<Dag>`, plural LCA |
-| v0.3.0 | 2026-12-15 | Expert review fixes: private `nodes`, `#[non_exhaustive]`, `[lints]` |
+| v0.3.0 | 2026-12-14 | Expert review fixes: private `nodes`, `#[non_exhaustive]`, `[lints]` |
 | v0.4.0 | 2026-12-15 | Generic payload `N: NodeData`, edge weights `E`, dijkstra/astar, dominators, petgraph-compat |
 | v0.5.0 | 2026-12-15 | `DateRooted<C>` opt-in, default constraints purely structural |
 | v0.5.1 | 2026-12-15 | Bilingual docs updated on crates.io |
@@ -21,37 +21,62 @@ Project roadmap. Last updated: 2026-12-20.
 | v0.8.0 | 2026-12-20 | `date` module (DateRange, parse_date_flexible), `entropy` module, `vault_import` example, bilingual docs, AGENTS.md |
 | v0.9.0 | 2026-12-20 | `topological_generations()` (layers), `to_dot()` (Graphviz export), enriched keywords/topics |
 | v0.10.0 | 2026-12-20 | `lexicographical_topological_sort()`, `edge_weight_mut()`, `to_graphml()`, `to_node_link_json()` |
-| v0.11.0 | 2026-12-20 | Feature `unchecked` (build rapide sans validation), benchmarks cross-librairies documentés |
+| v0.11.0 | 2026-12-20 | Feature `unchecked` (fast build without validation), cross-library benchmarks documented |
+| v0.11.1 | 2026-12-20 | TUI snapshot PNG fix (white-on-white `Color::Reset`), regenerated assets |
 | v0.12.0 | 2026-12-20 | `phylo.rs` example (Newick parser, MRCA, hybridization detection), phylogenetics in domains |
-| v0.13.0 | 2026-12-20 | `vault_health.rs` example (vault diagnostic: orphans, broken links, hubs, backlinks, constraint verdict) + shared vault parser, CI example tests + node24 actions, supply-chain (image png-only, deny.toml docs) |
+| v0.13.0 | 2026-12-20 | `vault_health.rs` example (vault diagnostic: orphans, broken links, hubs, backlinks, constraint verdict) + shared vault parser, CI example tests + node24 actions, supply-chain (png-only image, deny.toml docs) |
+
+Dates above are crates.io publication dates (authoritative source).
+
+Also delivered outside versioned releases (2026-12-20): **zero-install
+interactive demo** — Binder notebook (`binder/demo.ipynb`, Rust/evcxr
+kernel, prebuilt ghcr base image) + GitHub Codespaces badge + GESIS
+BinderHub backup mirror, badges moved to the top README row; first
+external contributor merged (PR #8, manifest cleanup).
 
 ## In Progress 🚧
 
-- [ ] Complete documentation for `entropy` and `date` modules (code delivered in v0.8.0)
-- [x] Stabilize `vault_import` example (refactored on the shared parser in v0.13.0)
+- [ ] Complete documentation for `entropy` and `date` modules (code delivered in v0.8.0, not yet covered in `docs/`)
 
 ## Planned Next Steps 📋
 
-### Short term (v0.8.x)
+### Short term (v0.14.x)
 - [ ] Stabilize public API in preparation for v1.0
 - [ ] Complete documentation for `entropy` and `date` modules
-- [ ] Add import examples for target domains (see below)
 - [ ] Full security audit before v1.0
+- [ ] Milestone v1 quick wins (GitHub issues): cargo-deny warnings (#3),
+      ab_glyph → skrifa migration (#4, RUSTSEC-2026-0192), criterion 0.8 vs
+      MSRV 1.89 arbitration (#5)
+- [ ] Add import examples for target domains (see below)
 
-### Medium term (v0.9.x → v1.0)
-- [ ] **v1.0.0** when the API is deemed stable — strict SemVer from there
+### Before public outreach (emails drafted, nothing sent yet)
+- [ ] Deep performance research of the whole chain (build → validation →
+      query → export, including in the Binder environment)
+- [ ] Connectable demo datasets, bounded in size/complexity (decided
+      2026-12-20 — see vault note 60)
+
+### Medium term (v0.14+ → v1.0)
+- [ ] **v1.0.0** when the API is deemed stable — strict SemVer from there,
+      after the security audit
 - [ ] Continuous integration with grit-rs (backward-compatible re-export)
-- [ ] Complete benchmark suite vs petgraph/daggy/rustworkx
+- [ ] Complete benchmark suite vs petgraph/daggy/rustworkx (cross-library
+      build/query benchmarks done in v0.10/v0.11 era — extend to more
+      operations)
+- [ ] KM Phase 2 (tags, local graph view, unlinked mentions) — issue #6
+- [ ] Generalized import router (detect & dispatch) — issue #7
+- [ ] Python bindings (PyO3/maturin): cost analyzed 2026-12-20, deferred —
+      revisit after v1.0
 
-### Target import domains (research 2026-12-20)
+### Target import domains (research 2026-12-20, updated 2026-12-20 evening)
 
 By implementation ease:
 
-1. **Markdown vault** (clin/Obsidian/Logseq) → `Dag` of `[[...]]` links — *done (example)*
-2. **Taskwarrior JSON** → tasks with native dependencies
-3. **Gramps** `.gramps` XML / `.gpkg` SQLite → genealogical `Dag` (PoC validated)
-4. **schema.org JSON-LD** (curricula) → prerequisite `Dag` + `dag_longest_path`
-5. **GEDCOM 7.0** → genealogical interop standard
+1. **Markdown vault** (clin/Obsidian/Logseq) → `Dag` of `[[...]]` links — *done: `vault_import` + `vault_health` examples*
+2. **Newick** (phylogenetic trees) → `Dag` with hybridization — *done: `phylo` example (v0.12.0)*
+3. **Taskwarrior JSON** → tasks with native dependencies — *planned*
+4. **Gramps** `.gramps` XML / `.gpkg` SQLite → genealogical `Dag` — *PoC validated, example planned*
+5. **schema.org JSON-LD** (curricula) → prerequisite `Dag` + `dag_longest_path` — *planned*
+6. **GEDCOM 7.0** → genealogical interop standard — *planned*
 
 See `docs/domaines.md` for the complete domain map.
 
