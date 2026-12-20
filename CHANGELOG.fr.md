@@ -7,6 +7,17 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 🇬🇧 [English version](CHANGELOG.md)
 
+## [0.12.0] — 2026-12-20
+
+### Ajouté
+- `examples/phylo.rs` — exemple d'arbre phylogénétique avec parser Newick
+  minimal. Démontre les requêtes MRCA (Most Recent Common Ancestor), l'analyse
+  de clades, la profondeur/distance depuis la racine, les générations
+  topologiques, et la détection d'hybridation via `has_diamond()` dans les
+  réseaux phylogénétiques (`Graph<Dag>`).
+- Phylogénie ajoutée à la documentation des domaines d'application
+  (`docs/domaines.md`).
+
 ## [0.11.1] — 2026-12-20
 
 ### Corrigé
@@ -189,6 +200,7 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 - `model.rs` + 16 fonctions + `random.rs` + `date.rs` + `sort.rs`.
 - Première publication sur crates.io.
 
+[0.12.0]: https://github.com/Ciriol/mirt/releases/tag/v0.12.0
 [0.11.1]: https://github.com/Ciriol/mirt/releases/tag/v0.11.1
 [0.11.0]: https://github.com/Ciriol/mirt/releases/tag/v0.11.0
 [0.10.0]: https://github.com/Ciriol/mirt/releases/tag/v0.10.0

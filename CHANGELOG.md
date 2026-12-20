@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 🇫🇷 [Version française](CHANGELOG.fr.md)
 
+## [0.12.0] — 2026-12-20
+
+### Added
+- `examples/phylo.rs` — phylogenetic tree example with minimal Newick parser.
+  Demonstrates MRCA (Most Recent Common Ancestor) queries, clade analysis,
+  depth/distance from root, topological generations, and hybridization
+  detection via `has_diamond()` in phylogenetic networks (`Graph<Dag>`).
+- Phylogenetics added to application domains documentation (`docs/domaines.md`).
+
 ## [0.11.1] — 2026-12-20
 
 ### Fixed
@@ -184,6 +193,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `model.rs` + 16 functions + `random.rs` + `date.rs` + `sort.rs`.
 - First crates.io publication.
 
+[0.12.0]: https://github.com/Ciriol/mirt/releases/tag/v0.12.0
 [0.11.1]: https://github.com/Ciriol/mirt/releases/tag/v0.11.1
 [0.11.0]: https://github.com/Ciriol/mirt/releases/tag/v0.11.0
 [0.10.0]: https://github.com/Ciriol/mirt/releases/tag/v0.10.0

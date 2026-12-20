@@ -15,6 +15,7 @@ Rappel des deux contraintes de base :
 | Domaine | Formats / outils concrets | Contrainte mirt | Algorithmes mirt utiles | Facilité d'import |
 |---------|---------------------------|-----------------|-------------------------|-------------------|
 | **Généalogie** | Gramps XML `.gramps` / SQLite `.gpkg`, GEDCOM 7.0 | `Dag` (pedigree collapse = diamants) | `lowest_common_ancestors` (cousins), `ancestor_ids`, `has_diamond` (consanguinité) | Facile — PoC validé |
+| **Phylogénie** | Newick, Nexus, PhyloXML | `Multitree` (arbre strict) ; `Dag` (réseau avec hybridation) | `lowest_common_ancestor` (MRCA), `has_diamond` (détection hybridation), `subtree_size` (taille clade), `depth` (distance racine), `topological_generations` (niveaux diversification) | Facile — `examples/phylo.rs` |
 | **Gestion de tâches** | Todo.txt, TaskPaper, **Taskwarrior JSON**, grit-rs | `Multitree` + `DateRooted` ; `Dag` pour Taskwarrior | `backprop` statuts, `dag_longest_path` (chemin critique), LCA | Facile (JSON/texte) |
 | **Build systems** | Bazel, Nix (store content-addressé, Merkle DAG/CAS) | `Dag` + hash canonique | `dag_longest_path`, dominateurs (goulots), `check_invariants` | Moyen |
 | **VC de données** | Dolt / Prolly Trees (Merkle DAG de commits) | `Dag` (diamants = fusions croisées) | `meld` (fusion confluente), `diff_subtrees`, LCA pluriel | Moyen |

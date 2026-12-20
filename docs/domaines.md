@@ -15,6 +15,7 @@ Reminder of the two base constraints:
 | Domain | Concrete formats / tools | mirt constraint | Useful mirt algorithms | Import ease |
 |--------|------------------------|-----------------|----------------------|-------------|
 | **Genealogy** | Gramps XML `.gramps` / SQLite `.gpkg`, GEDCOM 7.0 | `Dag` (pedigree collapse = diamonds) | `lowest_common_ancestors` (cousins), `ancestor_ids`, `has_diamond` (inbreeding) | Easy — PoC validated |
+| **Phylogenetics** | Newick, Nexus, PhyloXML | `Multitree` (strict tree); `Dag` (network with hybridization) | `lowest_common_ancestor` (MRCA), `has_diamond` (hybridization detection), `subtree_size` (clade size), `depth` (distance from root), `topological_generations` (diversification levels) | Easy — `examples/phylo.rs` |
 | **Task management** | Todo.txt, TaskPaper, **Taskwarrior JSON**, grit-rs | `Multitree` + `DateRooted`; `Dag` for Taskwarrior | `backprop` statuses, `dag_longest_path` (critical path), LCA | Easy (JSON/text) |
 | **Build systems** | Bazel, Nix (content-addressed store, Merkle DAG/CAS) | `Dag` + canonical hash | `dag_longest_path`, dominators (bottlenecks), `check_invariants` | Medium |
 | **Data version control** | Dolt / Prolly Trees (commit Merkle DAG) | `Dag` (diamonds = cross-merges) | `meld` (confluent merge), `diff_subtrees`, plural LCA | Medium |
