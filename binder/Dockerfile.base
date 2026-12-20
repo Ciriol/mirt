@@ -34,3 +34,11 @@ RUN mkdir -p /home/jovyan && evcxr_jupyter --install
 RUN chmod -R a+rwX /usr/local/cargo /usr/local/rustup \
     && chown -R 1000:1000 /home/jovyan
 USER 1000
+
+# Link the package to the public repo Ciriol/mirt on push (OCI annotation):
+# per GitHub docs, a repo-linked package automatically inherits the linked
+# repo's access permissions — the repo being public, this grants read access
+# without a manual visibility change. Also displayed on the package page.
+LABEL org.opencontainers.image.source="https://github.com/Ciriol/mirt" \
+      org.opencontainers.image.description="Base image for the mirt-core Binder demo (Rust + JupyterLab + evcxr kernel)" \
+      org.opencontainers.image.licenses="MIT"
