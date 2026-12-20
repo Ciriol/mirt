@@ -164,6 +164,16 @@ takes `Ix` endpoints. Implemented for `u16, u32, u64, usize, i16, i32, i64` —
 use e.g. `Graph<Multitree, Node<u32>, (), u32>` for ~12 % faster hash-heavy
 workloads (measured with hyperfine, n=1000).
 
+Migration from 0.6.x (0.7.0, breaking): `Constraints::check_link` now receives
+the graph **without** the tentative `origin -> dest` edge and must answer "would
+adding it violate the constraint?" — built-in sets use local reachability checks
+(no per-link clone). Custom constraint impls must adapt. New APIs: `remove_node`
+(stable ids, holes kept) / `compact_ids` (dense renumbering), `dag_longest_path`
+/ `dag_longest_path_length` / `dag_longest_path_weighted` (O(V+E), negative costs
+allowed), `rebuild_closure` (incremental transitive closure). Perf: link
+validation ~1 ms -> 164 ns/link, DAG n=1000 build 665 ms -> 39 ms wall
+(hyperfine, vs petgraph 10 ms).
+
 ## mirt-core vs petgraph
 
 mirt-core is not a petgraph competitor — it is a **constrained** layer on top of

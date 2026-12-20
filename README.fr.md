@@ -171,6 +171,16 @@ sur `Ix` ; un payload custom écrira `impl NodeData<Ix> for MonPayload`, et
 `u16, u32, u64, usize, i16, i32, i64` — ex. `Graph<Multitree, Node<u32>, (), u32>`
 pour des workloads hashés ~12 % plus rapides (mesuré avec hyperfine, n=1000).
 
+Migration depuis 0.6.x (0.7.0, cassant) : `Constraints::check_link` reçoit désormais
+le graphe **sans** l'arête tentative `origin -> dest` et doit répondre « l'ajouter
+violerait-il la contrainte ? » — les contraintes built-in utilisent des checks de
+reachabilité locaux (plus de clone par lien). Les impls custom doivent s'adapter.
+Nouvelles API : `remove_node` (ids stables, trous conservés) / `compact_ids`
+(renumérotation dense), `dag_longest_path` / `dag_longest_path_length` /
+`dag_longest_path_weighted` (O(V+E), coûts négatifs admis), `rebuild_closure`
+(fermeture transitive incrémentale). Perf : validation de lien ~1 ms -> 164 ns/lien,
+build DAG n=1000 : 665 ms -> 39 ms en wall (hyperfine, petgraph 10 ms).
+
 ## mirt-core vs petgraph
 
 mirt-core n'est pas un concurrent de petgraph — c'est une couche **contrainte** au-dessus
