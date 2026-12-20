@@ -60,14 +60,14 @@ impl Constraints for Multitree {
         dest: Ix,
     ) -> Result<(), LinkError<Ix>> {
         // Adding origin -> dest creates a cycle iff dest already reaches origin.
-        if g.is_ancestor(dest, origin) {
+        if g.reaches(dest, origin) {
             return Err(LinkError::Cycle);
         }
         // ... and a diamond iff a second origin ->...-> dest path appears:
         // either origin already reaches dest (the direct edge is a second
         // path), or the two nodes already share a common ancestor (two paths
         // through it once the edge is added).
-        if g.is_ancestor(origin, dest) || !g.common_ancestors(origin, dest).is_empty() {
+        if g.reaches(origin, dest) || g.share_ancestor(origin, dest) {
             return Err(LinkError::Diamond);
         }
         Ok(())
@@ -89,7 +89,7 @@ impl Constraints for Dag {
         dest: Ix,
     ) -> Result<(), LinkError<Ix>> {
         // Adding origin -> dest creates a cycle iff dest already reaches origin.
-        if g.is_ancestor(dest, origin) {
+        if g.reaches(dest, origin) {
             return Err(LinkError::Cycle);
         }
         Ok(())

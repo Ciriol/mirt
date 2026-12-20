@@ -214,14 +214,52 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     }
 
     /// Total cost of the longest path (see [`Graph::dag_longest_path`]) without
-    /// reconstructing the path. `None` under the same conditions.
+    /// reconstructing the path — standalone relaxation, no predecessor map.
+    /// `None` under the same conditions.
     #[must_use]
     pub fn dag_longest_path_length(
         &self,
         start: Option<Ix>,
         cost: impl Fn(Ix, Ix) -> f64,
     ) -> Option<f64> {
-        self.dag_longest_path(start, cost).map(|(_, total)| total)
+        let order = self.topological_order();
+        if order.is_empty() {
+            return None;
+        }
+        let mut dist: HashMap<Ix, f64> = HashMap::new();
+        match start {
+            Some(s) => {
+                self.get(s)?;
+                dist.insert(s, 0.0);
+            }
+            None => {
+                for &v in &order {
+                    dist.insert(v, 0.0);
+                }
+            }
+        }
+        for &u in &order {
+            let Some(&du) = dist.get(&u) else {
+                continue;
+            };
+            let children: Vec<Ix> = self
+                .get(u)
+                .map(|n| n.children().to_vec())
+                .unwrap_or_default();
+            for v in children {
+                let nd = du + cost(u, v);
+                let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
+                if better {
+                    dist.insert(v, nd);
+                }
+            }
+        }
+        dist.values().copied().fold(None, |best, d| {
+            Some(match best {
+                Some(b) if b >= d => b,
+                _ => d,
+            })
+        })
     }
 }
 

@@ -256,6 +256,24 @@ pub struct Graph<C: Constraints = Multitree, N = Node, E = (), Ix: IndexType = i
     /// Edge weights, keyed by `(origin, dest)`. Private for the same reason as
     /// `nodes`; use `edge_weight`/`link_weighted`/`unlink`.
     weights: HashMap<(Ix, Ix), E>,
+    /// Incremental transitive closure, forward: `desc[x]` = nodes reachable
+    /// from `x`. Maintained eagerly by `link_weighted`; rebuilt by
+    /// `rebuild_closure` after `unlink`/`remove_node`/`compact_ids`. Skipped by
+    /// serde — after deserializing, call [`Graph::rebuild_closure`] (until then,
+    /// constraint checks fall back to on-the-fly reachability).
+    #[serde(skip)]
+    desc: HashMap<Ix, HashSet<Ix>>,
+    /// Incremental transitive closure, backward: `anc[x]` = nodes that reach
+    /// `x`. Same maintenance rules as `desc`.
+    #[serde(skip)]
+    anc: HashMap<Ix, HashSet<Ix>>,
+    /// Whether `desc`/`anc` are in sync with `nodes`. Maintained eagerly by
+    /// `link_weighted`; set to `false` by `unlink`/`remove_node`/`compact_ids`
+    /// (constraint checks then fall back to on-the-fly reachability) and by
+    /// serde deserialization (the maps come back empty) — call
+    /// [`Graph::rebuild_closure`] to restore the O(1) checks.
+    #[serde(skip)]
+    closure_valid: bool,
     /// Constraint-set marker (zero-sized).
     #[serde(skip)]
     _constraints: PhantomData<C>,
@@ -269,6 +287,9 @@ impl<C: Constraints, N: NodeData<Ix> + Clone, E: Clone, Ix: IndexType> Clone
         Graph {
             nodes: self.nodes.clone(),
             weights: self.weights.clone(),
+            desc: self.desc.clone(),
+            anc: self.anc.clone(),
+            closure_valid: self.closure_valid,
             _constraints: PhantomData,
         }
     }
@@ -302,6 +323,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Default for Graph<C, N, 
         Graph {
             nodes: HashMap::new(),
             weights: HashMap::new(),
+            desc: HashMap::new(),
+            anc: HashMap::new(),
+            closure_valid: false,
             _constraints: PhantomData,
         }
     }
@@ -345,7 +369,81 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
 
     /// add_node (see source).
     pub fn add_node(&mut self, node: N) {
-        self.nodes.insert(node.id(), node);
+        let id = node.id();
+        self.nodes.insert(id, node);
+        // keep the incremental closure aligned (a fresh node reaches nothing
+        // and is reached by nothing yet)
+        self.desc.insert(id, HashSet::new());
+        self.anc.insert(id, HashSet::new());
+        // stays valid if it was valid; stays invalid otherwise
+    }
+
+    /// True when the incremental closure maps are in sync with `nodes`.
+    fn closure_fresh(&self) -> bool {
+        self.closure_valid
+    }
+
+    /// Rebuild the full transitive closure (`desc`/`anc`) from scratch.
+    /// O(V·(V+E)). Called automatically after `unlink`/`remove_node`/
+    /// `compact_ids`; also call it once after deserializing a graph (the
+    /// closure fields are `#[serde(skip)]`).
+    pub fn rebuild_closure(&mut self) {
+        let mut desc: HashMap<Ix, HashSet<Ix>> = HashMap::with_capacity(self.nodes.len());
+        let mut anc: HashMap<Ix, HashSet<Ix>> = HashMap::with_capacity(self.nodes.len());
+        for &id in self.nodes.keys() {
+            // forward BFS from id
+            let mut seen = HashSet::from([id]);
+            let mut out = HashSet::new();
+            let mut queue = VecDeque::from([id]);
+            while let Some(cur) = queue.pop_front() {
+                if let Some(n) = self.get(cur) {
+                    for &c in n.children() {
+                        if seen.insert(c) {
+                            out.insert(c);
+                            queue.push_back(c);
+                        }
+                    }
+                }
+            }
+            desc.insert(id, out);
+            anc.insert(id, HashSet::new());
+        }
+        for (&id, d) in &desc {
+            for &y in d {
+                if let Some(a) = anc.get_mut(&y) {
+                    a.insert(id);
+                }
+            }
+        }
+        self.desc = desc;
+        self.anc = anc;
+        self.closure_valid = true;
+    }
+
+    /// `true` if `a` reaches `b` by a directed path (a != b). Uses the
+    /// incremental closure when fresh, on-the-fly reachability otherwise.
+    pub(crate) fn reaches(&self, a: Ix, b: Ix) -> bool {
+        if a == b {
+            return false;
+        }
+        if self.closure_fresh() {
+            self.desc.get(&a).is_some_and(|s| s.contains(&b))
+        } else {
+            self.reachable(a, b)
+        }
+    }
+
+    /// `true` if `a` and `b` share a common ancestor. Uses the incremental
+    /// closure when fresh, on-the-fly ancestor sets otherwise.
+    pub(crate) fn share_ancestor(&self, a: Ix, b: Ix) -> bool {
+        if self.closure_fresh() {
+            let empty = HashSet::new();
+            let aa = self.anc.get(&a).unwrap_or(&empty);
+            let bb = self.anc.get(&b).unwrap_or(&empty);
+            aa.iter().any(|x| bb.contains(x))
+        } else {
+            !self.common_ancestors(a, b).is_empty()
+        }
     }
 
     /// Get a node by id.
@@ -1053,7 +1151,35 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             .expect("dest in graph")
             .add_parent(origin);
         self.weights.insert((origin, dest), weight);
+        if self.update_closure_on_link(origin, dest) {
+            self.closure_valid = true;
+        }
         Ok(())
+    }
+
+    /// Incremental transitive-closure update for a freshly added edge
+    /// `origin -> dest`: every node that reaches `origin` now also reaches
+    /// `dest` and everything `dest` reaches (and symmetrically for `anc`).
+    fn update_closure_on_link(&mut self, origin: Ix, dest: Ix) -> bool {
+        if !self.closure_fresh() {
+            return false; // stale (e.g. after deserialization): checks fall back
+        }
+        // S = {dest} ∪ desc[dest]
+        let mut s = self.desc.get(&dest).cloned().unwrap_or_default();
+        s.insert(dest);
+        // A = {origin} ∪ anc[origin]
+        let mut a = self.anc.get(&origin).cloned().unwrap_or_default();
+        a.insert(origin);
+        // for x in A: desc[x] |= S
+        let xs: Vec<Ix> = a.iter().copied().collect();
+        for x in xs {
+            self.desc.entry(x).or_default().extend(s.iter().copied());
+        }
+        // for y in S: anc[y] |= A
+        for y in &s {
+            self.anc.entry(*y).or_default().extend(a.iter().copied());
+        }
+        true
     }
 
     /// Removes an existing directed link (and its weight).
@@ -1066,6 +1192,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let d = self.nodes.get_mut(&dest).expect("dest in graph");
         d.remove_parent(origin);
         self.weights.remove(&(origin, dest));
+        self.closure_valid = false; // closure now stale; checks fall back
         Ok(())
     }
 
@@ -1097,6 +1224,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             }
             self.weights.remove(&(id, c));
         }
+        self.desc.remove(&id);
+        self.anc.remove(&id);
+        self.closure_valid = false; // closure now stale; checks fall back
         Ok(node)
     }
 
@@ -1135,6 +1265,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         for ((o, d), w) in old_weights {
             self.weights.insert((map[&o], map[&d]), w);
         }
+        self.closure_valid = false; // ids changed: closure stale
         map
     }
 

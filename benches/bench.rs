@@ -103,6 +103,9 @@ fn bench_new_ops(c: &mut Criterion) {
     c.bench_function("dag_longest_path global (n=500 DAG)", |b| {
         b.iter(|| dag500().dag_longest_path(None, |_, _| 1.0))
     });
+    c.bench_function("dag_longest_path_length (n=500 DAG)", |b| {
+        b.iter(|| dag500().dag_longest_path_length(Some(0), |_, _| 1.0))
+    });
 }
 
 criterion_group!(

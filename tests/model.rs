@@ -549,3 +549,50 @@ fn compact_ids_renumbers_densely_and_remaps_links() {
     let mut e: Graph<Multitree, Node, i64> = Graph::new();
     assert!(e.compact_ids().is_empty());
 }
+
+#[test]
+fn incremental_closure_stays_correct_across_mutations() {
+    // 1->2, 1->3, 2->4 ; adding 3->4 must be a Diamond (common ancestor 1)
+    let mut g: Graph = Graph::new();
+    for (id, name) in [(1, "a"), (2, "b"), (3, "c"), (4, "d"), (5, "e")] {
+        g.add_node(node(id, name));
+    }
+    g.link(1, 2).unwrap();
+    g.link(1, 3).unwrap();
+    g.link(2, 4).unwrap();
+    assert_eq!(g.link(3, 4), Err(LinkError::Diamond)); // via common ancestor 1
+    assert_eq!(g.link(4, 1), Err(LinkError::Cycle));
+    g.link(3, 5).unwrap();
+    g.link(2, 5).unwrap_err(); // diamond via 1 (1->2->5 and 1->3->5)
+    // unlink 1->3 : 3->4 no longer a diamond (no common ancestor), but 4->1 still cycle
+    g.unlink(1, 3).unwrap();
+    g.link(3, 4).unwrap();
+    assert_eq!(g.link(4, 1), Err(LinkError::Cycle));
+    // remove_node(1): node 1 is gone
+    g.remove_node(1).unwrap();
+    assert_eq!(g.link(4, 1), Err(LinkError::NodeNotFound(1)));
+    // remaining: 2->4, 3->4, 3->5 ; 4->2 would be a cycle (2 reaches 4)
+    assert_eq!(g.link(4, 2), Err(LinkError::Cycle));
+    // compact_ids keeps the closure consistent: old [2,3,4,5] -> new [0,1,2,3]
+    let map = g.compact_ids();
+    assert_eq!(map, HashMap::from([(2, 0), (3, 1), (4, 2), (5, 3)]));
+    assert!(g.check_invariants().is_empty());
+    assert_eq!(g.link(2, 0), Err(LinkError::Cycle)); // new 2 (=old 4) -> new 0 (=old 2)
+    assert_eq!(g.link(2, 3), Err(LinkError::Diamond)); // 0->2 and 1->2, 1->3: common ancestor 1
+}
+
+#[test]
+fn rebuild_closure_is_idempotent_and_keeps_checks_correct() {
+    let mut g: Graph = Graph::new();
+    for (id, name) in [(1, "a"), (2, "b"), (3, "c"), (4, "d")] {
+        g.add_node(node(id, name));
+    }
+    g.link(1, 2).unwrap();
+    g.link(1, 3).unwrap();
+    g.link(2, 4).unwrap();
+    // explicit rebuild on a live graph: same answers as the incremental closure
+    g.rebuild_closure();
+    assert_eq!(g.link(3, 4), Err(LinkError::Diamond)); // common ancestor 1
+    assert_eq!(g.link(4, 1), Err(LinkError::Cycle));
+    assert!(g.check_invariants().is_empty());
+}
