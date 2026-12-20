@@ -181,17 +181,16 @@ fn bench_v09_v010(c: &mut Criterion) {
     });
 
     // --- v0.9.0: to_dot ---
-    c.bench_function("to_dot (n=1000 DAG)", |b| {
-        b.iter(|| dag1000().to_dot())
-    });
+    c.bench_function("to_dot (n=1000 DAG)", |b| b.iter(|| dag1000().to_dot()));
 
     // --- v0.10.0: lexicographical_topological_sort ---
     c.bench_function("lexicographical_topological_sort by id (n=1000 DAG)", |b| {
         b.iter(|| dag1000().lexicographical_topological_sort(|n: &Node| n.id))
     });
-    c.bench_function("lexicographical_topological_sort by name (n=1000 DAG)", |b| {
-        b.iter(|| dag1000().lexicographical_topological_sort(|n: &Node| n.name.clone()))
-    });
+    c.bench_function(
+        "lexicographical_topological_sort by name (n=1000 DAG)",
+        |b| b.iter(|| dag1000().lexicographical_topological_sort(|n: &Node| n.name.clone())),
+    );
 
     // --- v0.10.0: edge_weight_mut ---
     c.bench_function("edge_weight_mut (n=1000 weighted DAG)", |b| {

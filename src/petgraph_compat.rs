@@ -201,10 +201,13 @@ impl<'a, C: Constraints, N: NodeData<Ix>, E: Copy, Ix: IndexType> IntoEdgeRefere
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    #[cfg(not(feature = "unchecked"))]
     use super::*;
+    #[cfg(not(feature = "unchecked"))]
     use crate::model::Node;
 
     #[test]
+    #[cfg(not(feature = "unchecked"))]
     fn petgraph_algos_run_on_multitree() {
         let mut g: Graph = Graph::new();
         for id in 1..=5 {

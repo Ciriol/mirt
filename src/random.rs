@@ -77,6 +77,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(not(feature = "unchecked"))]
     fn generated_graph_is_a_valid_multitree() {
         for seed in 1..=20 {
             let g = random_multitree::<i64>(30, 0.15, seed);

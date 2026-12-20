@@ -1390,12 +1390,37 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Creates a directed link origin -> dest carrying the weight `weight`
     /// if the graph stays valid. The weight is stored alongside the link and
     /// readable with [`Graph::edge_weight`].
+    ///
+    /// When the `unchecked` feature is enabled, constraint validation
+    /// (cycle/diamond checks via `Constraints::check_link`) is skipped for
+    /// performance. Basic sanity checks (node existence, self-loop, duplicate)
+    /// are always preserved.
     pub fn link_weighted(&mut self, origin: Ix, dest: Ix, weight: E) -> Result<(), LinkError<Ix>>
     where
         N: Clone,
         E: Clone,
     {
-        self.validate_new_link(origin, dest)?;
+        // Basic sanity checks — always performed, even with `unchecked`
+        if !self.nodes.contains_key(&origin) || !self.nodes.contains_key(&dest) {
+            return Err(LinkError::NodeNotFound(
+                if !self.nodes.contains_key(&origin) {
+                    origin
+                } else {
+                    dest
+                },
+            ));
+        }
+        if origin == dest {
+            return Err(LinkError::SelfLoop);
+        }
+        if self.has_child(origin, dest) {
+            return Err(LinkError::AlreadyExists);
+        }
+
+        // Constraint validation — skipped when `unchecked` feature is active
+        #[cfg(not(feature = "unchecked"))]
+        C::check_link(self, origin, dest)?;
+
         self.nodes
             .get_mut(&origin)
             .expect("origin in graph")
@@ -1405,8 +1430,16 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             .expect("dest in graph")
             .add_parent(origin);
         self.weights.insert((origin, dest), weight);
+        // Closure update is also skipped with `unchecked` — it's the dominant
+        // cost during build. Closure will be rebuilt lazily on first query.
+        #[cfg(not(feature = "unchecked"))]
         if self.update_closure_on_link(origin, dest) {
             self.closure_valid = true;
+        }
+        #[cfg(feature = "unchecked")]
+        {
+            // Mark closure as stale — will be rebuilt on first access
+            self.closure_valid = false;
         }
         Ok(())
     }
@@ -1414,6 +1447,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Incremental transitive-closure update for a freshly added edge
     /// `origin -> dest`: every node that reaches `origin` now also reaches
     /// `dest` and everything `dest` reaches (and symmetrically for `anc`).
+    #[cfg(not(feature = "unchecked"))]
     fn update_closure_on_link(&mut self, origin: Ix, dest: Ix) -> bool {
         if !self.closure_fresh() {
             return false; // stale (e.g. after deserialization): checks fall back
@@ -2151,5 +2185,54 @@ mod generations_and_dot_tests {
         let json = g.to_node_link_json();
         assert!(json.contains("\"nodes\":[]"));
         assert!(json.contains("\"links\":[]"));
+    }
+}
+
+#[cfg(all(test, feature = "unchecked"))]
+#[allow(clippy::unwrap_used)]
+mod unchecked_tests {
+    use super::*;
+
+    #[test]
+    fn unchecked_allows_diamond() {
+        // With `unchecked`, diamond detection is skipped
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "root"));
+        g.add_node(Node::new(2, "a"));
+        g.add_node(Node::new(3, "b"));
+        g.add_node(Node::new(4, "leaf"));
+        g.link(1, 2).unwrap();
+        g.link(1, 3).unwrap();
+        g.link(2, 4).unwrap();
+        // This would be rejected without `unchecked` (diamond in strict multitree)
+        g.link(3, 4).unwrap();
+        // Verify the diamond exists
+        assert!(g.has_diamond());
+    }
+
+    #[test]
+    fn unchecked_still_checks_node_existence() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        // Node 99 doesn't exist — should still error
+        assert!(g.link(1, 99).is_err());
+        assert!(g.link(99, 1).is_err());
+    }
+
+    #[test]
+    fn unchecked_still_checks_self_loop() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        assert!(g.link(1, 1).is_err());
+    }
+
+    #[test]
+    fn unchecked_still_checks_duplicate() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        g.add_node(Node::new(2, "b"));
+        g.link(1, 2).unwrap();
+        // Duplicate link should still error
+        assert!(g.link(1, 2).is_err());
     }
 }

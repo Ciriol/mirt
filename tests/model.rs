@@ -1,6 +1,11 @@
 //! Integration tests for the public API of `mirt_core::model` (moved out of
 //! `src/model.rs` — see the wiki Roadmap).
+//!
+//! These tests assume constraint validation is active (default). They are
+//! skipped when the `unchecked` feature is enabled, since `unchecked` allows
+//! invalid graphs (cycles, diamonds) by design.
 
+#![cfg(not(feature = "unchecked"))]
 #![allow(clippy::unwrap_used)]
 
 use std::collections::HashMap;

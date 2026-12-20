@@ -70,6 +70,9 @@ fn custom_payload_constrained_graph_end_to_end() {
     g.link_weighted(1, 3, 4.0).unwrap();
     g.link_weighted(2, 4, 1.0).unwrap();
     // diamond under strict multitree is still rejected with a custom payload
+    // (with `unchecked` feature, skip this link to keep the graph a valid multitree
+    //  for the subsequent dominator/shortest-path assertions)
+    #[cfg(not(feature = "unchecked"))]
     assert!(g.link(3, 4).is_err());
 
     // structure queries

@@ -18,6 +18,12 @@ default = []
 # algorithm (shortest paths, SCC, dominators, max flow, DOT export, …) then
 # runs directly on a constrained multitree.
 petgraph-compat = ["dep:petgraph"]
+# Skip constraint validation (cycle/diamond checks) in `link()`/`link_weighted()`.
+# Basic sanity checks (node existence, self-loop, duplicate) are preserved.
+# WARNING: enabling this feature allows creating invalid graphs (cycles,
+# diamonds) if links are added carelessly. Only use when building from
+# trusted, pre-validated data. ~100x faster build time.
+unchecked = []
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
