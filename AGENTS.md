@@ -59,6 +59,8 @@ Examples:
 | `docs/roadmap.md` | Roadmap evolution |
 | `Cargo.toml` | New dependency, version bump, MSRV change |
 | `deny.toml` | Adding an advisory exception (with justification comment) |
+| `cliff.toml` | Commit convention change (changelog generation, see RELEASING.md) |
+| `release-plz.toml` | Switching to real release mode — explicit authorization required |
 
 ## Code Conventions
 
@@ -83,8 +85,13 @@ The CI runs:
 - `cargo audit` (RustSec)
 - `cargo semver-checks check-release`
 - Coverage (llvm-cov + nextest + codecov)
+- Release dry-run: `release-plz update` preview on push to master
+  (`.github/workflows/release-dry-run.yml`, no side effects — see RELEASING.md)
 
-Everything must pass before pushing.
+Everything must pass before pushing. All CI tools are also installed locally
+via `cargo-binstall` (`cargo binstall cargo-deny cargo-audit
+cargo-semver-checks cargo-llvm-cov cargo-nextest git-cliff release-plz`) so
+the checks can be replayed before pushing.
 
 ## Versioning — Strict SemVer
 
@@ -154,6 +161,8 @@ Voir tableau anglais ci-dessus — mêmes fichiers, mêmes règles.
 ## CI
 
 Mêmes checks que la version anglaise — tout doit passer avant de push.
+Y compris le release dry-run (`release-plz update`, sans effet de bord) et les
+outils locaux installables via `cargo-binstall` (voir version anglaise).
 
 ## Versioning — SemVer strict
 

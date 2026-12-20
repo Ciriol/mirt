@@ -14,6 +14,14 @@ cargo fmt --check
 cargo deny check
 cargo audit
 
+# Mêmes checks, outils locaux (installés via cargo-binstall, voir AGENTS.md) :
+cargo nextest run --all-features
+cargo semver-checks check-release --baseline-version <version-précédente>
+cargo llvm-cov --no-report nextest --all-features
+
+# Aperçu de la section CHANGELOG à venir (git-cliff, config cliff.toml) :
+git cliff --unreleased
+
 # Mettre à jour la version dans Cargo.toml
 # Éditer manuellement : version = "X.Y.Z"
 ```
@@ -21,7 +29,13 @@ cargo audit
 ## 2. Mettre à jour les docs
 
 - [ ] `README.md` et `README.fr.md` — version, nouvelles features
-- [ ] `CHANGELOG.md` et `CHANGELOG.fr.md` — ajouter l'entrée `[X.Y.Z]`
+- [ ] `CHANGELOG.md` — générer la section de release (config `cliff.toml`) :
+      `git cliff --unreleased --tag vX.Y.Z --prepend CHANGELOG.md`
+      (préfixe `[X.Y.Z]` sous l'en-tête, au-dessus des sections précédentes ;
+      l'historique curé est préservé ; **ne jamais persister de section
+      `[Unreleased]`** — elle dupliquerait à la release)
+- [ ] `CHANGELOG.fr.md` — reporter l'entrée **à la main** (fichier bilingue,
+      non généré)
 - [ ] `docs/README.md` — version, changements d'architecture
 - [ ] `docs/roadmap.md` et `docs/roadmap.fr.md` — déplacer les éléments livrés vers « Livré »
 
@@ -47,6 +61,23 @@ gh release create vX.Y.Z --title "vX.Y.Z — titre" --notes "Notes de release...
 ```
 
 Ou via l'interface web : https://github.com/Ciriol/mirt/releases/new
+
+## Automatisation de release — dry-run (depuis le 2026-12-20)
+
+- `.github/workflows/release-dry-run.yml` exécute `release-plz update` à
+  chaque push sur `master` (et à la demande via `workflow_dispatch`) : il
+  affiche un aperçu du prochain bump semver dans le log CI **sans aucun effet
+  de bord** (pas de PR, pas de tag, pas de publish, pas de token).
+- `release-plz.toml` désactive en dur `publish`, `git_release_enable`,
+  `git_tag_enable` et `changelog_update` (le changelog appartient à git-cliff,
+  voir `cliff.toml`).
+- **Passer en vrai mode release nécessite l'autorisation explicite du
+  mainteneur ET la modification de `release-plz.toml`** — ne jamais basculer
+  ces drapeaux silencieusement.
+- Les outils de dev locaux (cargo-deny, cargo-audit, cargo-semver-checks,
+  cargo-llvm-cov, cargo-nextest, git-cliff, release-plz) sont installés via
+  `cargo-binstall` (`cargo binstall <outil>`) ; la CI les installe via
+  `taiki-e/install-action`.
 
 ## Versioning — SemVer strict
 
