@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 🇫🇷 [Version française](CHANGELOG.fr.md)
 
+## [0.10.0] — 2026-12-20
+
+### Added
+- `lexicographical_topological_sort(key)` — topological sort with ties broken
+  by a user-provided key function. Equivalent to networkx
+  `lexicographical_topological_sort`. O((V+E) log V).
+- `edge_weight_mut(origin, dest)` — mutable in-place access to edge weights,
+  avoiding unlink/relink. Equivalent to petgraph's `edge_weight_mut`.
+- `to_graphml()` — export in GraphML format (XML graph exchange standard,
+  supported by Gephi, yEd, Cytoscape).
+- `to_node_link_json()` — export in node-link JSON format (D3.js / networkx
+  style). JSON generated manually to avoid adding a serialization dependency.
+
 ## [0.9.0] — 2026-12-20
 
 ### Added
@@ -145,6 +158,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `model.rs` + 16 functions + `random.rs` + `date.rs` + `sort.rs`.
 - First crates.io publication.
 
+[0.10.0]: https://github.com/Ciriol/mirt/releases/tag/v0.10.0
 [0.9.0]: https://github.com/Ciriol/mirt/releases/tag/v0.9.0
 [0.8.0]: https://github.com/Ciriol/mirt/releases/tag/v0.8.0
 [0.7.1]: https://github.com/Ciriol/mirt/releases/tag/v0.7.1

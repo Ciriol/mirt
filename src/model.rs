@@ -367,6 +367,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         self.weights.get(&(origin, dest))
     }
 
+    /// Mutable access to the weight of the `origin -> dest` link, if it exists.
+    /// Allows in-place weight updates without unlink/relink.
+    ///
+    /// Equivalent to petgraph's `edge_weight_mut`.
+    pub fn edge_weight_mut(&mut self, origin: Ix, dest: Ix) -> Option<&mut E> {
+        self.weights.get_mut(&(origin, dest))
+    }
+
     /// add_node (see source).
     pub fn add_node(&mut self, node: N) {
         let id = node.id();
@@ -980,6 +988,48 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         generations
     }
 
+    /// Lexicographical topological sort: topological order where ties are
+    /// broken by a user-provided key extracted from the node payload.
+    ///
+    /// Equivalent to networkx `lexicographical_topological_sort(G, key)`.
+    /// Nodes are emitted parents-before-children; when multiple nodes are
+    /// available (indegree 0), the one with the smallest key comes first.
+    /// O((V + E) log V).
+    #[must_use]
+    pub fn lexicographical_topological_sort<K: Ord>(&self, key: impl Fn(&N) -> K) -> Vec<Ix> {
+        let mut indeg: HashMap<Ix, usize> = HashMap::new();
+        for &n in self.nodes.keys() {
+            indeg.insert(n, self.get(n).map(|x| x.parents().len()).unwrap_or(0));
+        }
+        // Binary heap of (key, id) for available nodes — smallest key first
+        let mut heap: std::collections::BinaryHeap<(std::cmp::Reverse<K>, Ix)> =
+            std::collections::BinaryHeap::new();
+        for (&n, &d) in &indeg {
+            if d == 0
+                && let Some(node) = self.get(n)
+            {
+                heap.push((std::cmp::Reverse(key(node)), n));
+            }
+        }
+        let mut out = Vec::with_capacity(self.nodes.len());
+        while let Some((_, n)) = heap.pop() {
+            out.push(n);
+            if let Some(node) = self.get(n) {
+                for &c in node.children() {
+                    if let Some(e) = indeg.get_mut(&c) {
+                        *e = e.saturating_sub(1);
+                        if *e == 0
+                            && let Some(child) = self.get(c)
+                        {
+                            heap.push((std::cmp::Reverse(key(child)), c));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// Export the graph in DOT format (Graphviz). Node labels use the
     /// payload's `Debug` representation. Edge weights (if `E: Debug`) are
     /// included as edge labels.
@@ -1019,6 +1069,91 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             }
         }
         out.push_str("}\n");
+        out
+    }
+
+    /// Export the graph in GraphML format (XML-based graph exchange standard).
+    /// Node labels use the payload's `Debug` representation.
+    ///
+    /// GraphML is supported by Gephi, yEd, Cytoscape, and many graph tools.
+    /// O(V + E).
+    #[must_use]
+    pub fn to_graphml(&self) -> String
+    where
+        N: fmt::Debug,
+    {
+        let mut out = String::from(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <graphml xmlns=\"http://graphml.graphdrawing.org/xmlns\">\n\
+             \x20 <graph id=\"G\" edgedefault=\"directed\">\n",
+        );
+        let mut ids: Vec<Ix> = self.nodes.keys().copied().collect();
+        ids.sort_unstable();
+        for id in &ids {
+            if let Some(node) = self.get(*id) {
+                out.push_str(&format!(
+                    "    <node id=\"{}\">\n      <data key=\"label\">{:?}</data>\n    </node>\n",
+                    id, node
+                ));
+            }
+        }
+        for id in &ids {
+            if let Some(node) = self.get(*id) {
+                for &child in node.children() {
+                    out.push_str(&format!(
+                        "    <edge source=\"{}\" target=\"{}\"/>\n",
+                        id, child
+                    ));
+                }
+            }
+        }
+        out.push_str("  </graph>\n</graphml>\n");
+        out
+    }
+
+    /// Export the graph in node-link JSON format (D3.js / networkx style).
+    /// Returns a JSON string with `nodes` and `links` arrays.
+    /// Node labels use the payload's `Debug` representation.
+    ///
+    /// Format: `{"nodes": [{"id": 1, "label": "..."}, ...], "links": [{"source": 1, "target": 2}, ...]}`
+    ///
+    /// JSON is generated manually to avoid adding a serialization dependency.
+    /// O(V + E).
+    #[must_use]
+    pub fn to_node_link_json(&self) -> String
+    where
+        N: fmt::Debug,
+    {
+        let mut ids: Vec<Ix> = self.nodes.keys().copied().collect();
+        ids.sort_unstable();
+
+        let mut out = String::from("{\"nodes\":[");
+        for (i, id) in ids.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            if let Some(node) = self.get(*id) {
+                // Escape double quotes in Debug output for valid JSON
+                let label = format!("{:?}", node)
+                    .replace('\\', "\\\\")
+                    .replace('"', "\\\"");
+                out.push_str(&format!("{{\"id\":{},\"label\":\"{}\"}}", id, label));
+            }
+        }
+        out.push_str("],\"links\":[");
+        let mut first = true;
+        for id in &ids {
+            if let Some(node) = self.get(*id) {
+                for &child in node.children() {
+                    if !first {
+                        out.push(',');
+                    }
+                    first = false;
+                    out.push_str(&format!("{{\"source\":{},\"target\":{}}}", id, child));
+                }
+            }
+        }
+        out.push_str("]}");
         out
     }
 
@@ -1900,5 +2035,121 @@ mod generations_and_dot_tests {
         let dot = g.to_dot();
         assert!(dot.contains("digraph {"));
         assert!(dot.ends_with("}\n"));
+    }
+
+    // --- lexicographical_topological_sort ---
+
+    #[test]
+    fn lexicographical_topological_sort_by_name() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "zebra"));
+        g.add_node(Node::new(2, "apple"));
+        g.add_node(Node::new(3, "banana"));
+        g.link(1, 3).unwrap();
+        g.link(2, 3).unwrap();
+
+        // Both 1 and 2 are roots; "apple" < "zebra" so 2 comes first
+        let order = g.lexicographical_topological_sort(|n: &Node| n.name.clone());
+        assert_eq!(order, vec![2, 1, 3]);
+    }
+
+    #[test]
+    fn lexicographical_topological_sort_by_id() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(3, "c"));
+        g.add_node(Node::new(1, "a"));
+        g.add_node(Node::new(2, "b"));
+        g.link(1, 3).unwrap();
+        g.link(2, 3).unwrap();
+
+        let order = g.lexicographical_topological_sort(|n: &Node| n.id);
+        assert_eq!(order, vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn lexicographical_topological_sort_chain() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        g.add_node(Node::new(2, "b"));
+        g.add_node(Node::new(3, "c"));
+        g.link(1, 2).unwrap();
+        g.link(2, 3).unwrap();
+
+        let order = g.lexicographical_topological_sort(|n: &Node| n.name.clone());
+        assert_eq!(order, vec![1, 2, 3]);
+    }
+
+    // --- edge_weight_mut ---
+
+    #[test]
+    fn edge_weight_mut_updates_in_place() {
+        let mut g: Graph<Multitree, Node, i32> = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        g.add_node(Node::new(2, "b"));
+        g.link_weighted(1, 2, 10).unwrap();
+
+        assert_eq!(g.edge_weight(1, 2), Some(&10));
+
+        if let Some(w) = g.edge_weight_mut(1, 2) {
+            *w = 42;
+        }
+        assert_eq!(g.edge_weight(1, 2), Some(&42));
+    }
+
+    #[test]
+    fn edge_weight_mut_nonexistent_returns_none() {
+        let mut g: Graph<Multitree, Node, i32> = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        assert!(g.edge_weight_mut(1, 99).is_none());
+    }
+
+    // --- to_graphml ---
+
+    #[test]
+    fn to_graphml_basic() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "root"));
+        g.add_node(Node::new(2, "child"));
+        g.link(1, 2).unwrap();
+
+        let xml = g.to_graphml();
+        assert!(xml.contains("<graphml"));
+        assert!(xml.contains("<node id=\"1\">"));
+        assert!(xml.contains("<node id=\"2\">"));
+        assert!(xml.contains("<edge source=\"1\" target=\"2\"/>"));
+        assert!(xml.contains("</graphml>"));
+    }
+
+    #[test]
+    fn to_graphml_empty() {
+        let g: Graph = Graph::new();
+        let xml = g.to_graphml();
+        assert!(xml.contains("<graphml"));
+        assert!(xml.contains("</graphml>"));
+    }
+
+    // --- to_node_link_json ---
+
+    #[test]
+    fn to_node_link_json_basic() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "root"));
+        g.add_node(Node::new(2, "child"));
+        g.link(1, 2).unwrap();
+
+        let json = g.to_node_link_json();
+        assert!(json.contains("\"nodes\":["));
+        assert!(json.contains("\"links\":["));
+        assert!(json.contains("\"id\":1"));
+        assert!(json.contains("\"id\":2"));
+        assert!(json.contains("\"source\":1,\"target\":2"));
+    }
+
+    #[test]
+    fn to_node_link_json_empty() {
+        let g: Graph = Graph::new();
+        let json = g.to_node_link_json();
+        assert!(json.contains("\"nodes\":[]"));
+        assert!(json.contains("\"links\":[]"));
     }
 }

@@ -20,6 +20,7 @@ Project roadmap. Last updated: 2026-12-20.
 | v0.7.1 | 2026-12-20 | Diamond detection fix, import robustness hardening |
 | v0.8.0 | 2026-12-20 | `date` module (DateRange, parse_date_flexible), `entropy` module, `vault_import` example, bilingual docs, AGENTS.md |
 | v0.9.0 | 2026-12-20 | `topological_generations()` (layers), `to_dot()` (Graphviz export), enriched keywords/topics |
+| v0.10.0 | 2026-12-20 | `lexicographical_topological_sort()`, `edge_weight_mut()`, `to_graphml()`, `to_node_link_json()` |
 
 ## In Progress 🚧
 

@@ -20,6 +20,7 @@ Feuille de route du projet. Dernière mise à jour : 2026-12-20.
 | v0.7.1 | 2026-12-20 | Correctif détection diamant, hardening robustesse import |
 | v0.8.0 | 2026-12-20 | Module `date` (DateRange, parse_date_flexible), module `entropy`, exemple `vault_import`, docs bilingues, AGENTS.md |
 | v0.9.0 | 2026-12-20 | `topological_generations()` (couches), `to_dot()` (export Graphviz), keywords/topics enrichis |
+| v0.10.0 | 2026-12-20 | `lexicographical_topological_sort()`, `edge_weight_mut()`, `to_graphml()`, `to_node_link_json()` |
 
 ## En cours 🚧
 
