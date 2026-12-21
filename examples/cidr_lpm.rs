@@ -30,25 +30,23 @@ fn p(addr: [u8; 4], len: u8) -> Prefix {
 
 /// A small enterprise RIB: RFC1918 aggregates, per-site prefixes, a DMZ,
 /// documentation ranges (TEST-NET-2/3) and a few `/32` host routes.
+/// Prefixes are written as CIDR literals and parsed with `FromStr`.
 fn synthetic_table() -> PrefixTable {
-    let mut table = PrefixTable::build(&[
-        p([10, 0, 0, 0], 8),      // corp aggregate (RFC1918)
-        p([10, 1, 0, 0], 16),     // site Paris
-        p([10, 1, 2, 0], 24),     // Paris DMZ
-        p([10, 1, 2, 128], 25),   // DMZ servers
-        p([10, 2, 0, 0], 16),     // site Lyon
-        p([172, 16, 0, 0], 12),   // RFC1918
-        p([192, 168, 0, 0], 16),  // legacy (RFC1918)
-        p([203, 0, 113, 0], 24),  // TEST-NET-3 (documentation)
-        p([198, 51, 100, 0], 24), // TEST-NET-2 (documentation)
-    ]);
-    for ip in [
-        [10, 1, 2, 10],   // web1 (DMZ servers)
-        [10, 1, 2, 11],   // web2 (DMZ servers)
-        [10, 2, 0, 5],    // lyon-gw
-        [203, 0, 113, 7], // public host route
-    ] {
-        table.add_host_route(u32::from_be_bytes(ip));
+    let prefixes = [
+        "10.0.0.0/8",      // corp aggregate (RFC1918)
+        "10.1.0.0/16",     // site Paris
+        "10.1.2.0/24",     // Paris DMZ
+        "10.1.2.128/25",   // DMZ servers
+        "10.2.0.0/16",     // site Lyon
+        "172.16.0.0/12",   // RFC1918
+        "192.168.0.0/16",  // legacy (RFC1918)
+        "203.0.113.0/24",  // TEST-NET-3 (documentation)
+        "198.51.100.0/24", // TEST-NET-2 (documentation)
+    ];
+    let mut table = PrefixTable::build(&prefixes.map(|s| s.parse().expect("valid CIDR literal")));
+    for ip in ["10.1.2.10", "10.1.2.11", "10.2.0.5", "203.0.113.7"] {
+        let addr: Ipv4Addr = ip.parse().expect("valid IPv4 literal");
+        table.add_host_route(u32::from(addr));
     }
     table
 }

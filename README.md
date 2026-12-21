@@ -155,7 +155,8 @@ tree** on `Graph<Multitree>` (custom payload) — `cargo run --example cidr_lpm`
 demonstrates longest prefix match by tree descent (O(depth)) vs a naive
 linear scan (O(n)), validated identical on 20 000 seeded random lookups,
 plus the deepest common covering prefix of two hosts via
-`lowest_common_ancestor` on `/32` host routes. Measured speedup (release):
+`lowest_common_ancestor` on `/32` host routes. Prefixes parse from CIDR
+literals (`"10.1.2.0/24".parse::<Prefix>()`). Measured speedup (release):
 ~2x at 1 000 prefixes, ~10x at 10 000. `--dot tree.dot` exports the tree.
 
 **Try it in your browser, nothing to install** :

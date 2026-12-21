@@ -192,6 +192,10 @@ strict — un `Multitree` valide.
   naïf** (O(n)) : validés identiques sur 20 000 requêtes aléatoires seedées
   (`lpm_tree_matches_naive_on_random_tables`) ; speedup mesuré en release :
   ~2x à 1 000 préfixes, ~10x à 10 000.
+- **Helpers de données** : `FromStr` pour les littéraux CIDR
+  (`"10.1.2.0/24".parse::<Prefix>()`, bits hôte mis à zéro ; IP nue =
+  route hôte `/32`) et `Prefix::host(addr)` — la table synthétique de la
+  démo est écrite en littéraux CIDR parsés.
 - **Préfixe commun couvrant le plus profond** de deux hôtes via
   `lowest_common_ancestor` sur des routes hôtes `/32` insérées en feuilles
   (`common_cover`) — l'arbre encode l'inclusion comme ascendance.

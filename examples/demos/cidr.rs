@@ -52,6 +52,14 @@ impl Prefix {
         Prefix { network: 0, len: 0 }
     }
 
+    /// The `/32` host route for an address.
+    pub fn host(addr: u32) -> Self {
+        Prefix {
+            network: addr,
+            len: 32,
+        }
+    }
+
     /// Mask of a given length as a `u32`.
     fn mask_of(len: u8) -> u32 {
         if len == 0 { 0 } else { u32::MAX << (32 - len) }
@@ -78,6 +86,56 @@ impl fmt::Display for Prefix {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let o = self.network.to_be_bytes();
         write!(f, "{}.{}.{}.{}/{}", o[0], o[1], o[2], o[3], self.len)
+    }
+}
+
+/// Error returned when parsing a [`Prefix`] from a string.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsePrefixError {
+    input: String,
+}
+
+impl fmt::Display for ParsePrefixError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "invalid CIDR prefix: {:?}", self.input)
+    }
+}
+
+impl std::error::Error for ParsePrefixError {}
+
+/// Parse `"a.b.c.d/len"` (host bits are zeroed) or a bare `"a.b.c.d"`
+/// (a `/32` host route).
+///
+/// ```text
+/// "10.1.2.0/24".parse::<Prefix>()  // Ok(10.1.2.0/24)
+/// "10.1.2.3/24".parse::<Prefix>()  // Ok(10.1.2.0/24) — host bits zeroed
+/// "10.1.2.3".parse::<Prefix>()     // Ok(10.1.2.3/32)
+/// ```
+impl std::str::FromStr for Prefix {
+    type Err = ParsePrefixError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let err = || ParsePrefixError {
+            input: s.to_string(),
+        };
+        let (addr_part, len_part) = match s.split_once('/') {
+            Some((a, l)) => (a, Some(l)),
+            None => (s, None),
+        };
+        let octets: Vec<&str> = addr_part.split('.').collect();
+        if octets.len() != 4 {
+            return Err(err());
+        }
+        let mut addr = 0u32;
+        for o in octets {
+            let byte: u8 = o.parse().map_err(|_| err())?;
+            addr = (addr << 8) | u32::from(byte);
+        }
+        let len: u8 = match len_part {
+            Some(l) => l.parse().map_err(|_| err())?,
+            None => 32,
+        };
+        Prefix::new(addr, len).ok_or_else(err)
     }
 }
 
@@ -425,6 +483,36 @@ mod tests {
 
     fn p(addr: [u8; 4], len: u8) -> Prefix {
         Prefix::new(u32::from_be_bytes(addr), len).expect("valid prefix length")
+    }
+
+    #[test]
+    fn parse_prefix_from_str() {
+        assert_eq!("10.1.2.0/24".parse::<Prefix>(), Ok(p([10, 1, 2, 0], 24)));
+        // host bits are zeroed
+        assert_eq!("10.1.2.3/24".parse::<Prefix>(), Ok(p([10, 1, 2, 0], 24)));
+        // a bare IP is a /32 host route
+        assert_eq!("10.1.2.3".parse::<Prefix>(), Ok(p([10, 1, 2, 3], 32)));
+        assert_eq!("0.0.0.0/0".parse::<Prefix>(), Ok(Prefix::default_route()));
+        for bad in [
+            "",
+            "abc",
+            "10.0.0/24",
+            "10.0.0.256/24",
+            "10.0.0.0/33",
+            "10.0.0.0/-1",
+            "10.0.0.0/24/extra",
+            "10.0.0.0/",
+        ] {
+            assert!(bad.parse::<Prefix>().is_err(), "{bad:?} should not parse");
+        }
+    }
+
+    #[test]
+    fn host_constructor_is_a_32() {
+        let h = Prefix::host(u32::from_be_bytes([10, 1, 2, 3]));
+        assert_eq!(h, p([10, 1, 2, 3], 32));
+        assert!(h.contains(u32::from_be_bytes([10, 1, 2, 3])));
+        assert!(!h.contains(u32::from_be_bytes([10, 1, 2, 4])));
     }
 
     #[test]
