@@ -13,7 +13,7 @@
 //! `dag_longest_path`; JGraphT `DAGShortestPath`.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use crate::constraints::Constraints;
 use crate::index::IndexType;
@@ -191,6 +191,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             };
             if let Some(n) = self.get(u) {
                 for &v in n.children() {
+                    if self.get(v).is_none() {
+                        continue; // dangling child id: ignore, never panic
+                    }
                     let nd = du + cost(u, v);
                     let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
                     if better {
@@ -203,7 +206,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let (&end, &total) = dist.iter().max_by(|a, b| a.1.total_cmp(b.1))?;
         let mut path = vec![end];
         let mut cur = end;
+        // Bounded reconstruction: on an incoherent graph the predecessor map
+        // may contain a cycle — stop instead of looping forever (OOM).
+        let mut seen: HashSet<Ix> = HashSet::from([end]);
         while let Some(&p) = pred.get(&cur) {
+            if !seen.insert(p) {
+                break;
+            }
             path.push(p);
             cur = p;
         }
@@ -242,6 +251,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             };
             if let Some(n) = self.get(u) {
                 for &v in n.children() {
+                    if self.get(v).is_none() {
+                        continue; // dangling child id: ignore, never panic
+                    }
                     let nd = du + cost(u, v);
                     let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
                     if better {
@@ -264,15 +276,29 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// allocation. Same semantics as [`Graph::dag_longest_path`] with
     /// `cost = |a, b| edge_weight(a, b)`. Returns `(path, total_cost)` or `None`
     /// under the same conditions.
+    ///
+    /// Only weights backing a real link (the origin lists the destination as
+    /// child) are considered: on an incoherent graph (e.g. deserialized
+    /// without validation) the weights map may hold orphan entries, which
+    /// are ignored rather than creating phantom edges.
     #[must_use]
     pub fn dag_longest_path_weighted(&self, start: Option<Ix>) -> Option<(Vec<Ix>, f64)>
     where
         E: Copy + Into<f64>,
     {
+        // set of real links, to filter orphan weight entries (see doc above)
+        let mut links: HashSet<(Ix, Ix)> = HashSet::new();
+        for (&o, n) in self.nodes() {
+            for &d in n.children() {
+                links.insert((o, d));
+            }
+        }
         // group outgoing edges by origin, reading stored weights directly
         let mut out: HashMap<Ix, Vec<(Ix, f64)>> = HashMap::new();
         for (&(o, d), w) in self.weights() {
-            out.entry(o).or_default().push((d, (*w).into()));
+            if links.contains(&(o, d)) {
+                out.entry(o).or_default().push((d, (*w).into()));
+            }
         }
         let order = self.topological_order();
         if order.is_empty() {
@@ -309,7 +335,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let (&end, &total) = dist.iter().max_by(|a, b| a.1.total_cmp(b.1))?;
         let mut path = vec![end];
         let mut cur = end;
+        // Bounded reconstruction: on an incoherent graph the predecessor map
+        // may contain a cycle — stop instead of looping forever (OOM).
+        let mut seen: HashSet<Ix> = HashSet::from([end]);
         while let Some(&p) = pred.get(&cur) {
+            if !seen.insert(p) {
+                break;
+            }
             path.push(p);
             cur = p;
         }

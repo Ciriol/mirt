@@ -2595,6 +2595,7 @@ mod unchecked_tests {
         assert!(g.link(1, 2).is_err());
     }
 }
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod lot_b_regression_tests {
@@ -2604,6 +2605,7 @@ mod lot_b_regression_tests {
     //! overflow or a panic. All graphs are built by struct literal so the
     //! tests are independent of the `unchecked` feature.
     use super::*;
+    use crate::constraints::Dag;
 
     fn node(id: i64, parents: Vec<i64>, children: Vec<i64>) -> Node {
         Node {
@@ -2621,6 +2623,20 @@ mod lot_b_regression_tests {
         Graph {
             nodes,
             weights: HashMap::new(),
+            desc: HashMap::new(),
+            anc: HashMap::new(),
+            closure_valid: false,
+            _constraints: PhantomData,
+        }
+    }
+
+    fn weighted_graph(
+        nodes: HashMap<i64, Node>,
+        weights: HashMap<(i64, i64), f64>,
+    ) -> Graph<Dag, Node, f64> {
+        Graph {
+            nodes,
+            weights,
             desc: HashMap::new(),
             anc: HashMap::new(),
             closure_valid: false,
@@ -2722,21 +2738,6 @@ mod lot_b_regression_tests {
         assert_eq!(g.height(2), 1);
         assert_eq!(g.height(3), 0);
     }
-    use crate::constraints::Dag;
-
-    fn weighted_graph(
-        nodes: HashMap<i64, Node>,
-        weights: HashMap<(i64, i64), f64>,
-    ) -> Graph<Dag, Node, f64> {
-        Graph {
-            nodes,
-            weights,
-            desc: HashMap::new(),
-            anc: HashMap::new(),
-            closure_valid: false,
-            _constraints: PhantomData,
-        }
-    }
 
     /// Alert #7: canonical hashes indexed child labels by id — panic on a
     /// dangling child. All three hash functions must be panic-free.
@@ -2833,5 +2834,36 @@ mod lot_b_regression_tests {
         let mut children = g.nodes()[&1].children.clone();
         children.sort_unstable();
         assert_eq!(children, vec![2, 99]);
+    }
+
+    /// Alert #9: orphan weight entries (weights map never validated) created
+    /// phantom edges and a predecessor cycle — unbounded path reconstruction
+    /// (OOM). Orphan weights are now ignored.
+    #[test]
+    fn dag_longest_path_weighted_ignores_orphan_weights() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![]));
+        nodes.insert(2, node(2, vec![], vec![]));
+        let mut weights = HashMap::new();
+        weights.insert((1, 2), 5.0); // orphan: no such link
+        weights.insert((2, 1), 5.0); // orphan: would close a phantom cycle
+        let g = weighted_graph(nodes, weights);
+        let result = g.dag_longest_path_weighted(None);
+        let (path, total) = result.expect("non-empty graph returns a path");
+        assert_eq!(total, 0.0); // no real edge to relax
+        assert_eq!(path.len(), 1); // bounded reconstruction
+    }
+
+    /// Alert #9 (hardening): on a cyclic graph the predecessor map can
+    /// contain a cycle — path reconstruction must stay bounded.
+    #[test]
+    fn dag_longest_path_terminates_on_cycle() {
+        let mut nodes = HashMap::new();
+        nodes.insert(2, node(2, vec![3], vec![3]));
+        nodes.insert(3, node(3, vec![2], vec![2]));
+        let g = graph(nodes);
+        let result = g.dag_longest_path(None, |_, _| 1.0);
+        assert!(result.is_some());
+        assert!(result.unwrap().0.len() <= 3); // bounded, no infinite loop
     }
 }
