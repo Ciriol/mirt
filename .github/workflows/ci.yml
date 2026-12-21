@@ -5,6 +5,14 @@ on:
   push:
     branches: [master]
 
+# Permissions explicites (CodeQL actions/missing-workflow-permissions) :
+# checkout en lecture seule + OIDC (id-token) pour l'upload Codecov
+# tokenless de codecov-action v7 — sans id-token: write l'upload échouerait
+# silencieusement (fail_ci_if_error: false).
+permissions:
+  contents: read
+  id-token: write
+
 # ==========================================================================
 # mirt-core CI
 #
