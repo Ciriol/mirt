@@ -51,8 +51,9 @@ pub enum ValidationError<Ix: IndexType = i64> {
         /// Link destination.
         to: Ix,
     },
-    /// An adjacency list references a node that does not exist.
-    #[error("node {from} references unknown node {to}")]
+    /// An adjacency list or a declared link references a node that does not
+    /// exist (`from -> to` identifies the reference).
+    #[error("reference {from} -> {to} mentions an unknown node")]
     DanglingLink {
         /// Node holding the dangling reference.
         from: Ix,
@@ -103,11 +104,12 @@ pub enum ValidationError<Ix: IndexType = i64> {
 }
 
 /// Structural checks shared by every constraint set, in the order documented
-/// at module level. Expected O(V + E) for steps 1, 2 and 4 (temporary hash
-/// sets instead of quadratic `Vec::contains`); step 3 is O(E log E) because
-/// weight keys are sorted to keep the reported error deterministic. Returns
-/// the first violation found; node ids are iterated in sorted order so the
-/// witness is deterministic for a given graph.
+/// at module level. Expected O(V + E) for steps 1 and 2 (temporary hash
+/// sets instead of quadratic `Vec::contains`); step 3 is O(E log E) and
+/// step 4 is O(V log V + E), both because keys/starts are sorted to keep the
+/// reported witness deterministic. Returns the first violation found; node
+/// ids are iterated in sorted order so the witness is deterministic for a
+/// given graph.
 pub(crate) fn validate_structure<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
     g: &Graph<C, N, E, Ix>,
 ) -> Result<(), ValidationError<Ix>> {

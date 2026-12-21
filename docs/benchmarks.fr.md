@@ -198,3 +198,49 @@ Constats :
 - Décision (phase 0) : `Graph::default()` **garde `closure_valid = false`**
   (closure dormante) ; le chemin incrémental reste opt-in via un appel
   explicite à `rebuild_closure()`.
+
+## Baseline GraphBuilder (phase 2, 2026-12-21)
+
+Benchmarks du `GraphBuilder` déclaratif (branche `feat/graph-builder`) :
+les mêmes données source (DAG aléatoire n=1000 p=0.03, ~15k arêtes, extraites
+une fois) passant par chaque chemin de construction. Benches :
+`cargo bench --bench bench -- builder` (préfixe `builder:` dans
+`benches/bench.rs`), features par défaut vs `--features unchecked`. Même
+machine bruitée que ci-dessus — seuls les grands ratios sont significatifs.
+
+| Benchmark (n=1000) | défaut (checked) | `--features unchecked` |
+|---|---|---|
+| lien par lien, ordre forward | 5,6 ms | 4,1 ms |
+| lien par lien, **ordre inverse** | **856 ms** | 4,1 ms |
+| `GraphBuilder::build` (closure différée) | 14,9 ms | 14,3 ms |
+| `GraphBuilder::build_with_closure` | 194 ms | 200 ms |
+| `GraphBuilder::build`, multitree | 4,8 ms | ignoré* |
+| `GraphBuilder::build`, chaîne | 1,8 ms | 1,9 ms |
+| `GraphBuilder::build`, étoile | 1,9 ms | 1,9 ms |
+| `GraphBuilder::build`, pondéré | 15,0 ms | 14,5 ms |
+| `validate_new_link` après build différé | 22,8 µs | 22,8 µs |
+| `validate_new_link` après build eager | **119 ns** | 115 ns |
+
+\* Sous `unchecked`, le générateur `random_multitree` saute lui-même la
+validation des liens et émet des diamants — le builder les rejette à juste
+titre (fail-closed observé pendant le benchmarking), donc ce bench est gaté
+sur `not(unchecked)`.
+
+Constats :
+
+- **Le builder est indépendant de l'ordre** (~14-15 ms sur le DAG dense)
+  alors que le lien-par-lien checked varie de 5,6 ms (forward) à **856 ms**
+  (inverse, ~153x — la sensibilité à l'ordre de la phase 0). Sur les ordres à
+  validation coûteuse le builder gagne d'un facteur **~57x** ; sur les ordres
+  forward (validation par lien triviale) le lien-par-lien reste ~2,7x plus
+  rapide. Ce coût est assumé et documenté ; le lien-par-lien reste le chemin
+  par défaut.
+- `build_with_closure` ≈ builder + un `rebuild_closure()` (~176 ms, baseline
+  phase 0) — le prix opt-in des checks de lien O(1).
+- `validate_new_link` sur un graphe à closure eager est **~190x plus rapide**
+  que sur un graphe différé (22,8 µs → 119 ns), cohérent avec la phase 0 :
+  le seul consommateur de la closure est la validation de lien.
+- Bénéfices fonctionnels indépendants de la vitesse brute : fail-closed
+  (aucun graphe invalide n'est jamais retourné), références avant déclaration,
+  refus immédiat des ids dupliqués, erreurs structurées portant l'index de
+  l'opération fautive.

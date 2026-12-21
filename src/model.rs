@@ -406,7 +406,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     }
 
     /// True when the incremental closure maps are in sync with `nodes`.
-    fn closure_fresh(&self) -> bool {
+    pub(crate) fn closure_fresh(&self) -> bool {
         self.closure_valid
     }
 
@@ -1393,10 +1393,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// [`Graph::rebuild_closure`] opt-in — the future `GraphBuilder` will
     /// apply the closure policy at `build()` time).
     ///
-    /// Complexities: storage, adjacency and acyclicity checks are expected
-    /// O(V + E); the weight check is O(E log E) (keys sorted for a
-    /// deterministic witness); diamond detection is O(R · (V + E)) worst
-    /// case with R roots (one DFS per root).
+    /// Complexities: storage and adjacency checks are expected O(V + E); the
+    /// weight check is O(E log E) (keys sorted for a deterministic witness);
+    /// acyclicity is O(V log V + E) (DFS starts sorted for a deterministic
+    /// witness); diamond detection is O(R · (V + E)) worst case with R roots
+    /// (one DFS per root).
     pub fn validate_global(&self) -> Result<(), ValidationError<Ix>>
     where
         C: GlobalConstraints,
@@ -1668,6 +1669,22 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         true
     }
 
+    /// Crate-private raw link application, WITHOUT any validation and WITHOUT
+    /// closure update: inserts the child/parent backlinks and the weight.
+    /// Used by [`crate::builder::GraphBuilder`], which checks endpoints and
+    /// guarantees validity via `validate_global()` before exposing the graph.
+    /// The closure is left untouched (phase-0 decision: dormant by default;
+    /// the builder rebuilds it explicitly on opt-in). Never pub.
+    pub(crate) fn apply_link_raw(&mut self, origin: Ix, dest: Ix, weight: E) {
+        if let Some(o) = self.nodes.get_mut(&origin) {
+            o.add_child(dest);
+        }
+        if let Some(d) = self.nodes.get_mut(&dest) {
+            d.add_parent(origin);
+        }
+        self.weights.insert((origin, dest), weight);
+    }
+
     /// Removes an existing directed link (and its weight).
     pub fn unlink(&mut self, origin: Ix, dest: Ix) -> Result<(), LinkError<Ix>> {
         if !self.has_child(origin, dest) {
@@ -1795,10 +1812,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // A back edge is an edge to a node still on the current stack
         // (state 1); nodes finished by a previous start (state 2) are cross
         // edges, not cycles. The witness is the gray node hit by the back
-        // edge — it lies on the cycle.
+        // edge — it lies on the cycle. Starts are sorted (roots first, then
+        // any unvisited node, so rootless components are still covered):
+        // the witness is deterministic for a given graph.
         let mut state: HashMap<Ix, u8> = HashMap::new();
         let mut starts = self.root_ids();
-        starts.extend(self.nodes.keys().copied());
+        let mut rest: Vec<Ix> = self.nodes.keys().copied().collect();
+        rest.sort_unstable();
+        starts.extend(rest);
         for r in starts {
             if state.get(&r).copied().unwrap_or(0) != 0 {
                 continue;

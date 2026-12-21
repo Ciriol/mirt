@@ -188,3 +188,46 @@ Findings:
 - Decision (phase 0): `Graph::default()` **keeps `closure_valid = false`**
   (dormant closure); the incremental path stays opt-in via an explicit
   `rebuild_closure()` call.
+
+## GraphBuilder baseline (phase 2, 2026-12-21)
+
+Benchmarks for the declarative `GraphBuilder` (branch `feat/graph-builder`):
+the same source data (random DAG n=1000 p=0.03, ~15k edges, extracted once)
+through every construction path. Benches: `cargo bench --bench bench -- builder`
+(prefix `builder:` in `benches/bench.rs`), default features vs
+`--features unchecked`. Same noisy machine as above — only large ratios are
+meaningful.
+
+| Benchmark (n=1000) | default (checked) | `--features unchecked` |
+|---|---|---|
+| link-by-link, forward order | 5.6 ms | 4.1 ms |
+| link-by-link, **reverse order** | **856 ms** | 4.1 ms |
+| `GraphBuilder::build` (deferred closure) | 14.9 ms | 14.3 ms |
+| `GraphBuilder::build_with_closure` | 194 ms | 200 ms |
+| `GraphBuilder::build`, multitree | 4.8 ms | skipped* |
+| `GraphBuilder::build`, chain | 1.8 ms | 1.9 ms |
+| `GraphBuilder::build`, star | 1.9 ms | 1.9 ms |
+| `GraphBuilder::build`, weighted | 15.0 ms | 14.5 ms |
+| `validate_new_link` after deferred build | 22.8 µs | 22.8 µs |
+| `validate_new_link` after eager build | **119 ns** | 115 ns |
+
+\* Under `unchecked` the `random_multitree` generator itself skips link
+validation and emits diamonds — the builder rightly rejects them (fail-closed
+observed while benchmarking), so that bench is gated on `not(unchecked)`.
+
+Findings:
+
+- **The builder is order-independent** (~14-15 ms on the dense DAG) while
+  checked link-by-link swings from 5.6 ms (forward) to **856 ms** (reverse,
+  ~153x — the phase-0 order sensitivity). On validation-heavy orders the
+  builder wins by **~57x**; on forward orders (where per-link validation is
+  trivial) link-by-link stays ~2.7x faster. That cost is assumed and
+  documented; link-by-link remains the default path.
+- `build_with_closure` ≈ builder + one `rebuild_closure()` (~176 ms,
+  phase-0 baseline) — the opt-in price for O(1) link checks.
+- `validate_new_link` on an eager-closure graph is **~190x faster** than on a
+  deferred one (22.8 µs → 119 ns), consistent with phase 0: the closure's
+  only consumer is link validation.
+- Functional benefits independent of raw speed: fail-closed (no invalid graph
+  is ever returned), references before declaration, immediate duplicate-id
+  refusal, structured errors carrying the offending operation index.
