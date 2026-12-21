@@ -216,6 +216,9 @@ panics on incoherent imported graphs. 53 tests.
   **665 ms → ~56 ms** (petgraph 10.1 ms, daggy 10.3 ms).
 - Full **version-by-version benchmark history** (evolution, not a leaderboard)
   on the wiki: https://github.com/Ciriol/mirt/wiki/Benchmarks
+- **Security-audit fixes performance impact** (lots A+B) and follow-up
+  optimization measurements: [docs/benchmarks.md](docs/benchmarks.md)
+  ([FR](docs/benchmarks.fr.md))
 - CI gates: `fmt --check`, `clippy -D warnings`, tests (incl. property test),
   MSRV 1.89, **cargo-deny** (licenses/bans), **cargo-audit** (RustSec),
   **cargo-semver-checks**, coverage via cargo-llvm-cov.

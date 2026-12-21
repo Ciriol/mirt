@@ -1,0 +1,125 @@
+# Benchmarks
+
+> 🇬🇧 [English version](benchmarks.md)
+
+Les micro-benchmarks inline vivent dans `benches/bench.rs` (Criterion,
+`cargo bench --bench bench`). L'historique wall-clock cross-bibliothèques
+(hyperfine, version par version) est sur le wiki :
+[Benchmarks](https://github.com/Ciriol/mirt/wiki/Benchmarks).
+
+Cette page documente l'**impact performance des correctifs de l'audit de
+sécurité** (lots A + B, livrés en v0.14.0) et le **follow-up d'optimisation**
+(PR #16, mergée le 2026-12-21).
+
+## Méthode
+
+- Baseline Criterion sauvegardée sur le tag **v0.13.0**
+  (`--save-baseline v0130`), puis master mesuré contre elle
+  (`--baseline v0130`), **2 runs par version** pour qualifier la dérive machine.
+- Flags réduits pour des comparaisons rapides :
+  `--warm-up-time 1 --measurement-time 2 --sample-size 30`.
+- Même machine que la page wiki (Intel Core i7-4510U @ 2,00 GHz, 4 cœurs
+  logiques, 7,7 Gio RAM, Arch Linux, rustc 1.99.0).
+- ⚠️ **Machine bruitée** : la dérive entre deux runs identiques atteint
+  **±15 %** (ex. `clone graph`, code inchangé). Les deltas **< ~10 % ne sont
+  pas fiables** ; seuls les écarts larges et reproductibles sont rapportés
+  ci-dessous. Les temps absolus dépendent de ce matériel — ce sont les
+  **ratios** qui comptent.
+
+## Impact des correctifs de sécurité (v0.13.0 → v0.14.0, lots A + B)
+
+Les gardes ajoutées par les fixes d'audit (PR #10, #11) coûtent des constantes
+mesurables sur les chemins chauds qu'elles touchent — le prix attendu de la
+robustesse sur entrées incohérentes (désérialisées sans validation).
+
+### Régressions (reproductibles, ≫ dérive)
+
+| Benchmark | v0.13.0 | v0.14.0 (lot B) | Δ | Cause |
+|---|---|---|---|---|
+| `dag_longest_path_weighted` (n=500) | 594 µs | 1279 µs | **+115 %** | HashSet O(E) de liens réels construit pour filtrer les poids orphelins (fix #9) |
+| `dag_longest_path` / `length` / global (n=500) | 220–690 µs | +25–31 % | **+25–31 %** | garde dangling par arête + reconstruction bornée (fix #9) |
+| `depth` (n=1000) | 353 µs | 446 µs | **+26 %** | done-set HashSet par nœud (fix #2) |
+| `canonical_hash_fast` (n=1000) | 543 µs | 673 µs | **+24 %** | `topological_order` alourdi + `filter_map` (fix #7) |
+| `topological_generations` (n=1000) | 959 µs | 1084 µs | +13 % | done-set (fix #2) |
+| `canonical_hash` (n=1000) | 260 ms | 291 ms | +12 % | `filter_map` par round WL (fix #7) |
+| `dfs_sequence_hash` (n=1000) | 1281 µs | 1431 µs | +12 % | accès en `get()` (fix #7) |
+| `lexicographical_topological_sort` | 538–662 µs | +10–16 % | done-set + append des nœuds de cycle (fix #2) |
+
+### Améliorations
+
+| Benchmark | v0.13.0 | v0.14.0 | Δ | Cause |
+|---|---|---|---|---|
+| `check_invariants` (n=1000) | 3052 µs | 1992 µs | **-35 %** | réécriture itérative de `has_back_edge` (lot A, #3) |
+| `meld` (n=100 + n=100) | 1251 µs | 547–851 µs | **-32…-56 %** | réécriture de la gestion de conflit (lot A, #13) ; magnitude incertaine (bench instable sur cette machine) |
+
+### Non affectés (~0 %)
+
+`validate_new_link` (~35 µs/lien), `paths_between`, `lowest_common_ancestor(s)`,
+`is_ancestor`, `remove_node`, exports (`to_dot`, `to_graphml`,
+`to_node_link_json`), générateurs `random_*`.
+
+## Follow-up d'optimisation (PR #16, mergée le 2026-12-21)
+
+Récupère l'essentiel du surcoût des gardes **sans affaiblir aucune garantie** —
+les 15 tests de régression du lot B passent toujours.
+
+| Benchmark | v0.13.0 | lot B | PR #16 | vs lot B | vs v0.13.0 |
+|---|---|---|---|---|---|
+| `dag_longest_path_weighted` | 594 µs | 1279 µs | **~258 µs** | **-80 %** | **-57 %** (plus rapide qu'avant les fixes !) |
+| `dag_longest_path_length` | 222 µs | 290 µs | 269 µs | -7 % | +21 % |
+| `dag_longest_path` (unit cost) | 220 µs | 274 µs | 267 µs | -3 % | +21 % |
+| `dag_longest_path` global | 690 µs | 872 µs | 847 µs | -3 % | +23 % |
+| `canonical_hash_fast` | 543 µs | 673 µs | 647 µs | -4 % | +19 % |
+| `lexicographical_topological_sort` by id | 538 µs | 623 µs | 591 µs | -5 % | +10 % |
+| `topological_generations` | 959 µs | 1084 µs | 1047 µs | -3 % | +9 % |
+| `dfs_sequence_hash` | 1281 µs | 1431 µs | 1356 µs | -5 % | +6 % |
+| `depth` | 353 µs | 446 µs | 452 µs | = | +28 % (non traité) |
+| `check_invariants` | 3052 µs | 1992 µs | 1957 µs | = | **-36 %** (gain lot A conservé) |
+
+Ce qui a changé dans la PR #16 :
+
+1. **`dag_longest_path_weighted`** : suppression du HashSet O(E) de liens
+   réels. La relaxation parcourt désormais les **liens réels** dans l'ordre
+   topologique avec un lookup de poids par lien — les poids orphelins sont
+   ignorés *par construction* (fix #9 préservé à l'identique). Même plus
+   rapide que la version d'avant les fixes, qui groupait les poids dans une
+   HashMap de Vec (allocations).
+2. **Reconstruction de chemin** (`dag_longest_path` + weighted) : le
+   visited-HashSet est remplacé par un **compteur plafonné à `order.len()`** —
+   un chemin simple ne peut pas dépasser le nombre de nœuds, la terminaison
+   sur cycle de prédécesseurs est garantie sans allocation. Sur graphe
+   incohérent, le parcours peut inclure un nœud répété au lieu de s'arrêter au
+   premier repeat (toujours borné) ; graphes valides inchangés.
+3. **`topological_order` / `lexicographical_topological_sort`** : l'append des
+   nœuds de cycle est **sauté entièrement** quand Kahn a déjà émis tous les
+   nœuds (graphes valides) — évite le scan O(V) et les calculs de clé.
+
+## Surcoût restant connu (pas encore traité)
+
+- **Done-set des traversées Kahn** (`depth` +26 % vs v0.13.0) — la garantie de
+  terminaison sur graphes incohérents.
+- **Garde dangling par arête** dans `dag_longest_path` /
+  `dag_longest_path_length` (+21 % vs v0.13.0) — piste possible : filtrer les
+  endpoints fantômes à la sélection de `end` (O(V) lookups) plutôt qu'à chaque
+  arête (O(E)) ; les chaînes de prédécesseurs depuis un `end` réel ne
+  contiennent que des nœuds réels, la relaxation pourrait donc sauter le
+  contrôle par arête.
+
+## Reproduire
+
+```bash
+# baseline sur l'ancien tag
+git checkout v0.13.0
+cargo bench --bench bench -- --save-baseline v0130 \
+  --warm-up-time 1 --measurement-time 2 --sample-size 30
+
+# comparer une révision plus récente contre elle
+git checkout master
+cargo bench --bench bench -- --baseline v0130 \
+  --warm-up-time 1 --measurement-time 2 --sample-size 30
+```
+
+Criterion stocke les estimations par benchmark dans
+`target/criterion/<bench>/new/estimates.json` et
+`<baseline>/estimates.json` — comparer les champs `mean.point_estimate`
+(par ex. avec `jq`).
