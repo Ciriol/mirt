@@ -10,6 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- *(community)* Add `modularity(partition)` (module `community`) —
+  Newman-Girvan modularity Q of a user partition on the undirected
+  projection (networkx semantics), with structured `ModularityError`
+  (missing/unknown nodes) and edgeless-graph handling. Property-tested
+  against the double-sum definition on seeded random DAGs. Building block
+  for the planned Louvain community detection; part 1 of the communities
+  track from the 2026-12-21 library comparison.
+- *(centrality)* Add `betweenness_centrality()` +
+  `betweenness_centrality_normalized()` (module `centrality`) — Brandes'
+  O(V·E) unweighted directed betweenness; highlights bottlenecks/hubs
+  (networkx/igraph semantics; petgraph lacks it). Property-tested against
+  a naive all-shortest-paths enumeration on seeded random DAGs. Closes the
+  top gap of the 2026-12-21 library comparison (roadmaps EN/FR).
 - *(examples)* Add `examples/cidr_lpm.rs` + shared `examples/demos/cidr.rs` —
   IP network analysis demo: a CIDR routing table modeled as a prefix
   containment tree on `Graph<Multitree>` (custom `NodeData` payload),

@@ -56,6 +56,31 @@
 - `immediate_dominators`, `dominator_chain`, `dominates` (Cooper-Harvey-Kennedy
   2001, itératif sur le reverse post-ordre)
 
+## Centralité de betweenness (module `centrality`)
+
+- `betweenness_centrality` : score brut de chaque nœud — somme, sur toutes
+  les paires ordonnées (s, t), de la fraction des plus courts chemins s→t
+  passant par le nœud (algorithme de Brandes 2001, O(V·E), non pondéré
+  orienté ; sémantique networkx `betweenness_centrality` / igraph
+  `betweenness`). Révèle goulots (réseaux) et hubs (KM).
+- `betweenness_centrality_normalized` : variante normalisée par
+  `(n-1)(n-2)` (défaut networkx pour les graphes orientés).
+- Validé par property test contre une implémentation naïve (énumération de
+  tous les plus courts chemins) sur des DAG aléatoires seedés.
+
+## Communautés (module `community`)
+
+- `modularity(partition)` : score Q de Newman-Girvan d'une partition
+  utilisateur, calculé sur la **projection non orientée** du graphe
+  (sémantique networkx `modularity` non orienté). Forme communautaire
+  Q = Σ_c [ l_c/m − (d_c/2m)² ], O(V+E). Erreurs structurées
+  (`ModularityError`) si la partition ne couvre pas exactement l'ensemble
+  des nœuds ; graphe sans arêtes → 0.0. Propriétés testées :
+  Q(tout-en-un) = 0, Q(singletons) ≤ 0, et property test contre la formule
+  en double somme sur des DAG aléatoires seedés.
+- Détection de communautés (Louvain) : **prévue** — c'est l'objectif que
+  la modularité maximise ; le score ci-dessus en est la brique de base.
+
 ## Génération aléatoire
 
 - `random_multitree` (Frieze & Pegden, arXiv:2110.08876), `random_dag`

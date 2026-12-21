@@ -37,6 +37,12 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   (`dag_longest_path` / `dag_longest_path_length` / `dag_longest_path_weighted`,
   negative costs allowed in a DAG — networkx/JGraphT semantics), plus **dominators**
   (`immediate_dominators`, `dominator_chain`, `dominates`) on any constrained DAG
+- **Betweenness centrality** (`betweenness_centrality`,
+  `betweenness_centrality_normalized`) — Brandes O(V·E), unweighted directed:
+  highlights bottlenecks / hubs (networkx/igraph semantics; petgraph lacks it)
+- **Modularity score** (`modularity`, module `community`) — Newman-Girvan Q of
+  a user partition on the undirected projection (networkx semantics);
+  building block for the planned Louvain community detection
 - `petgraph-compat` feature: `&Graph` implements petgraph's `visit` traits, so
   every petgraph algorithm (SCC, toposort, connectivity, max flow, …) runs
   directly on a constrained multitree
