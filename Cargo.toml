@@ -49,6 +49,10 @@ required-features = ["petgraph-compat"]
 name = "vault_health"
 required-features = ["petgraph-compat"]
 
+[[example]]
+name = "crosslib"
+required-features = ["petgraph-compat"]
+
 [[bench]]
 name = "bench"
 harness = false

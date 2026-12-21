@@ -141,3 +141,13 @@ Trois démos des APIs v0.15.0 : construction par lot `GraphBuilder<Dag>`
 rejet fail-closed d'un diamant sous `Multitree` (`BuildError` avec témoin),
 et transaction atomique (cycle rejeté → rollback, puis `add_node` + `link` +
 `commit_with(validate_global)`).
+
+## Harnais de benchmark cross-librairies — `examples/crosslib/`
+
+Comparaisons hyperfine de mirt-core contre petgraph (vec + StableGraph),
+rustworkx et networkx sur **graphes et workloads identiques** — même
+générateur (xorshift64 seed=42) implémenté en Rust et en Python, checksums
+fonctionnels vérifiés entre bibliothèques avant de comparer les temps.
+Méthode complète, commandes et caveats :
+[`examples/crosslib/README.fr.md`](../examples/crosslib/README.fr.md).
+Résultats publiés sur le wiki (page Benchmarks).
