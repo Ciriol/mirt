@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- *(examples)* Add `examples/cidr_lpm.rs` + shared `examples/demos/cidr.rs` —
+  IP network analysis demo: a CIDR routing table modeled as a prefix
+  containment tree on `Graph<Multitree>` (custom `NodeData` payload),
+  longest prefix match by tree descent O(depth) vs naive O(n) scan
+  (validated identical on 20 000 seeded random lookups; measured ~2x at
+  1 000 prefixes, ~10x at 10 000, release), deepest common covering prefix
+  of two hosts via `lowest_common_ancestor` on `/32` host routes, DOT
+  export. Documented in `docs/exemples.md`, `docs/domaines.md` and READMEs.
 - *(binder)* Add `binder/exemples.ipynb` — replayable examples notebook
   (Rust/evcxr kernel) with inline SVG graphs: task DAG, `Multitree` vs `Dag`
   constraints (diamond/cycle), queries (plural LCA, ancestors, longest path

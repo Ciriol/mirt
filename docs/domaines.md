@@ -22,6 +22,7 @@ Reminder of the two base constraints:
 | **Knowledge management** | Obsidian / Logseq (vault = .md + `[[links]]`), Zettelkasten | `Dag` (free cross-links); `Multitree` if strict hierarchy | `paths_between`, LCA, `diff_subtrees`, `has_diamond` | Very easy (markdown) |
 | **Curricula / prerequisites** | schema.org `Course` + `coursePrerequisites` (JSON-LD), OWL 2 / RDF, SKOS, SHACL | Prerequisite `Dag` | `dag_longest_path` = longest prerequisite chain, dominators | Easy (JSON-LD/RDF) |
 | **Taxonomies / org charts** | SKOS (W3C), multi-parent classifications | `Multitree` if single-parent; `Dag` otherwise | LCA, `subtree_size`, `duplicate_subtree` | Easy |
+| **IP networks** | CIDR routing tables (RIB), BGP customer→provider relations, OSPF shortest-path trees, leaf-spine fabrics, multicast trees | `Multitree` (prefix containment tree); `Dag` (valley-free AS relations, ECMP multipath = diamonds) | `lowest_common_ancestor` (longest prefix match, deepest common cover of two hosts), tree-descent LPM O(depth) vs naive O(n), `validate_new_link` (anti-loop guard), `immediate_dominators` (bottlenecks) | Easy — `examples/cidr_lpm.rs` |
 
 ## Cross-cutting Insights
 
@@ -41,12 +42,18 @@ Reminder of the two base constraints:
    (Taskwarrior, schema.org), Markdown+links (vaults), XML `.gramps`, SQLite
    `.gpkg`.
 
+5. **Cyclic topologies stay out of mirt by design**: a physical IP topology
+   (redundant links, loops) is cyclic — route it to petgraph `StableGraph`
+   at import; mirt covers the acyclic *projections* (prefix containment
+   tree, shortest-path tree, valley-free AS relations).
+
 ## Suggested Next Import Targets (by ease)
 
 1. ✅ **Markdown vault** (clin/Obsidian/Logseq) → `Dag` of links — *done: `examples/vault_import.rs`*
-2. **Taskwarrior JSON** → tasks with dependencies — close to grit-rs use case
-3. **Gramps** `.gramps` → genealogical `Dag` — PoC already validated
-4. **schema.org JSON-LD** (curriculum) → prerequisite `Dag` + `dag_longest_path`
+2. ✅ **CIDR routing tables** → `Multitree` prefix containment tree + LPM — *done: `examples/cidr_lpm.rs`*
+3. **Taskwarrior JSON** → tasks with dependencies — close to grit-rs use case
+4. **Gramps** `.gramps` → genealogical `Dag` — PoC already validated
+5. **schema.org JSON-LD** (curriculum) → prerequisite `Dag` + `dag_longest_path`
 
 ## References
 

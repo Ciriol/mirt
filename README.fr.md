@@ -157,6 +157,15 @@ vault satisfait, ou combien de liens un import `Graph<Dag>` perdrait ; la
 couche graphe pleine fidélité est alors un `StableGraph` petgraph, cycles
 inclus). Ajouter `--json` pour une sortie exploitable par machine.
 
+**Réseaux IP** : une table de routage CIDR modélisée en **arbre
+d'inclusion de préfixes** sur `Graph<Multitree>` (payload personnalisé) —
+`cargo run --example cidr_lpm` démontre la plus longue correspondance de
+préfixe par descente d'arbre (O(profondeur)) vs scan linéaire naïf (O(n)),
+validée identique sur 20 000 requêtes aléatoires seedées, plus le préfixe
+commun couvrant le plus profond de deux hôtes via `lowest_common_ancestor`
+sur des routes hôtes `/32`. Speedup mesuré (release) : ~2x à 1 000 préfixes,
+~10x à 10 000. `--dot arbre.dot` exporte l'arbre.
+
 **Essayez dans votre navigateur, sans rien installer** :
 [Binder](https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb)
 ([miroir de secours](https://gesis.mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb) sur le BinderHub GESIS si mybinder.org est en panne)

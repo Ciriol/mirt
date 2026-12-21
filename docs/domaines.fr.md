@@ -22,6 +22,7 @@ Rappel des deux contraintes de base :
 | **Knowledge management** | Obsidian / Logseq (vault = .md + `[[liens]]`), Zettelkasten | `Dag` (liens croisés libres) ; `Multitree` si arborescence stricte | `paths_between`, LCA, `diff_subtrees`, `has_diamond` | Très facile (markdown) |
 | **Curricula / prérequis** | schema.org `Course` + `coursePrerequisites` (JSON-LD), OWL 2 / RDF, SKOS, SHACL | `Dag` de prérequis | `dag_longest_path` = chaîne de prérequis la plus longue, dominateurs | Facile (JSON-LD/RDF) |
 | **Taxonomies / organigrammes** | SKOS (W3C), classifications multi-parents | `Multitree` si mono-parent ; `Dag` sinon | LCA, `subtree_size`, `duplicate_subtree` | Facile |
+| **Réseaux IP** | Tables de routage CIDR (RIB), relations BGP client→fournisseur, arbres de plus courts chemins OSPF, fabrics leaf-spine, arbres multicast | `Multitree` (arbre d'inclusion de préfixes) ; `Dag` (relations AS valley-free, multipath ECMP = diamants) | `lowest_common_ancestor` (plus longue correspondance de préfixe, préfixe commun couvrant de deux hôtes), LPM par descente d'arbre O(profondeur) vs scan naïf O(n), `validate_new_link` (garde-fou anti-boucle), `immediate_dominators` (goulots) | Facile — `examples/cidr_lpm.rs` |
 
 ## Enseignements transverses
 
@@ -41,12 +42,19 @@ Rappel des deux contraintes de base :
    (Taskwarrior, schema.org), Markdown+liens (vaults), XML `.gramps`, SQLite
    `.gpkg`.
 
+5. **Les topologies cycliques restent hors de mirt par design** : une
+   topologie IP physique (liens redondants, boucles) est cyclique — la
+   router vers petgraph `StableGraph` à l'import ; mirt couvre les
+   *projections* acycliques (arbre d'inclusion de préfixes, arbre de plus
+   courts chemins, relations AS valley-free).
+
 ## Prochaines cibles d'import suggérées (par facilité)
 
 1. ✅ **Vault markdown** (clin/Obsidian/Logseq) → `Dag` de liens — *fait : `examples/vault_import.rs`*
-2. **Taskwarrior JSON** → tâches avec dépendances — proche du cas grit-rs
-3. **Gramps** `.gramps` → `Dag` généalogique — PoC déjà validé
-4. **schema.org JSON-LD** (curriculum) → `Dag` de prérequis + `dag_longest_path`
+2. ✅ **Tables de routage CIDR** → `Multitree` d'inclusion de préfixes + LPM — *fait : `examples/cidr_lpm.rs`*
+3. **Taskwarrior JSON** → tâches avec dépendances — proche du cas grit-rs
+4. **Gramps** `.gramps` → `Dag` généalogique — PoC déjà validé
+5. **schema.org JSON-LD** (curriculum) → `Dag` de prérequis + `dag_longest_path`
 
 ## Références
 

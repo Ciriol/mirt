@@ -10,6 +10,15 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Ajouté
+- *(examples)* Ajout de `examples/cidr_lpm.rs` + `examples/demos/cidr.rs`
+  partagé — démo d'analyse de réseaux IP : table de routage CIDR modélisée
+  en arbre d'inclusion de préfixes sur `Graph<Multitree>` (payload
+  `NodeData` personnalisé), plus longue correspondance de préfixe par
+  descente d'arbre O(profondeur) vs scan naïf O(n) (validés identiques sur
+  20 000 requêtes aléatoires seedées ; ~2x mesuré à 1 000 préfixes, ~10x à
+  10 000, release), préfixe commun couvrant le plus profond de deux hôtes
+  via `lowest_common_ancestor` sur routes hôtes `/32`, export DOT.
+  Documenté dans `docs/exemples.md`, `docs/domaines.fr.md` et les READMEs.
 - *(binder)* Ajout de `binder/exemples.ipynb` — notebook d'exemples
   rejouables (kernel Rust/evcxr) avec graphes SVG inline : DAG de tâches,
   contraintes `Multitree` vs `Dag` (diamant/cycle), requêtes (LCA pluriel,

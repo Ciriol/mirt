@@ -171,3 +171,32 @@ entropie de degrés + générateur `random_dag` seedé, exports `to_dot()` /
   `docker run --rm -p 127.0.0.1:8888:8888 mirt-demo jupyter lab --ip=0.0.0.0 --no-browser --IdentityProvider.token=''`
   → http://127.0.0.1:8888/lab → `binder/exemples.ipynb`.
 - Les exports d'exécution vont dans `binder/out/` (gitignoré).
+
+## Réseaux IP : plus longue correspondance de préfixe — `examples/cidr_lpm.rs`
+
+```text
+cargo run --example cidr_lpm                     # démo + vérif d'équivalence
+cargo run --release --example cidr_lpm -- --bench 100000
+cargo run --example cidr_lpm -- --dot arbre.dot  # export DOT de l'arbre
+```
+
+Une table de routage CIDR modélisée en **arbre d'inclusion de préfixes**
+sur `Graph<Multitree>` (payload personnalisé `PrefixNode` implémentant
+`NodeData`, logique partagée dans `examples/demos/cidr.rs`) : le parent
+d'un préfixe est le plus long préfixe qui le contient, la route par défaut
+`0.0.0.0/0` est la racine. L'inclusion de préfixes étant *laminaire*
+(deux préfixes sont disjoints ou imbriqués), le résultat est un arbre
+strict — un `Multitree` valide.
+
+- **LPM par descente d'arbre** (O(profondeur), profondeur ≤ 32) vs **scan
+  naïf** (O(n)) : validés identiques sur 20 000 requêtes aléatoires seedées
+  (`lpm_tree_matches_naive_on_random_tables`) ; speedup mesuré en release :
+  ~2x à 1 000 préfixes, ~10x à 10 000.
+- **Préfixe commun couvrant le plus profond** de deux hôtes via
+  `lowest_common_ancestor` sur des routes hôtes `/32` insérées en feuilles
+  (`common_cover`) — l'arbre encode l'inclusion comme ascendance.
+- La descente s'appuie sur la propriété laminaire : les enfants d'un nœud
+  sont deux à deux disjoints, donc au plus un enfant contient l'IP requêtée.
+- Limite documentée (`docs/domaines.md`) : la topologie IP *physique*
+  (liens redondants, boucles) est cyclique → routeur d'import vers petgraph
+  `StableGraph` ; mirt couvre les projections acycliques.
