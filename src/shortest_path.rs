@@ -13,7 +13,7 @@
 //! `dag_longest_path`; JGraphT `DAGShortestPath`.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::{BinaryHeap, HashMap};
 
 use crate::constraints::Constraints;
 use crate::index::IndexType;
@@ -206,13 +206,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let (&end, &total) = dist.iter().max_by(|a, b| a.1.total_cmp(b.1))?;
         let mut path = vec![end];
         let mut cur = end;
-        // Bounded reconstruction: on an incoherent graph the predecessor map
-        // may contain a cycle — stop instead of looping forever (OOM).
-        let mut seen: HashSet<Ix> = HashSet::from([end]);
-        while let Some(&p) = pred.get(&cur) {
-            if !seen.insert(p) {
+        // Bounded reconstruction: a simple path cannot visit more nodes than
+        // the graph contains, so capping the walk at `order.len()` steps
+        // guarantees termination even if the predecessor map contains a cycle
+        // (incoherent graph) — no visited-set allocation needed.
+        for _ in 0..order.len() {
+            let Some(&p) = pred.get(&cur) else {
                 break;
-            }
+            };
             path.push(p);
             cur = p;
         }
@@ -271,35 +272,22 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     }
 
     /// Longest path reading the **stored edge weights** directly (`E: Into<f64>`),
-    /// without a cost closure: weights are grouped by origin in one O(E) pass,
-    /// then relaxed in topological order — no per-edge hash lookup, no per-node
-    /// allocation. Same semantics as [`Graph::dag_longest_path`] with
-    /// `cost = |a, b| edge_weight(a, b)`. Returns `(path, total_cost)` or `None`
-    /// under the same conditions.
+    /// without a cost closure: the relaxation walks the real links in
+    /// topological order with one weight lookup per link. Same semantics as
+    /// [`Graph::dag_longest_path`] with `cost = |a, b| edge_weight(a, b)`.
+    /// Returns `(path, total_cost)` or `None` under the same conditions.
     ///
     /// Only weights backing a real link (the origin lists the destination as
     /// child) are considered: on an incoherent graph (e.g. deserialized
     /// without validation) the weights map may hold orphan entries, which
-    /// are ignored rather than creating phantom edges.
+    /// are ignored **by construction** — the walk iterates real links only,
+    /// so no phantom edge can ever be relaxed. Dangling child ids are
+    /// skipped as in [`Graph::dag_longest_path`].
     #[must_use]
     pub fn dag_longest_path_weighted(&self, start: Option<Ix>) -> Option<(Vec<Ix>, f64)>
     where
         E: Copy + Into<f64>,
     {
-        // set of real links, to filter orphan weight entries (see doc above)
-        let mut links: HashSet<(Ix, Ix)> = HashSet::new();
-        for (&o, n) in self.nodes() {
-            for &d in n.children() {
-                links.insert((o, d));
-            }
-        }
-        // group outgoing edges by origin, reading stored weights directly
-        let mut out: HashMap<Ix, Vec<(Ix, f64)>> = HashMap::new();
-        for (&(o, d), w) in self.weights() {
-            if links.contains(&(o, d)) {
-                out.entry(o).or_default().push((d, (*w).into()));
-            }
-        }
         let order = self.topological_order();
         if order.is_empty() {
             return None;
@@ -321,27 +309,37 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             let Some(&du) = dist.get(&u) else {
                 continue;
             };
-            if let Some(edges) = out.get(&u) {
-                for &(v, w) in edges {
-                    let nd = du + w;
-                    let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
-                    if better {
-                        dist.insert(v, nd);
-                        pred.insert(v, u);
-                    }
+            let Some(n) = self.get(u) else {
+                continue;
+            };
+            for &v in n.children() {
+                if self.get(v).is_none() {
+                    continue; // dangling child id: ignore, never panic
+                }
+                // one weight lookup per real link; orphan weight entries
+                // (no such link) are never visited — ignored by construction
+                let Some(w) = self.weights().get(&(u, v)) else {
+                    continue; // real link without stored weight: not relaxed
+                };
+                let nd = du + (*w).into();
+                let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
+                if better {
+                    dist.insert(v, nd);
+                    pred.insert(v, u);
                 }
             }
         }
         let (&end, &total) = dist.iter().max_by(|a, b| a.1.total_cmp(b.1))?;
         let mut path = vec![end];
         let mut cur = end;
-        // Bounded reconstruction: on an incoherent graph the predecessor map
-        // may contain a cycle — stop instead of looping forever (OOM).
-        let mut seen: HashSet<Ix> = HashSet::from([end]);
-        while let Some(&p) = pred.get(&cur) {
-            if !seen.insert(p) {
+        // Bounded reconstruction: a simple path cannot visit more nodes than
+        // the graph contains, so capping the walk at `order.len()` steps
+        // guarantees termination even if the predecessor map contains a cycle
+        // (incoherent graph) — no visited-set allocation needed.
+        for _ in 0..order.len() {
+            let Some(&p) = pred.get(&cur) else {
                 break;
-            }
+            };
             path.push(p);
             cur = p;
         }

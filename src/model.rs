@@ -970,15 +970,18 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             queue.sort_unstable();
         }
         // Nodes inside a cycle (unreached by Kahn): appended so that every
-        // node appears exactly once in the result.
-        let mut rest: Vec<Ix> = self
-            .nodes
-            .keys()
-            .copied()
-            .filter(|n| !done.contains(n))
-            .collect();
-        rest.sort_unstable();
-        out.extend(rest);
+        // node appears exactly once in the result. Skipped entirely on the
+        // common case where Kahn emitted every node (valid acyclic graph).
+        if out.len() < self.nodes.len() {
+            let mut rest: Vec<Ix> = self
+                .nodes
+                .keys()
+                .copied()
+                .filter(|n| !done.contains(n))
+                .collect();
+            rest.sort_unstable();
+            out.extend(rest);
+        }
         out
     }
 
@@ -1104,15 +1107,18 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             }
         }
         // Nodes inside a cycle (unreached by Kahn): appended at the end,
-        // sorted by (key, id), so every node appears exactly once.
-        let mut rest: Vec<Ix> = self
-            .nodes
-            .keys()
-            .copied()
-            .filter(|n| !done.contains(n))
-            .collect();
-        rest.sort_by_key(|&n| self.get(n).map(&key));
-        out.extend(rest);
+        // sorted by (key, id), so every node appears exactly once. Skipped
+        // entirely on the common case where Kahn emitted every node.
+        if out.len() < self.nodes.len() {
+            let mut rest: Vec<Ix> = self
+                .nodes
+                .keys()
+                .copied()
+                .filter(|n| !done.contains(n))
+                .collect();
+            rest.sort_by_key(|&n| self.get(n).map(&key));
+            out.extend(rest);
+        }
         out
     }
 
