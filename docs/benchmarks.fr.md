@@ -244,3 +244,33 @@ Constats :
   (aucun graphe invalide n'est jamais retourné), références avant déclaration,
   refus immédiat des ids dupliqués, erreurs structurées portant l'index de
   l'opération fautive.
+
+## Baseline transactions (phase 3, 2026-12-21)
+
+Surcoût du MVP clone-on-write (`Graph::transaction`), chaîne n=1000, 100
+liens skip validés. Benches : `cargo bench --bench bench -- transaction`
+(préfixe `transaction:` dans `benches/bench.rs`). Même machine bruitée — les
+petits deltas sont indicatifs seulement.
+
+| Benchmark (chaîne n=1000) | temps |
+|---|---|
+| direct 100 liens (graphe préexistant) | 9,4 ms |
+| transaction : 100 liens + commit | 9,6 ms (+~2 %) |
+| transaction : commit seul (coût pur du clone) | 257 µs |
+
+Constats :
+
+- Le coût du clone MVP est ~257 µs à n=1000 ; sur 100 liens validés la
+  transaction ajoute ~2 % par rapport à l'exécution directe — coût assumé et
+  documenté. Le journal in-place optimisé reste **reporté** (phase 3 du plan)
+  tant que les mesures ne justifient pas sa complexité.
+- `meld` migré vers la transaction : comportement préservé (suite existante
+  verte) ; pas de delta perf fiable sur cette machine bruitée (les runs
+  varient de 0,5 à 1,9 ms avant comme après la migration).
+- `duplicate_subtree` migré : un échec en cours d'écriture (lien de greffe
+  rejeté par `DateRooted` sur une copie au nom daté) laisse désormais le
+  graphe strictement inchangé — test de régression ajouté (il aurait échoué
+  avant la migration).
+- `try_compact_ids()` ajouté : variante stricte refusant les entrées
+  incohérentes (références dangling, poids à endpoints inconnus) au lieu de
+  les dropper silencieusement ; `compact_ids` inchangé pour compatibilité.
