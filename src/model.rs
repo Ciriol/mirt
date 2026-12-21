@@ -265,20 +265,24 @@ pub struct Graph<C: Constraints = Multitree, N = Node, E = (), Ix: IndexType = i
     /// `nodes`; use `edge_weight`/`link_weighted`/`unlink`.
     weights: HashMap<(Ix, Ix), E>,
     /// Incremental transitive closure, forward: `desc[x]` = nodes reachable
-    /// from `x`. Maintained eagerly by `link_weighted`; rebuilt by
-    /// `rebuild_closure` after `unlink`/`remove_node`/`compact_ids`. Skipped by
-    /// serde — after deserializing, call [`Graph::rebuild_closure`] (until then,
-    /// constraint checks fall back to on-the-fly reachability).
+    /// from `x`. Updated incrementally by `link_weighted` **only while
+    /// `closure_valid` is true**; `unlink`/`remove_node`/`compact_ids` mark the
+    /// closure stale without rebuilding it. Skipped by serde — after
+    /// deserializing, call [`Graph::rebuild_closure`] (until then, constraint
+    /// checks fall back to on-the-fly reachability).
     #[serde(skip)]
     desc: HashMap<Ix, HashSet<Ix>>,
     /// Incremental transitive closure, backward: `anc[x]` = nodes that reach
     /// `x`. Same maintenance rules as `desc`.
     #[serde(skip)]
     anc: HashMap<Ix, HashSet<Ix>>,
-    /// Whether `desc`/`anc` are in sync with `nodes`. Maintained eagerly by
-    /// `link_weighted`; set to `false` by `unlink`/`remove_node`/`compact_ids`
-    /// (constraint checks then fall back to on-the-fly reachability) and by
-    /// serde deserialization (the maps come back empty) — call
+    /// Whether `desc`/`anc` are in sync with `nodes`. `false` by default
+    /// (`Graph::new()` starts dormant: links alone never activate the
+    /// incremental path); set to `true` by [`Graph::rebuild_closure`], and by
+    /// `link_weighted` only when the closure was already fresh; set to `false`
+    /// by `unlink`/`remove_node`/`compact_ids` (constraint checks then fall
+    /// back to on-the-fly reachability) and by serde deserialization (the maps
+    /// come back empty). Never rebuilt automatically — call
     /// [`Graph::rebuild_closure`] to restore the O(1) checks.
     #[serde(skip)]
     closure_valid: bool,
@@ -383,7 +387,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         self.weights.get_mut(&(origin, dest))
     }
 
-    /// add_node (see source).
+    /// Adds a node to the graph, keeping the incremental closure maps aligned
+    /// (a fresh node reaches nothing and is reached by nothing yet).
+    ///
+    /// Note: a node with an already-present id is **silently replaced**
+    /// (payload and adjacency lists included) without updating the neighbours'
+    /// backlinks, which can leave the graph incoherent; on a fresh closure the
+    /// entry is reset without invalidating the `closure_valid` flag.
     pub fn add_node(&mut self, node: N) {
         let id = node.id();
         self.nodes.insert(id, node);
@@ -400,9 +410,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     }
 
     /// Rebuild the full transitive closure (`desc`/`anc`) from scratch.
-    /// O(V·(V+E)). Called automatically after `unlink`/`remove_node`/
-    /// `compact_ids`; also call it once after deserializing a graph (the
-    /// closure fields are `#[serde(skip)]`).
+    /// O(V·(V+E)). **Never called automatically**: `unlink`/`remove_node`/
+    /// `compact_ids` only mark the closure stale, and `Graph::new()` starts
+    /// dormant — call this explicitly after those operations, after
+    /// deserializing a graph (the closure fields are `#[serde(skip)]`), or
+    /// whenever the O(1) checks are wanted; until then, constraint checks fall
+    /// back to on-the-fly reachability.
     pub fn rebuild_closure(&mut self) {
         let mut desc: HashMap<Ix, HashSet<Ix>> = HashMap::with_capacity(self.nodes.len());
         let mut anc: HashMap<Ix, HashSet<Ix>> = HashMap::with_capacity(self.nodes.len());
@@ -1585,14 +1598,17 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             .add_parent(origin);
         self.weights.insert((origin, dest), weight);
         // Closure update is also skipped with `unchecked` — it's the dominant
-        // cost during build. Closure will be rebuilt lazily on first query.
+        // cost during build. The closure is NOT rebuilt lazily on first query:
+        // it stays stale until an explicit `rebuild_closure()` call, and
+        // queries fall back to on-the-fly reachability in the meantime.
         #[cfg(not(feature = "unchecked"))]
         if self.update_closure_on_link(origin, dest) {
             self.closure_valid = true;
         }
         #[cfg(feature = "unchecked")]
         {
-            // Mark closure as stale — will be rebuilt on first access
+            // Mark closure as stale — restored only by an explicit
+            // `rebuild_closure()` call.
             self.closure_valid = false;
         }
         Ok(())
@@ -3008,5 +3024,247 @@ mod lot_c_tests {
         assert!(!tr.has_child(N - 2, N));
         // node set preserved
         assert_eq!(tr.all_ids().len(), (N + 1) as usize);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod closure_characterization_tests {
+    //! Characterization tests for the incremental transitive closure
+    //! (`desc` / `anc` / `closure_valid`) — phase 0 of the builder /
+    //! global-validation plan (2026-12-21). They lock the *current* behavior
+    //! before any additive API (builder, transactions) is designed:
+    //! the closure starts dormant, is activated only by an explicit
+    //! `rebuild_closure()`, and `unlink` / `remove_node` / `compact_ids`
+    //! mark it stale **without** rebuilding it (queries then fall back to
+    //! on-the-fly BFS reachability).
+
+    use super::*;
+
+    /// Chain 1 -> 2 -> ... -> n built through the public API.
+    fn chain(n: i64) -> Graph {
+        let mut g: Graph = Graph::new();
+        for id in 1..=n {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        for id in 1..n {
+            g.link(id, id + 1).unwrap();
+        }
+        g
+    }
+
+    #[test]
+    fn new_graph_starts_with_dormant_closure() {
+        let g: Graph = Graph::new();
+        assert!(!g.closure_valid);
+        assert!(g.desc.is_empty());
+        assert!(g.anc.is_empty());
+        let d: Graph = Graph::default();
+        assert!(
+            !d.closure_valid,
+            "Default derives from the same dormant state"
+        );
+    }
+
+    #[test]
+    fn links_alone_do_not_activate_the_incremental_closure() {
+        // From `Graph::new()`, `update_closure_on_link` refuses to run while
+        // the closure is stale, so link-by-link construction never activates
+        // the incremental path: checks keep falling back to BFS.
+        let g = chain(4);
+        assert!(!g.closure_valid, "closure must stay dormant after links");
+        // ... but queries still answer correctly through the BFS fallback.
+        assert!(g.reaches(1, 4));
+        assert!(!g.reaches(4, 1));
+        assert!(g.is_ancestor(1, 3));
+    }
+
+    #[cfg(not(feature = "unchecked"))]
+    #[test]
+    fn explicit_rebuild_activates_the_incremental_path() {
+        let mut g = chain(3);
+        g.rebuild_closure();
+        assert!(g.closure_valid);
+        assert_eq!(g.desc.get(&1).unwrap(), &HashSet::from([2, 3]));
+
+        // A new node keeps the closure fresh (empty entry inserted)...
+        g.add_node(Node::new(4, "n4"));
+        assert!(g.closure_valid);
+        assert!(g.desc.get(&4).unwrap().is_empty());
+
+        // ... and the next link updates the closure incrementally.
+        g.link(3, 4).unwrap();
+        assert!(g.closure_valid);
+        assert_eq!(g.desc.get(&1).unwrap(), &HashSet::from([2, 3, 4]));
+        assert_eq!(g.anc.get(&4).unwrap(), &HashSet::from([1, 2, 3]));
+    }
+
+    #[cfg(feature = "unchecked")]
+    #[test]
+    fn unchecked_link_marks_closure_stale_even_when_fresh() {
+        let mut g = chain(3);
+        g.rebuild_closure();
+        assert!(g.closure_valid);
+        g.add_node(Node::new(4, "n4"));
+        g.link(3, 4).unwrap();
+        assert!(
+            !g.closure_valid,
+            "unchecked links always mark the closure stale"
+        );
+        // BFS fallback still answers correctly.
+        assert!(g.reaches(1, 4));
+    }
+
+    #[test]
+    fn unlink_marks_closure_stale_without_rebuilding() {
+        let mut g = chain(3);
+        g.rebuild_closure();
+        assert!(g.closure_valid);
+
+        g.unlink(1, 2).unwrap();
+        assert!(!g.closure_valid);
+        // The maps are NOT rebuilt: they still hold pre-unlink reachability.
+        assert!(g.desc.get(&1).unwrap().contains(&3), "stale map kept as-is");
+        // Queries fall back to BFS and stay correct.
+        assert!(!g.reaches(1, 3));
+        assert!(g.reaches(2, 3));
+    }
+
+    #[test]
+    fn remove_node_marks_closure_stale_without_rebuilding() {
+        let mut g = chain(3);
+        g.rebuild_closure();
+
+        g.remove_node(2).unwrap();
+        assert!(!g.closure_valid);
+        // desc[1] still lists the removed node 2: the maps are stale.
+        assert!(g.desc.get(&1).unwrap().contains(&2));
+        // BFS fallback: 1 no longer reaches anything.
+        assert!(!g.reaches(1, 2));
+        assert!(!g.reaches(1, 3));
+    }
+
+    #[test]
+    fn compact_ids_marks_closure_stale() {
+        let mut g: Graph = Graph::new();
+        for id in [10, 20, 30] {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(10, 20).unwrap();
+        g.link(20, 30).unwrap();
+        g.rebuild_closure();
+        assert!(g.closure_valid);
+
+        let map = g.compact_ids();
+        assert!(!g.closure_valid);
+        assert_eq!(map.get(&10), Some(&0));
+        // BFS fallback on the renumbered graph.
+        assert!(g.reaches(0, 2));
+        assert!(g.is_ancestor(0, 2));
+    }
+
+    #[test]
+    fn reaches_trusts_the_maps_when_closure_is_marked_fresh() {
+        // Trust boundary: closure_valid = true means the maps are
+        // authoritative, even when they are wrong (hand-crafted here).
+        let mut nodes = HashMap::new();
+        nodes.insert(1, Node::new(1, "n1"));
+        nodes.insert(2, Node::new(2, "n2"));
+        // Real link 1 -> 2 exists in the adjacency...
+        nodes.get_mut(&1).unwrap().add_child(2);
+        nodes.get_mut(&2).unwrap().add_parent(1);
+        let g: Graph = Graph {
+            nodes,
+            weights: HashMap::new(),
+            // ...but the closure maps claim the opposite.
+            desc: HashMap::from([(1, HashSet::from([99])), (2, HashSet::new())]),
+            anc: HashMap::from([(1, HashSet::new()), (2, HashSet::from([99]))]),
+            closure_valid: true,
+            _constraints: PhantomData,
+        };
+        assert!(g.reaches(1, 99), "marked-fresh maps are trusted");
+        assert!(
+            !g.reaches(1, 2),
+            "real link ignored: the maps are authoritative"
+        );
+    }
+
+    #[test]
+    fn deserialized_graph_has_dormant_closure_and_bfs_fallback() {
+        // Characterization: serde_json cannot *serialize* a populated graph
+        // (integer map keys are rejected: "key must be a string"), but it can
+        // *deserialize* one handed string keys.
+        let g = chain(3);
+        assert!(serde_json::to_string(&g).is_err());
+
+        let json = r#"{"nodes":{
+            "1":{"id":1,"name":"n1","alias":null,"created":0,"completed":null,"parents":[],"children":[2]},
+            "2":{"id":2,"name":"n2","alias":null,"created":0,"completed":null,"parents":[1],"children":[3]},
+            "3":{"id":3,"name":"n3","alias":null,"created":0,"completed":null,"parents":[2],"children":[]}
+        },"weights":{}}"#;
+        let mut h: Graph = serde_json::from_str(json).unwrap();
+
+        // serde skips the closure fields: maps come back empty, flag false.
+        assert!(!h.closure_valid);
+        assert!(h.desc.is_empty());
+        assert!(h.anc.is_empty());
+        // Queries still answer correctly via the BFS fallback...
+        assert!(h.reaches(1, 3));
+        assert!(h.is_ancestor(1, 2));
+        // ...until an explicit rebuild restores the O(1) path.
+        h.rebuild_closure();
+        assert!(h.closure_valid);
+        assert_eq!(h.desc.get(&1).unwrap(), &HashSet::from([2, 3]));
+        assert!(h.reaches(1, 3));
+    }
+
+    #[test]
+    fn add_node_silently_replaces_an_existing_id() {
+        let mut g = chain(2); // 1 -> 2
+        g.add_node(Node::new(1, "replaced"));
+
+        // The payload is replaced...
+        assert_eq!(g.get(1).unwrap().name, "replaced");
+        // ...and the adjacency of the old node is lost: 1 no longer lists
+        // child 2, while 2 still lists parent 1 (asymmetric, incoherent).
+        assert!(!g.has_child(1, 2));
+        assert!(g.get(2).unwrap().parents().contains(&1));
+    }
+
+    #[test]
+    fn add_node_on_fresh_closure_resets_the_entry_without_invalidating() {
+        let mut g = chain(2);
+        g.rebuild_closure();
+        assert_eq!(g.desc.get(&1).unwrap(), &HashSet::from([2]));
+
+        g.add_node(Node::new(1, "replaced"));
+        assert!(g.closure_valid, "flag untouched by add_node");
+        assert!(g.desc.get(&1).unwrap().is_empty(), "entry reset to empty");
+        // anc[2] still claims 1 reaches 2 — the maps are now desynchronized
+        // while still marked fresh.
+        assert_eq!(g.anc.get(&2).unwrap(), &HashSet::from([1]));
+    }
+
+    #[test]
+    fn get_mut_bypasses_validation_and_leaves_the_closure_flag_untouched() {
+        let mut g = chain(2); // 1 -> 2
+        g.rebuild_closure();
+        assert!(g.closure_valid);
+
+        // Hand-edit adjacency through get_mut: creates the cycle 1 <-> 2,
+        // bypassing link validation entirely.
+        g.get_mut(2).unwrap().add_child(1);
+        g.get_mut(1).unwrap().add_parent(2);
+
+        // The closure flag is NOT invalidated by get_mut...
+        assert!(g.closure_valid);
+        // ...so the marked-fresh maps are trusted and now give wrong answers.
+        assert!(
+            !g.reaches(2, 1),
+            "stale maps trusted: 2 -> 1 exists but the maps ignore it"
+        );
+        // Structural audits still detect the incoherence.
+        assert!(g.has_back_edge());
+        assert!(!g.check_invariants().is_empty());
     }
 }

@@ -158,3 +158,43 @@ Criterion stocke les estimations par benchmark dans
 `target/criterion/<bench>/new/estimates.json` et
 `<baseline>/estimates.json` — comparer les champs `mean.point_estimate`
 (par ex. avec `jq`).
+
+## Baseline de la politique de closure (phase 0, 2026-12-21)
+
+Baseline de caractérisation de la closure transitive incrémentale
+(`desc`/`anc`/`closure_valid`), mesurée sur la branche
+`test/closure-characterization` avant les chantiers builder / validation
+globale (note de vault 68). Benches : `cargo bench -- closure` (préfixe
+`closure:` dans `benches/bench.rs`), features par défaut vs
+`--features unchecked`. Même machine bruitée que ci-dessus — seuls les grands
+ratios sont significatifs.
+
+| Benchmark (DAG n=1000) | défaut (checked) | `--features unchecked` |
+|---|---|---|
+| build lien par lien, ordre forward | 888 µs | 806 µs |
+| build lien par lien, **ordre inverse** | **82 ms** | 854 µs |
+| `rebuild_closure()` (DAG aléatoire p=0.03) | 176 ms | 179 ms |
+| `validate_new_link`, closure dormante | 22,8 µs | 23,1 µs |
+| `validate_new_link`, closure fraîche | **119 ns** | 117 ns |
+| `is_ancestor`, closure dormante vs fraîche | 23,1 µs vs 23,0 µs | 22,7 µs vs 23,0 µs |
+
+Constats :
+
+- **Le seul consommateur de la closure est la validation de lien**
+  (`Constraints::check_link` via `reaches()`) ; les requêtes publiques comme
+  `is_ancestor` utilisent toujours un BFS à la volée (`reachable()`) et ne
+  bénéficient **pas** d'une closure fraîche (temps identiques ci-dessus).
+- Une closure fraîche rend `validate_new_link` **~190x plus rapide**
+  (22,8 µs → 119 ns) sur une vérification d'atteignabilité profonde.
+- Le coût du build checked est **extrêmement dépendant de l'ordre des liens** :
+  ~0,9 ms en forward (le sous-graphe aval de la destination n'existe pas
+  encore, le BFS de validation est trivial) contre **82 ms en ordre inverse**
+  (~92x). La feature `unchecked` efface la différence (806 vs 854 µs) — son
+  « ~100x plus rapide » ne se matérialise que pour les ordres à validation
+  profonde.
+- `rebuild_closure()` sur un DAG dense n=1000 (p=0.03, ~15k arêtes) coûte
+  **~176 ms** (O(V·(V+E))) — un futur `GraphBuilder` faisant un seul rebuild
+  à `build()` doit le budgéter.
+- Décision (phase 0) : `Graph::default()` **garde `closure_valid = false`**
+  (closure dormante) ; le chemin incrémental reste opt-in via un appel
+  explicite à `rebuild_closure()`.
