@@ -83,7 +83,9 @@ Lacunes restantes, par priorité :
       `centrality` (`betweenness_centrality` + `_normalized`, property-testé
       vs implémentation naïve)*
 - [ ] **Détection de communautés** (Louvain) — flagship networkx/igraph ;
-      prospectives KM Phase 2
+      prospectives KM Phase 2. *Partie 1 faite : score `modularity`
+      (module `community`, projection non orientée) ; Louvain lui-même
+      prévu*
 - [ ] **Documenter la surface `petgraph-compat`** — zéro code :
       `page_rank`, all-pairs (`floyd_warshall`/`johnson`), `bellman_ford`,
       `k_shortest_path`, `all_simple_paths`, isomorphisme VF2, coloring,

@@ -68,6 +68,19 @@
 - Validé par property test contre une implémentation naïve (énumération de
   tous les plus courts chemins) sur des DAG aléatoires seedés.
 
+## Communautés (module `community`)
+
+- `modularity(partition)` : score Q de Newman-Girvan d'une partition
+  utilisateur, calculé sur la **projection non orientée** du graphe
+  (sémantique networkx `modularity` non orienté). Forme communautaire
+  Q = Σ_c [ l_c/m − (d_c/2m)² ], O(V+E). Erreurs structurées
+  (`ModularityError`) si la partition ne couvre pas exactement l'ensemble
+  des nœuds ; graphe sans arêtes → 0.0. Propriétés testées :
+  Q(tout-en-un) = 0, Q(singletons) ≤ 0, et property test contre la formule
+  en double somme sur des DAG aléatoires seedés.
+- Détection de communautés (Louvain) : **prévue** — c'est l'objectif que
+  la modularité maximise ; le score ci-dessus en est la brique de base.
+
 ## Génération aléatoire
 
 - `random_multitree` (Frieze & Pegden, arXiv:2110.08876), `random_dag`

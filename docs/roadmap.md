@@ -79,7 +79,8 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
       IP networks (bottlenecks). *Done: module `centrality`
       (`betweenness_centrality` + `_normalized`, property-tested vs naive)*
 - [ ] **Community detection** (Louvain) — networkx/igraph flagship; KM
-      Phase 2 prospectives
+      Phase 2 prospectives. *Part 1 done: `modularity` score (module
+      `community`, undirected projection); Louvain itself planned*
 - [ ] **Document the `petgraph-compat` surface** — zero code: `page_rank`,
       all-pairs (`floyd_warshall`/`johnson`), `bellman_ford`,
       `k_shortest_path`, `all_simple_paths`, VF2 isomorphism, coloring,

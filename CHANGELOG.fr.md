@@ -10,6 +10,13 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Ajouté
+- *(community)* Ajout de `modularity(partition)` (module `community`) —
+  modularité Q de Newman-Girvan d'une partition utilisateur sur la
+  projection non orientée (sémantique networkx), avec `ModularityError`
+  structurée (nœuds manquants/inconnus) et gestion du graphe sans arêtes.
+  Property-testée contre la formule en double somme sur DAG aléatoires
+  seedés. Brique de base de la détection de communautés Louvain prévue ;
+  partie 1 du chantier communautés du comparatif du 2026-12-21.
 - *(centrality)* Ajout de `betweenness_centrality()` +
   `betweenness_centrality_normalized()` (module `centrality`) — betweenness
   non pondéré orienté de Brandes, O(V·E) ; révèle goulots et hubs

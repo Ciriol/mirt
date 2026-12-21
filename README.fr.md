@@ -43,6 +43,9 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
 - **Centralité de betweenness** (`betweenness_centrality`,
   `betweenness_centrality_normalized`) — Brandes O(V·E), non pondéré orienté :
   révèle goulots et hubs (sémantique networkx/igraph ; petgraph ne l'a pas)
+- **Score de modularité** (`modularity`, module `community`) — Q de
+  Newman-Girvan d'une partition sur la projection non orientée (sémantique
+  networkx) ; brique de base de la détection de communautés Louvain prévue
 - Fonctionnalité `petgraph-compat` : `&Graph` implémente les traits `visit` de
   petgraph, donc tous les algorithmes de petgraph (SCC, tri topologique,
   connectivité, flot max, …) tournent directement sur un multitree contraint

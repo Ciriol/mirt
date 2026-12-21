@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- *(community)* Add `modularity(partition)` (module `community`) —
+  Newman-Girvan modularity Q of a user partition on the undirected
+  projection (networkx semantics), with structured `ModularityError`
+  (missing/unknown nodes) and edgeless-graph handling. Property-tested
+  against the double-sum definition on seeded random DAGs. Building block
+  for the planned Louvain community detection; part 1 of the communities
+  track from the 2026-12-21 library comparison.
 - *(centrality)* Add `betweenness_centrality()` +
   `betweenness_centrality_normalized()` (module `centrality`) — Brandes'
   O(V·E) unweighted directed betweenness; highlights bottlenecks/hubs
