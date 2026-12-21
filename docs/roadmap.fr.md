@@ -40,12 +40,14 @@ autour de minuit (ex. v0.3.0, v0.6.0).
 ### Court terme (v0.14.x)
 - [ ] Stabiliser l'API publique en vue de la v1.0
 - [ ] Compléter la documentation des modules `entropy` et `date`
-- [ ] Audit de sécurité complet avant v1.0 — **lots A et B livrés en v0.14.0**
-      (11 alertes code-scanning corrigées) ; **lot C restant** (milestone v1) :
-      injection XML dans `to_graphml` (issue #12), durcissement de
-      l'échappement `to_dot` ou dismiss (issue #13), complexité exponentielle
-      de `transitive_reduction` (issue #14), validation à la désérialisation
-      + `check_invariants` étendu (issue #15)
+- [ ] Audit de sécurité complet avant v1.0 — **lots A, B et C résolus**
+      (v0.14.0 + PR #18) : 11 alertes corrigées dans les lots A+B ;
+      alerte #4 (injection XML dans `to_graphml`) et alerte #6
+      (`transitive_reduction` exponentielle, désormais polynomiale et
+      ~28 % plus rapide) corrigées dans le lot C ; alerte #5 (`to_dot`)
+      dismissed en faux positif ; issue #15 (`Deserialize` validant)
+      fermée en « not planned » — décision de design à re-arbitrer avant
+      v1.0 si besoin
 - [ ] Quick wins du milestone v1 (issues GitHub) : warnings cargo-deny (#3),
       migration ab_glyph → skrifa (#4, RUSTSEC-2026-0192), arbitrage
       criterion 0.8 vs MSRV 1.89 (#5)
