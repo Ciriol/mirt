@@ -223,6 +223,9 @@ de panic sur graphe importé incohérent. 53 tests.
   **665 ms → ~56 ms** (petgraph 10,1 ms, daggy 10,3 ms).
 - **Historique des benchmarks version par version** (évolution, pas classement)
   sur le wiki : https://github.com/Ciriol/mirt/wiki/Benchmarks
+- **Impact perfs des correctifs de l'audit de sécurité** (lots A+B) et mesures
+  du follow-up d'optimisation : [docs/benchmarks.fr.md](docs/benchmarks.fr.md)
+  ([EN](docs/benchmarks.md))
 - Gates CI : `fmt --check`, `clippy -D warnings`, tests (dont property test),
   MSRV 1.89, **cargo-deny** (licences/bans), **cargo-audit** (RustSec),
   **cargo-semver-checks**, couverture via cargo-llvm-cov.
