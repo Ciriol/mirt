@@ -10,6 +10,13 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Ajouté
+- *(centrality)* Ajout de `betweenness_centrality()` +
+  `betweenness_centrality_normalized()` (module `centrality`) — betweenness
+  non pondéré orienté de Brandes, O(V·E) ; révèle goulots et hubs
+  (sémantique networkx/igraph ; petgraph ne l'a pas). Property-testé contre
+  une énumération naïve de tous les plus courts chemins sur DAG aléatoires
+  seedés. Comble la lacune n°1 du comparatif bibliothèques du 2026-12-21
+  (roadmaps FR/EN).
 - *(examples)* Ajout de `examples/cidr_lpm.rs` + `examples/demos/cidr.rs`
   partagé — démo d'analyse de réseaux IP : table de routage CIDR modélisée
   en arbre d'inclusion de préfixes sur `Graph<Multitree>` (payload

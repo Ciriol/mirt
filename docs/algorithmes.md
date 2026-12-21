@@ -56,6 +56,18 @@
 - `immediate_dominators`, `dominator_chain`, `dominates` (Cooper-Harvey-Kennedy
   2001, itératif sur le reverse post-ordre)
 
+## Centralité de betweenness (module `centrality`)
+
+- `betweenness_centrality` : score brut de chaque nœud — somme, sur toutes
+  les paires ordonnées (s, t), de la fraction des plus courts chemins s→t
+  passant par le nœud (algorithme de Brandes 2001, O(V·E), non pondéré
+  orienté ; sémantique networkx `betweenness_centrality` / igraph
+  `betweenness`). Révèle goulots (réseaux) et hubs (KM).
+- `betweenness_centrality_normalized` : variante normalisée par
+  `(n-1)(n-2)` (défaut networkx pour les graphes orientés).
+- Validé par property test contre une implémentation naïve (énumération de
+  tous les plus courts chemins) sur des DAG aléatoires seedés.
+
 ## Génération aléatoire
 
 - `random_multitree` (Frieze & Pegden, arXiv:2110.08876), `random_dag`

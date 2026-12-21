@@ -8,7 +8,8 @@
 //!
 //! This crate provides the in-memory model ([`model::Graph`]), the query /
 //! manipulation / validation algorithms, weighted shortest paths
-//! ([`shortest_path`]: Dijkstra / A*), dominators ([`dominators`]), a random
+//! ([`shortest_path`]: Dijkstra / A*), dominators ([`dominators`]), betweenness
+//! centrality ([`centrality`]: Brandes), a random
 //! multitree generator ([`random`]) and date helpers ([`date`]). It is a
 //! general-purpose library: `Graph<C = Multitree, N = Node, E = ()>` is generic
 //! over the link constraints, the node payload ([`model::NodeData`]) and the
@@ -33,6 +34,7 @@
 //! ```
 
 pub mod builder;
+pub mod centrality;
 pub mod constraints;
 pub mod date;
 pub mod dominators;
