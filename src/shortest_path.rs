@@ -191,9 +191,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             };
             if let Some(n) = self.get(u) {
                 for &v in n.children() {
-                    if self.get(v).is_none() {
-                        continue; // dangling child id: ignore, never panic
-                    }
+                    // No per-edge dangling guard here: on an incoherent graph
+                    // a dangling child id may enter `dist`/`pred`, but (a) the
+                    // end selection below filters to real nodes, and (b)
+                    // predecessor values are always origins taken from
+                    // `order` (real nodes), so the reconstructed chain from a
+                    // real end only contains real nodes. Note: the `cost`
+                    // closure may then be called with an unknown id —
+                    // incoherent graphs already yield meaningless results.
                     let nd = du + cost(u, v);
                     let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
                     if better {
@@ -203,7 +208,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 }
             }
         }
-        let (&end, &total) = dist.iter().max_by(|a, b| a.1.total_cmp(b.1))?;
+        // End selection restricted to real nodes: on an incoherent graph a
+        // dangling child id may have received a dist entry above, but it must
+        // not become the path endpoint (O(V) filter instead of an O(E)
+        // per-edge guard).
+        let (&end, &total) = dist
+            .iter()
+            .filter(|(id, _)| self.nodes().contains_key(id))
+            .max_by(|a, b| a.1.total_cmp(b.1))?;
         let mut path = vec![end];
         let mut cur = end;
         // Bounded reconstruction: a simple path cannot visit more nodes than
@@ -252,9 +264,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             };
             if let Some(n) = self.get(u) {
                 for &v in n.children() {
-                    if self.get(v).is_none() {
-                        continue; // dangling child id: ignore, never panic
-                    }
+                    // No per-edge dangling guard (see `dag_longest_path`):
+                    // phantom dist entries are filtered out at the max below.
                     let nd = du + cost(u, v);
                     let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
                     if better {
@@ -263,12 +274,18 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 }
             }
         }
-        dist.values().copied().fold(None, |best, d| {
-            Some(match best {
-                Some(b) if b >= d => b,
-                _ => d,
+        // Max restricted to real nodes: a dangling child id may have received
+        // a dist entry above but must not win the maximum (O(V) filter
+        // instead of an O(E) per-edge guard).
+        dist.iter()
+            .filter(|(id, _)| self.nodes().contains_key(id))
+            .map(|(_, &d)| d)
+            .fold(None, |best, d| {
+                Some(match best {
+                    Some(b) if b >= d => b,
+                    _ => d,
+                })
             })
-        })
     }
 
     /// Longest path reading the **stored edge weights** directly (`E: Into<f64>`),
