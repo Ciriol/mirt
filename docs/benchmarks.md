@@ -5,7 +5,11 @@
 Inline micro-benchmarks live in `benches/bench.rs` (Criterion,
 `cargo bench --bench bench`). Cross-library wall-clock history (hyperfine,
 version-by-version) is on the wiki:
-[Benchmarks](https://github.com/Ciriol/mirt/wiki/Benchmarks).
+[Benchmarks](https://github.com/Ciriol/mirt/wiki/Benchmarks) — the
+reproducible harness behind those comparisons lives in
+[`examples/crosslib/`](../examples/crosslib/README.md) (same graph, same
+workloads, functional checksums verified across libraries; method and
+caveats documented in its README).
 
 This page documents the **performance impact of the security-audit fixes**
 (lots A + B, released in v0.14.0) and the **follow-up optimization** (PR #16,

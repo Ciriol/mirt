@@ -4,3 +4,6 @@ Cargo.lock
 # Local tool artifact: Codegraph MCP index (blocks cargo publish dirty-check
 # and would otherwise be packaged to crates.io)
 .codegraph/
+
+# Generated edge lists for the cross-lib benchmark harness (examples/crosslib)
+/edges*.txt
