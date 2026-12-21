@@ -68,6 +68,36 @@ autour de minuit (ex. v0.3.0, v0.6.0).
 - [ ] Bindings Python (PyO3/maturin) : coût analysé le 2026-12-20, reporté —
       à revisiter après la v1.0
 
+### Comparatif bibliothèques — lacunes restantes (audit 2026-12-21)
+
+Croisement de mirt master (106 fn publiques) avec petgraph 0.8 (vérifié
+dans le registry cargo), networkx 3.x, igraph et rustworkx. 11 mécanismes
+de l'audit du 2026-12-20 sont désormais livrés (`remove_node`,
+`dag_longest_path`, `topological_generations`, closure transitive, tri
+topo lexicographique, `edge_weight_mut`, exports DOT/GraphML/JSON…).
+Lacunes restantes, par priorité :
+
+- [ ] **Centralité de betweenness** (Brandes O(V·E)) — lacune n°1 vs
+      networkx/igraph ; petgraph ne l'a pas non plus → différenciant.
+      Sert le KM (hubs) et les réseaux IP (goulots).
+- [ ] **Détection de communautés** (Louvain) — flagship networkx/igraph ;
+      prospectives KM Phase 2
+- [ ] **Documenter la surface `petgraph-compat`** — zéro code :
+      `page_rank`, all-pairs (`floyd_warshall`/`johnson`), `bellman_ford`,
+      `k_shortest_path`, `all_simple_paths`, isomorphisme VF2, coloring,
+      cliques maximales, SCC/condensation, MST, matching, max flow,
+      arbre de Steiner, points d'articulation… déjà exécutables sur
+      `&Graph` via la feature, mais invisibles dans les docs aujourd'hui
+- [ ] k-core / degeneracy + coefficient de clustering — petits, classiques
+- [ ] Readers (import GraphML / node-link JSON) — pour l'import de
+      données réelles
+- [ ] Structurel, seulement sur besoin réel : multi-arêtes (petgraph
+      `Graph` les supporte, mirt non), no_std/rayon, GraphMap à clé
+      payload, layouts
+
+Hors périmètre par design (routeur d'import → petgraph pour le cyclique) :
+SCC/condensation/feedback-arc-set sur graphes cycliques.
+
 ### Domaines cibles d'import (veille 2026-12-20, mise à jour le soir même)
 
 Par facilité d'implémentation :

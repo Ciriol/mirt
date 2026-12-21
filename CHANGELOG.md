@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `evcxr_display()`). Documented in `docs/exemples.md` and READMEs.
 
 ### Changed
+- *(docs)* Add a « Library comparison — remaining gaps » section to the
+  roadmaps (EN/FR), audit 2026-12-21: mirt master cross-checked against
+  petgraph 0.8 (verified in the cargo registry), networkx, igraph and
+  rustworkx — 11 audit mechanisms now delivered, remaining gaps prioritized
+  (betweenness centrality, Louvain communities, petgraph-compat surface
+  docs, k-core/clustering, readers, structural items).
 - *(binder)* Slim the demo Docker image (`binder/Dockerfile` +
   `binder/Dockerfile.base`): no dev-profile debuginfo
   (`CARGO_PROFILE_DEV_DEBUG=0`), incremental artifacts and cargo registry
