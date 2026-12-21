@@ -1,2 +1,6 @@
 target/
 Cargo.lock
+
+# Local tool artifact: Codegraph MCP index (blocks cargo publish dirty-check
+# and would otherwise be packaged to crates.io)
+.codegraph/
