@@ -150,3 +150,41 @@ cargo bench --bench bench -- --baseline v0130 \
 Criterion stores per-benchmark estimates in `target/criterion/<bench>/new/estimates.json`
 and `<baseline>/estimates.json` — compare the `mean.point_estimate` fields
 (e.g. with `jq`).
+
+## Closure policy baseline (phase 0, 2026-12-21)
+
+Characterization baseline for the incremental transitive closure
+(`desc`/`anc`/`closure_valid`), measured on branch
+`test/closure-characterization` before the builder / global-validation work
+(vault note 68). Benches: `cargo bench -- closure` (prefix `closure:` in
+`benches/bench.rs`), default features vs `--features unchecked`.
+Same noisy machine as above — only large ratios are meaningful.
+
+| Benchmark (n=1000 DAG) | default (checked) | `--features unchecked` |
+|---|---|---|
+| build link-by-link, forward order | 888 µs | 806 µs |
+| build link-by-link, **reverse order** | **82 ms** | 854 µs |
+| `rebuild_closure()` (random DAG p=0.03) | 176 ms | 179 ms |
+| `validate_new_link`, dormant closure | 22.8 µs | 23.1 µs |
+| `validate_new_link`, fresh closure | **119 ns** | 117 ns |
+| `is_ancestor`, dormant vs fresh closure | 23.1 µs vs 23.0 µs | 22.7 µs vs 23.0 µs |
+
+Findings:
+
+- **The closure's only consumer is link validation** (`Constraints::check_link`
+  via `reaches()`); public queries such as `is_ancestor` always use on-the-fly
+  BFS (`reachable()`) and do **not** benefit from a fresh closure (identical
+  timings above).
+- A fresh closure makes `validate_new_link` **~190x faster** (22.8 µs → 119 ns)
+  on a deep reachability check.
+- The checked build cost is **extremely order-dependent**: ~0.9 ms forward
+  (the destination's forward subgraph does not exist yet, so validation BFS is
+  trivial) vs **82 ms in reverse order** (~92x). The `unchecked` feature erases
+  the difference (806 vs 854 µs) — its "~100x faster build" claim only
+  materializes for deep-validation orders.
+- `rebuild_closure()` on a dense-ish n=1000 DAG (p=0.03, ~15k edges) costs
+  **~176 ms** (O(V·(V+E))) — a future `GraphBuilder` doing one rebuild at
+  `build()` must budget for it.
+- Decision (phase 0): `Graph::default()` **keeps `closure_valid = false`**
+  (dormant closure); the incremental path stays opt-in via an explicit
+  `rebuild_closure()` call.
