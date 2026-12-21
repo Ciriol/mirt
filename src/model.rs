@@ -243,6 +243,14 @@ pub enum LinkError<Ix: IndexType = i64> {
 /// `E` the edge weight type (default: `()`, i.e. unweighted). A general-purpose
 /// use can plug its own payload and weights:
 /// `Graph<Multitree, MyPayload, f64>`.
+///
+/// **Security note (deserialization)**: `Deserialize` is derived without
+/// validation — nodes, links and weights are rebuilt as-is. When importing
+/// **untrusted** input, call [`Graph::check_invariants`] (and
+/// [`Graph::rebuild_closure`]) after deserializing. All algorithms are
+/// hardened against incoherent graphs since v0.14.0 (no panic, no unbounded
+/// loop or recursion — security audit lots A+B), so a non-validated import
+/// cannot crash or hang the process; it can only yield meaningless results.
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(bound(
     serialize = "N: serde::Serialize, E: serde::Serialize, Ix: serde::Serialize",
@@ -607,6 +615,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// path between comparable nodes, Kirsh CHI'94), so the result has length
     /// 0 or 1; this function doubles as a path-query validation tool.
     /// Ref: arXiv:2208.04216 (learning multitrees with path queries).
+    ///
+    /// **Caveat**: on a general DAG (`Graph<Dag>` or an unvalidated import)
+    /// the number of paths can be **exponential** in the graph size (stacked
+    /// diamonds) — prefer [`Graph::is_ancestor`] when only existence matters.
     #[must_use]
     pub fn paths_between(&self, a: Ix, b: Ix) -> Vec<Vec<Ix>> {
         let mut paths = Vec::new();
@@ -1128,6 +1140,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     ///
     /// The output can be rendered with `dot -Tsvg graph.dot -o graph.svg`.
     /// O(V + E).
+    ///
+    /// **Payload requirement**: the `Debug` implementation must escape double
+    /// quotes and backslashes (satisfied by `derive(Debug)` and the default
+    /// [`Node`] payload) — labels are embedded in DOT double-quoted strings,
+    /// and DOT un-escapes `\"`. A custom payload whose `Debug` does not
+    /// escape quotes could break out of the string; this is the caller's
+    /// responsibility (code-scanning alert #5 dismissed as false positive
+    /// for the default payload).
     #[must_use]
     pub fn to_dot(&self) -> String
     where
@@ -1165,10 +1185,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     }
 
     /// Export the graph in GraphML format (XML-based graph exchange standard).
-    /// Node labels use the payload's `Debug` representation.
+    /// Node labels use the payload's `Debug` representation, XML-escaped.
     ///
     /// GraphML is supported by Gephi, yEd, Cytoscape, and many graph tools.
     /// O(V + E).
+    ///
+    /// Labels and ids are XML-escaped (`&`, `<`, `>` in content, plus `"` in
+    /// attribute values): a payload whose `Debug` output contains XML markup
+    /// cannot inject elements into the export (code-scanning alert #4).
     #[must_use]
     pub fn to_graphml(&self) -> String
     where
@@ -1184,8 +1208,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         for id in &ids {
             if let Some(node) = self.get(*id) {
                 out.push_str(&format!(
-                    "    <node id=\"{}\">\n      <data key=\"label\">{:?}</data>\n    </node>\n",
-                    id, node
+                    "    <node id=\"{}\">\n      <data key=\"label\">{}</data>\n    </node>\n",
+                    escape_xml_attr(&id.to_string()),
+                    escape_xml_content(&format!("{:?}", node))
                 ));
             }
         }
@@ -1194,7 +1219,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 for &child in node.children() {
                     out.push_str(&format!(
                         "    <edge source=\"{}\" target=\"{}\"/>\n",
-                        id, child
+                        escape_xml_attr(&id.to_string()),
+                        escape_xml_attr(&child.to_string())
                     ));
                 }
             }
@@ -1255,6 +1281,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// removes redundant edges. Useful as a test invariant:
     /// `assert_eq!(g, g.transitive_reduction())`.
     /// Ref: Kirsh CHI'94 (no diamond ⟺ unique path).
+    ///
+    /// An edge `id -> c` is redundant iff another child `w` of `id` reaches
+    /// `c` — checked with a reachability query (early-exit BFS), **not** by
+    /// enumerating paths: `paths_between` materializes all paths, which is
+    /// exponential (2^k) on stacked diamonds of a general DAG (code-scanning
+    /// alert #6). This keeps the reduction polynomial on any input.
     #[must_use]
     pub fn transitive_reduction(&self) -> Graph<C, N, E, Ix>
     where
@@ -1269,9 +1301,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         }
         for (&id, n) in &self.nodes {
             for &c in n.children() {
-                // keep edge id->c only if no other path id->...->c exists
-                let others = self.paths_between(id, c);
-                let redundant = others.iter().any(|p| p.len() > 2);
+                // keep edge id->c only if no other path id->...->c exists,
+                // i.e. no other child w of id reaches c
+                let redundant = n.children().iter().any(|&w| w != c && self.reachable(w, c));
                 if !redundant {
                     if let Some(w) = self.weights.get(&(id, c)) {
                         let _ = out.link_weighted(id, c, w.clone());
@@ -2047,6 +2079,21 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
             }
         }
     }
+}
+
+/// Escape XML special characters in element content: `&`, `<`, `>`.
+/// `&` must be replaced first so the entities introduced by the later
+/// replacements are not re-escaped.
+fn escape_xml_content(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// Escape XML special characters in attribute values: content escapes plus
+/// `"` (attributes are double-quoted in the GraphML export).
+fn escape_xml_attr(s: &str) -> String {
+    escape_xml_content(s).replace('"', "&quot;")
 }
 
 /// Strict `YYYY-MM-DD` calendar date check (date node names).
@@ -2871,5 +2918,83 @@ mod lot_b_regression_tests {
         let result = g.dag_longest_path(None, |_, _| 1.0);
         assert!(result.is_some());
         assert!(result.unwrap().0.len() <= 3); // bounded, no infinite loop
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod lot_c_tests {
+    //! Regression tests for code-scanning audit lot C (alerts #4, #6).
+    use super::*;
+    use crate::constraints::Dag;
+
+    /// Alert #4: a payload whose Debug output contains XML markup must not
+    /// inject elements into the GraphML export.
+    #[test]
+    fn to_graphml_escapes_xml_entities() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "\"><script>alert(1)</script>&"));
+        g.add_node(Node::new(2, "plain"));
+        g.link(1, 2).unwrap();
+
+        let xml = g.to_graphml();
+        assert!(xml.contains("&lt;script&gt;"), "xml: {xml}");
+        assert!(xml.contains("&amp;"), "xml: {xml}");
+        assert!(!xml.contains("<script>"), "xml: {xml}");
+        assert!(!xml.contains("</script>"), "xml: {xml}");
+        // the plain node and the edge are still exported
+        assert!(xml.contains("<node id=\"2\">"));
+        assert!(xml.contains("<edge source=\"1\" target=\"2\"/>"));
+    }
+
+    /// Alert #6: on a general DAG, a transitive edge must be dropped while
+    /// essential edges are kept (reachability-based reduction).
+    #[test]
+    fn transitive_reduction_drops_transitive_edge_on_dag() {
+        let mut g: Graph<Dag> = Graph::new();
+        for id in 1..=4 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(1, 3).unwrap();
+        g.link(2, 4).unwrap();
+        g.link(3, 4).unwrap();
+        g.link(1, 4).unwrap(); // transitive: 1->2->4 and 1->3->4 exist
+
+        let tr = g.transitive_reduction();
+        assert!(!tr.has_child(1, 4), "transitive edge must be dropped");
+        assert!(tr.has_child(1, 2));
+        assert!(tr.has_child(1, 3));
+        assert!(tr.has_child(2, 4));
+        assert!(tr.has_child(3, 4));
+    }
+
+    /// Alert #6: stacked skip-edges make the number of paths between two
+    /// nodes exponential (Fibonacci). The old path-enumerating reduction
+    /// materialized all of them; the reachability-based one stays polynomial.
+    /// Chain v0..v30 with edges i->i+1 and i->i+2: ~F(30) ~ 832k paths from
+    /// v0 to v30 — the old code would take seconds to minutes here.
+    #[test]
+    fn transitive_reduction_exponential_paths_terminates() {
+        const N: i64 = 30;
+        let mut g: Graph<Dag> = Graph::new();
+        for id in 0..=N {
+            g.add_node(Node::new(id, format!("v{id}")));
+        }
+        for i in 0..N {
+            g.link(i, i + 1).unwrap();
+            if i + 2 <= N {
+                g.link(i, i + 2).unwrap();
+            }
+        }
+
+        let tr = g.transitive_reduction();
+        // skip-edges are transitive (i->i+1->i+2), chain edges are essential
+        assert!(tr.has_child(0, 1));
+        assert!(!tr.has_child(0, 2), "skip edge must be dropped");
+        assert!(tr.has_child(N - 1, N));
+        assert!(!tr.has_child(N - 2, N));
+        // node set preserved
+        assert_eq!(tr.all_ids().len(), (N + 1) as usize);
     }
 }
