@@ -7,7 +7,7 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 🇬🇧 [English version](CHANGELOG.md)
 
-## [Unreleased]
+## [0.16.0] — 2026-12-21
 
 ### Ajouté
 - *(community)* Ajout de `modularity(partition)` (module `community`) —

@@ -2,7 +2,7 @@
 
 > 🇫🇷 **Français** · 🇬🇧 [English README](../README.md) · [Wiki bilingue](https://github.com/Ciriol/mirt/wiki)
 
-**mirt-core** (v0.15.0) est une bibliothèque Rust pour **multitrees à
+**mirt-core** (v0.16.0) est une bibliothèque Rust pour **multitrees à
 contraintes** : un DAG dont le sous-graphe atteignable depuis chaque sommet
 induit un arbre — pas de cycles, pas de « diamants », un unique chemin dirigé
 entre deux nœuds comparables (Furnas & Zacks, CHI'94 ; Kirsh, CHI'94).
@@ -18,6 +18,14 @@ par opération) et **transactions atomiques** (`Graph::transaction()`, MVP
 clone-on-write, atomicité closure comprise) — plan d'intégration issu de
 l'analyse Radiate, détails dans les [benchmarks](benchmarks.fr.md) et le
 [CHANGELOG](../CHANGELOG.fr.md).
+
+Depuis v0.16.0 : **démo réseaux IP** (`examples/cidr_lpm.rs` — table de
+routage CIDR en arbre d'inclusion de préfixes sur `Graph<Multitree>`, plus
+longue correspondance de préfixe par descente d'arbre, helpers de données :
+`FromStr`, anatomie de subnet, `subnets()`, `summarize()`), **centralité de
+betweenness** (`betweenness_centrality`, Brandes O(V·E)) et **score de
+modularité** (`modularity`, module `community`, projection non orientée) —
+lacunes comblées du comparatif bibliothèques du 2026-12-21 (roadmaps).
 
 ## Sommaire
 

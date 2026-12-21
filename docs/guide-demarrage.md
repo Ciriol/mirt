@@ -6,9 +6,9 @@
 
 ```toml
 [dependencies]
-mirt-core = "0.15"
+mirt-core = "0.16"
 # pour faire tourner les algorithmes de petgraph sur un &Graph :
-mirt-core = { version = "0.15", features = ["petgraph-compat"] }
+mirt-core = { version = "0.16", features = ["petgraph-compat"] }
 ```
 
 ## Premier multitree
