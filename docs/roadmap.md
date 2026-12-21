@@ -32,15 +32,10 @@ Project roadmap. Last updated: 2026-12-21.
 Dates above are local publication dates (CET, UTC+1) — crates.io displays UTC
 dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
 
-## In Progress 🚧
-
-- [ ] Complete documentation for `entropy` and `date` modules (code delivered in v0.8.0, not yet covered in `docs/`)
-
 ## Planned Next Steps 📋
 
 ### Short term (v0.15.x)
 - [ ] Stabilize public API in preparation for v1.0
-- [ ] Complete documentation for `entropy` and `date` modules
 - [ ] Full security audit before v1.0 — **lots A, B and C resolved**
       (v0.14.0 + PR #18): 11 alerts fixed in lots A+B; alert #4 (XML
       injection in `to_graphml`) and alert #6 (exponential

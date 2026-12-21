@@ -17,7 +17,17 @@
 - `link` / `link_weighted` / `unlink` (validation par `C` à chaque lien)
 - `remove_node` (supprime le nœud + ses liens incidents ; ids stables, aucune
   re-validation nécessaire) et `compact_ids` (renumérotation dense `0..n`,
-  renvoie l'ancienne carte old -> new)
+  renvoie l'ancienne carte old -> new) ; `try_compact_ids` (v0.15.0) :
+  variante stricte qui refuse les graphes incohérents (`ValidationError` sur
+  la première incohérence) au lieu de renuméroter silencieusement
+- `GraphBuilder` (v0.15.0) : construction par lot déclarative — journal
+  d'opérations typées, références avant déclaration permises, validation
+  différée **fail-closed** au `build()` (jamais de graphe invalide renvoyé ;
+  `BuildError` = index de l'opération fautive + témoin)
+- `Graph::transaction()` (v0.15.0) : modifications atomiques par
+  clone-on-write — opérations validées sur la copie de travail, `commit()`
+  infaillible, `commit_with(validateur)` conditionnel (ex. `validate_global`),
+  drop sans commit = rollback
 - `duplicate_subtree`, `induced_subtree`, `filter`, `diff_subtrees`, `meld`
   (confluent, Demaine et al. — `UniquePath` seulement)
 
@@ -25,6 +35,11 @@
 
 - `check_invariants` (`UniquePath`), `has_back_edge`, `has_diamond`,
   `topological_order`, `transitive_reduction`
+- `validate_global` (v0.15.0) : validation du graphe **entier** — structure
+  (cohérence clé/charge utile, adjacency symétrique, poids orphelins,
+  acyclicité) puis `C::check_global` via le trait `GlobalConstraints`
+  (`Multitree` y détecte les diamants) ; erreurs `ValidationError` à témoins
+  structurés, ordre déterministe
 - `canonical_hash` (WL itéré), `canonical_hash_fast` (1 passe AHU, ~465× plus
   rapide à n=1000), `dfs_sequence_hash` — invariants sous renumérotation des ids
   et réordonnancement des enfants
@@ -54,15 +69,38 @@
 connectivité, flot max, export DOT, …) tournent directement sur un multitree
 contraint.
 
+## Entropie structurelle (module `entropy`, v0.8.0)
+
+Mesures de Shannon H(X) = −Σ p·log2 p (Shannon 1948 — voir
+[references.md](references.md)) sur les distributions de degrés du graphe :
+
+- `out_degree_entropy` / `in_degree_entropy` : entropie (bits) des
+  distributions de degrés sortants / entrants — 0 pour un graphe régulier,
+  max pour une distribution uniforme
+- `normalized_in_degree_entropy` : H divisé par log2(n), entre 0 et 1 —
+  comparable entre graphes de tailles différentes
+- `random_walk_entropy_rate(iterations)` : taux d'entropie (bits/étape)
+  d'une marche aléatoire sur le graphe, estimé par simulation
+
 ## Domaine (payload `Node` par défaut)
 
 - `status` / `backprop` (propagation de complétion), `sort_children`
-- module `date` : parsing/formatage `YYYY-MM-DD`, bornes de journée
-  (convention grit : le jour commence à 4 h du matin)
+- module `date` (v0.8.0) : parsing/formatage strict `YYYY-MM-DD`
+  (`parse_date` / `format_date`), dates floues façon GEDCOM/Gramps
+  (`DateRange` + `parse_date_flexible` : ABT/BEF/AFT/BET..AND/FROM..TO),
+  bornes de journée (`day_bounds` — convention grit : le jour commence à 4 h
+  du matin), horodatage local (`today`, `now_timestamp`, `ts_to_local`,
+  `format_ts_local`). Helper opt-in, sans contrainte structurelle ; la règle
+  « un nœud date ne peut pas recevoir de parent » vit dans le combinateur
+  `DateRooted<C>` (v0.5.0)
 
-## Performances connues (session 2026-12-18, v0.3.0/0.4.0)
+## Performances connues (historique v0.3.0/0.4.0, session 2026-12-18)
 
-Voir le [wiki — Benchmarks](https://github.com/Ciriol/mirt/wiki/Benchmarks) :
-`validate_new_link` clone le graphe par lien (~1 ms à n=600),
-`transitive_reduction` ~2,9 s et `random_multitree` ~11,7 s à n=1000 — points
-chauds suivis dans la [feuille de route](roadmap.md).
+Ces mesures datent des v0.3/0.4 et sont conservées pour l'historique ; les
+baselines à jour (v0.15.0 : closure dormante, `GraphBuilder`, transactions)
+sont dans [benchmarks.md](benchmarks.md). Voir aussi le
+[wiki — Benchmarks](https://github.com/Ciriol/mirt/wiki/Benchmarks) :
+`validate_new_link` clonait le graphe par lien (~1 ms à n=600 — supprimé en
+v0.7.0 au profit de vérifications d'atteignabilité locales),
+`transitive_reduction` ~2,9 s et `random_multitree` ~11,7 s
+à n=1000 — points chauds suivis dans la [feuille de route](roadmap.md).

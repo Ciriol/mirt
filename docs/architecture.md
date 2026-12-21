@@ -1,7 +1,7 @@
 # Architecture et contraintes 🇫🇷
 
 > 🇫🇷 **Français** · 🇬🇧 [English](../README.md) · retour à l'[index](README.md)
-> À jour v0.5.1 (2026-12-15).
+> À jour v0.15.0 (2026-12-21).
 
 ## `Graph<C: Constraints = Multitree, N = Node, E = (), Ix: IndexType = i64>` (v0.6.0)
 
@@ -66,3 +66,36 @@ stricte/générale est formalisée par arXiv:2511.07965.
 `Graph.nodes` est **privé** : les invariants ne peuvent plus être violés par
 mutation directe de la map. Lecture via `nodes()` ; écriture uniquement via
 `link`/`unlink`/`add_node` (validés).
+
+## Construction différée, validation globale et transactions (v0.15.0)
+
+Trois modules issus du plan d'intégration « Radiate » (PR #20–#23) :
+
+- **`src/validation.rs` — `validate_global` + `GlobalConstraints`** :
+  `Graph::validate_global()` vérifie la structure complète (cohérence
+  clé/charge utile, adjacency symétrique, poids orphelins, acyclicité) puis
+  délègue à `C::check_global` — `Multitree` y détecte les diamants
+  (`find_diamond`), `Dag` se contente de l'acyclicité. Les erreurs
+  `ValidationError` portent des **témoins structurés** (nœuds/arêtes fautifs,
+  ordre déterministe).
+- **`src/builder.rs` — `GraphBuilder<C, N, E, Ix>`** : construction
+  déclarative par journal d'opérations typées (`BuildOp`). Les liens peuvent
+  référencer des nœuds déclarés plus tard (les nœuds sont appliqués d'abord,
+  puis les liens, dans l'ordre du journal). `build()` matérialise le graphe
+  via des primitives brutes internes — **sans validation incrémentale par
+  lien** pendant l'accumulation — puis garantit la validité par
+  `validate_global` avant de renvoyer quoi que ce soit : **fail-closed**, un
+  graphe invalide n'est jamais exposé. `BuildError` porte l'index de
+  l'opération fautive et le `ValidationError` associé. `build_with_closure`
+  reconstruit en outre la closure incrémentale (opt-in, O(V·(V+E)) — voir
+  [benchmarks](benchmarks.md)).
+- **`src/transaction.rs` — `Graph::transaction()`** : transaction atomique par
+  **clone-on-write**. Les opérations (`add_node`, `link`, `link_weighted`,
+  `unlink`, `remove_node`) sont validées une par une sur la copie de travail ;
+  `commit()` est infaillible, `commit_with(validateur)` n'applique la copie
+  que si le validateur l'accepte (ex. `validate_global` — garantie graphe
+  entier en plus des vérifications par opération), sinon l'original reste
+  strictement inchangé. Drop sans commit = rollback (nœuds, poids, adjacency
+  et closure incrémentale préservés). `try_compact_ids()` (variante stricte de
+  `compact_ids`) refuse les graphes incohérents (`ValidationError` sur la
+  première incohérence trouvée) au lieu de renuméroter silencieusement.
