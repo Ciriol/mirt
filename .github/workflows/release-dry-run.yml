@@ -5,6 +5,12 @@ on:
   push:
     branches: [master]
 
+# Permissions explicites (CodeQL actions/missing-workflow-permissions) :
+# lecture seule — release-plz update en dry-run n'écrit rien de distant
+# (publish/tag/release désactivés dans release-plz.toml, aucun token utilisé).
+permissions:
+  contents: read
+
 # ==========================================================================
 # Aperçu du prochain bump de version via release-plz — SANS effet de bord.
 #
