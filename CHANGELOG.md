@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 🇫🇷 [Version française](CHANGELOG.fr.md)
 
+## [0.14.1] — 2026-12-21
+
+### Fixed
+- *(model)* Security audit lot C — XML escaping, polynomial transitive_reduction (alerts #4, #6)
+
+Security audit lot C (PR #18), completing the 14-alert code-scanning
+audit started in v0.14.0:
+
+- **`to_graphml` XML injection (alert #4, CWE-91)**: labels and ids are
+  now XML-escaped (`&`, `<`, `>` in content, plus `"` in attributes) — a
+  payload whose `Debug` output contains XML markup can no longer inject
+  elements into the GraphML export.
+- **`transitive_reduction` exponential complexity (alert #6, CWE-407)**:
+  redundancy is now decided by a reachability query (early-exit BFS)
+  instead of enumerating all paths — polynomial on any input instead of
+  exponential (2^k) on stacked diamonds of a general DAG. Same semantics
+  on valid graphs, and ~28% faster on the n=1000 benchmark (140 ms →
+  102 ms).
+- Alert #5 (`to_dot`) dismissed as false positive for the default payload
+  (constraint documented in the doc-comment); issue #15 (validating
+  `Deserialize`) closed as not planned — a security note in the `Graph`
+  doc now recommends calling `check_invariants()` after deserializing
+  untrusted input.
+
+### Changed
+- *(shortest_path)* Recover security-guard overhead on longest paths
+- *(model)* Remove Kahn done-set — the indeg map carries the traversal state
+- *(shortest_path)* Filter phantom endpoints at end selection instead of per-edge guard
+
+Performance follow-ups (PR #16, #19) recovering the constant-factor cost
+of the v0.14.0 security guards, without weakening any guarantee (all
+regression tests pass). Measured against the v0.13.0 baseline: every
+benchmark is now **at or below the pre-fixes baseline** (within the ±5%
+noise band), and `dag_longest_path_weighted` is **63% faster** than
+before any fix. Details: [docs/benchmarks.md](docs/benchmarks.md).
+No public API change (cargo-semver-checks: 208/208 checks pass).
+Behavior differences remain confined to incoherent inputs (documented in
+doc-comments); valid graphs are unchanged.
+
+### Documentation
+- *(benchmarks)* Security-audit fixes perf impact + PR #16 follow-up measurements
+- *(roadmap)* Mark security audit lot C resolved (PR #18, issue #15 closed)
+- *(benchmarks)* Update with PR #19 follow-up results — all benches at or below v0.13.0 baseline
+
+New [docs/benchmarks.md](docs/benchmarks.md) (+ FR mirror) documenting
+the security-fixes performance impact, the follow-up recoveries, and
+reproduction commands.
+
+
 ## [0.14.0] — 2026-12-21
 
 ### Added

@@ -7,6 +7,55 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 🇬🇧 [English version](CHANGELOG.md)
 
+## [0.14.1] — 2026-12-21
+
+### Corrigé
+- *(model)* Audit de sécurité lot C — échappement XML, `transitive_reduction` polynomiale (alertes #4, #6)
+
+Lot C de l'audit de sécurité (PR #18), qui termine l'audit code-scanning
+de 14 alertes commencé en v0.14.0 :
+
+- **Injection XML dans `to_graphml` (alerte #4, CWE-91)** : labels et ids
+  désormais échappés XML (`&`, `<`, `>` en contenu, plus `"` dans les
+  attributs) — un payload dont le Debug contient du markup XML ne peut
+  plus injecter d'éléments dans l'export GraphML.
+- **Complexité exponentielle de `transitive_reduction` (alerte #6,
+  CWE-407)** : la redondance est désormais décidée par une requête de
+  reachabilité (BFS early-exit) au lieu d'énumérer tous les chemins —
+  polynomial sur toute entrée au lieu d'exponentiel (2^k) sur diamants
+  empilés d'un DAG général. Sémantique identique sur graphes valides, et
+  ~28 % plus rapide sur le bench n=1000 (140 ms → 102 ms).
+- Alerte #5 (`to_dot`) dismissed en faux positif pour le payload par
+  défaut (contrainte documentée en doc-comment) ; issue #15 (`Deserialize`
+  validant) fermée en « not planned » — une note de sécurité dans la doc
+  de `Graph` recommande désormais d'appeler `check_invariants()` après
+  désérialisation d'une entrée non fiable.
+
+### Changé
+- *(shortest_path)* Récupération du surcoût des gardes de sécurité sur les plus longs chemins
+- *(model)* Suppression du done-set Kahn — la map indeg porte l'état du parcours
+- *(shortest_path)* Filtre des endpoints fantômes à la sélection de end au lieu du garde par arête
+
+Follow-ups de performance (PR #16, #19) récupérant le coût en constantes
+des gardes de sécurité de la v0.14.0, sans affaiblir aucune garantie
+(tous les tests de régression passent). Mesuré contre la baseline
+v0.13.0 : **chaque benchmark est désormais au niveau ou en dessous de la
+baseline d'avant les fixes** (dans la bande de bruit ±5 %), et
+`dag_longest_path_weighted` est **63 % plus rapide** qu'avant tout fix.
+Détails : [docs/benchmarks.fr.md](docs/benchmarks.fr.md).
+Aucun changement d'API publique (cargo-semver-checks : 208/208 checks).
+Les différences de comportement restent cantonnées aux entrées
+incohérentes (documentées en doc-comments) ; graphes valides inchangés.
+
+### Documentation
+- *(benchmarks)* Impact perfs des correctifs de sécurité + mesures follow-up PR #16
+- *(roadmap)* Lot C de l'audit marqué résolu (PR #18, issue #15 fermée)
+- *(benchmarks)* Mise à jour avec les résultats PR #19 — tous les benchs au niveau ou en dessous de la baseline v0.13.0
+
+Nouveau [docs/benchmarks.fr.md](docs/benchmarks.fr.md) (+ miroir EN)
+documentant l'impact perfs des correctifs de sécurité, les récupérations
+des follow-ups et les commandes de reproduction.
+
 ## [0.14.0] — 2026-12-21
 
 ### Ajouté
