@@ -7,6 +7,57 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 🇬🇧 [English version](CHANGELOG.md)
 
+## [0.14.0] — 2026-12-21
+
+### Ajouté
+- *(binder)* Démo interactive zero-install (Binder + Codespaces)
+
+### Corrigé
+- *(model)* `has_back_edge` détecte les cycles dans les composantes déconnectées
+- *(model)* `meld` donne des ids frais en cas de conflit et préserve le payload
+- *(petgraph-compat)* `node_bound` tient compte des ids stables et des trous
+- *(model)* Les traversées se terminent sur graphes incohérents (alertes #2, #1/#14)
+- *(model)* Plus aucun panic sur ids pendouillards (alertes #7, #10, #11, #12)
+- *(shortest_path)* Ignorer les poids orphelins et borner la reconstruction de chemin (alerte #9)
+
+Audit de sécurité (code-scanning GitHub, 14 alertes `ai-scan/*`) : les lots A
+et B corrigent 11 alertes — bugs fonctionnels (condition de conflit de `meld`,
+contrat `node_bound`, angle mort de `has_back_edge`) et durcissement DoS/panic
+sur graphes désérialisés sans validation (boucle de ré-enfilement/OOM des
+traversées Kahn, stack overflow de `height`, panics sur ids pendouillards dans
+le hashing/`compact_ids`/`backprop`/`sort_children`, arêtes fantômes des poids
+orphelins dans `dag_longest_path_weighted`).
+
+**Changements de comportement, uniquement sur entrées invalides/incohérentes**
+(graphes valides inchangés ; détails dans les doc-comments) : `meld` donne un
+id frais en cas de conflit (aligné sur sa documentation) ; les ordres
+topologiques ajoutent les nœuds de cycle en fin pour que chaque nœud
+apparaisse exactement une fois ; `compact_ids` supprime les liens pendouillards
+et poids orphelins ; `dag_longest_path_weighted` ignore les poids ne
+correspondant à aucun lien réel. Les points d'audit restants (lot C) sont
+suivis dans le milestone v1 (issues #12–#15).
+
+### Documentation
+- *(readme)* Badges Binder/Codespaces remontés dans la ligne du haut
+- *(readme)* Ajout du lien miroir de secours BinderHub GESIS
+- *(roadmap)* Rafraîchissement EN+FR — dates corrigées, v0.11.1 ajoutée, planned enrichi
+- *(changelog+roadmap)* Dates de release alignées sur la convention CET locale
+- *(contributing)* Workflow PR en vigueur (était « target state »)
+- *(agents)* Outils CI locaux et nouvelles configs d'outillage documentés
+
+### CI
+- *(binder)* Image de base précompilée depuis ghcr (plan B timeout mybinder)
+- *(binder)* Label OCI source reliant l'image de base au dépôt public
+- *(release)* Workflow et config release-plz dry-run
+
+### Divers
+- *(manifest)* Suppression du `package.homepage` redondant dans Cargo.toml
+- *(changelog)* Config git-cliff et génération du changelog documentées
+
+### Remerciements
+- Merci à **@Song-d-s** pour la première contribution externe (PR #8,
+  nettoyage du manifest) — fusionnée dans cette release.
+
 ## [0.13.0] — 2026-12-20
 
 ### Ajouté

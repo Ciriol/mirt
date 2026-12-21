@@ -7,6 +7,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 🇫🇷 [Version française](CHANGELOG.fr.md)
 
+## [0.14.0] — 2026-12-21
+
+### Added
+- *(binder)* Zero-install interactive demo (Binder + Codespaces)
+
+### Fixed
+- *(model)* Has_back_edge detects cycles in disconnected components
+- *(model)* Meld gives fresh ids on conflict and preserves payload
+- *(petgraph-compat)* Node_bound accounts for stable ids and holes
+- *(model)* Traversals terminate on incoherent graphs (alerts #2, #1/#14)
+- *(model)* Never panic on dangling ids (alerts #7, #10, #11, #12)
+- *(shortest_path)* Ignore orphan weights and bound path reconstruction (alert #9)
+
+Security audit (GitHub code-scanning, 14 `ai-scan/*` alerts): lots A and B
+fix 11 of them — functional bugs (meld conflict condition, `node_bound`
+contract, `has_back_edge` blind spot) and DoS/panic hardening on graphs
+deserialized without validation (Kahn traversals re-queue loop/OOM, `height`
+stack overflow, dangling-id panics in hashing/`compact_ids`/`backprop`/
+`sort_children`, orphan-weight phantom edges in `dag_longest_path_weighted`).
+
+**Behavior changes, only on invalid/incoherent inputs** (valid graphs are
+unchanged; details in the doc-comments): `meld` gives a fresh id on conflict
+(aligned with its documentation); topological orders append cycle nodes at
+the end so every node appears exactly once; `compact_ids` drops dangling
+links and orphan weights; `dag_longest_path_weighted` ignores weights that
+back no real link. Remaining audit items (lot C) are tracked in milestone v1
+(issues #12–#15).
+
+### Documentation
+- *(readme)* Move Binder/Codespaces badges up to the top badge row
+- *(readme)* Add GESIS BinderHub backup mirror link
+- *(roadmap)* Refresh EN+FR — fix dates, add v0.11.1, update planned items
+- *(changelog+roadmap)* Align release dates to local CET convention
+- *(contributing)* PR workflow now in effect (was 'target state')
+- *(agents)* Document local CI tools and new tooling configs
+
+### CI
+- *(binder)* Use prebuilt base image from ghcr (plan B mybinder timeout)
+- *(binder)* Add OCI source label linking base image to the public repo
+- *(release)* Add release-plz dry-run workflow and config
+
+### Miscellaneous
+- *(manifest)* Remove redundant package.homepage from Cargo.toml
+- *(changelog)* Add git-cliff config and document changelog generation
+
+### Acknowledgments
+- Thanks to **@Song-d-s** for the first external contribution (PR #8,
+  manifest cleanup) — merged in this release.
+
+
 ## [0.13.0] — 2026-12-20
 
 ### Added

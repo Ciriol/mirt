@@ -1,6 +1,6 @@
 # Roadmap mirt-core
 
-Feuille de route du projet. Dernière mise à jour : 2026-12-20.
+Feuille de route du projet. Dernière mise à jour : 2026-12-21.
 
 🇬🇧 [English version](roadmap.md)
 
@@ -25,16 +25,11 @@ Feuille de route du projet. Dernière mise à jour : 2026-12-20.
 | v0.11.1 | 2026-12-20 | Correctif snapshots PNG du TUI (blanc-sur-blanc `Color::Reset`), assets régénérés |
 | v0.12.0 | 2026-12-20 | Exemple `phylo.rs` (parser Newick, MRCA, détection hybridation), phylogénie dans domaines |
 | v0.13.0 | 2026-12-20 | Exemple `vault_health.rs` (diagnostic vault : orphelins, liens cassés, hubs, backlinks, verdict de contrainte) + parser partagé, CI tests exemples + actions node24, supply-chain (image png-only, doc deny.toml) |
+| v0.14.0 | 2026-12-21 | Démo interactive zero-install (notebook Binder + Codespaces + miroir GESIS, badges en tête de README), **audit de sécurité lots A+B** — 11 alertes code-scanning corrigées (ids de conflit meld, `node_bound` ids stables, `has_back_edge` composantes déconnectées, terminaison des traversées Kahn, `height` sûr face aux cycles, hashing/`compact_ids`/`backprop`/`sort_children` sans panic, filtrage des poids orphelins + reconstruction de chemin bornée), première contribution externe (PR #8), outillage release (git-cliff, release-plz dry-run), workflow PR en vigueur |
 
 Les dates ci-dessus sont les dates de publication en heure locale (CET,
 UTC+1) — crates.io affiche des dates UTC, ce qui décale les versions publiées
 autour de minuit (ex. v0.3.0, v0.6.0).
-
-Également livré hors releases versionnées (2026-12-20) : **démo interactive
-zero-install** — notebook Binder (`binder/demo.ipynb`, kernel Rust/evcxr,
-image de base ghcr précompilée) + badge GitHub Codespaces + miroir de
-secours BinderHub GESIS, badges remontés en tête de README ; premier
-contributeur externe fusionné (PR #8, nettoyage manifest).
 
 ## En cours 🚧
 
@@ -45,7 +40,12 @@ contributeur externe fusionné (PR #8, nettoyage manifest).
 ### Court terme (v0.14.x)
 - [ ] Stabiliser l'API publique en vue de la v1.0
 - [ ] Compléter la documentation des modules `entropy` et `date`
-- [ ] Audit de sécurité complet avant v1.0
+- [ ] Audit de sécurité complet avant v1.0 — **lots A et B livrés en v0.14.0**
+      (11 alertes code-scanning corrigées) ; **lot C restant** (milestone v1) :
+      injection XML dans `to_graphml` (issue #12), durcissement de
+      l'échappement `to_dot` ou dismiss (issue #13), complexité exponentielle
+      de `transitive_reduction` (issue #14), validation à la désérialisation
+      + `check_invariants` étendu (issue #15)
 - [ ] Quick wins du milestone v1 (issues GitHub) : warnings cargo-deny (#3),
       migration ab_glyph → skrifa (#4, RUSTSEC-2026-0192), arbitrage
       criterion 0.8 vs MSRV 1.89 (#5)

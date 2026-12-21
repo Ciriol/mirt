@@ -1,6 +1,6 @@
 # mirt-core Roadmap
 
-Project roadmap. Last updated: 2026-12-20.
+Project roadmap. Last updated: 2026-12-21.
 
 🇫🇷 [Version française](roadmap.fr.md)
 
@@ -25,15 +25,10 @@ Project roadmap. Last updated: 2026-12-20.
 | v0.11.1 | 2026-12-20 | TUI snapshot PNG fix (white-on-white `Color::Reset`), regenerated assets |
 | v0.12.0 | 2026-12-20 | `phylo.rs` example (Newick parser, MRCA, hybridization detection), phylogenetics in domains |
 | v0.13.0 | 2026-12-20 | `vault_health.rs` example (vault diagnostic: orphans, broken links, hubs, backlinks, constraint verdict) + shared vault parser, CI example tests + node24 actions, supply-chain (png-only image, deny.toml docs) |
+| v0.14.0 | 2026-12-21 | Zero-install interactive demo (Binder notebook + Codespaces + GESIS mirror, badges top row), **security audit lots A+B** — 11 code-scanning alerts fixed (meld conflict ids, `node_bound` stable ids, `has_back_edge` disconnected cycles, Kahn traversals termination, cycle-safe `height`, panic-free hashing/`compact_ids`/`backprop`/`sort_children`, orphan-weight filtering + bounded path reconstruction), first external contribution (PR #8), release tooling (git-cliff, release-plz dry-run), PR workflow in effect |
 
 Dates above are local publication dates (CET, UTC+1) — crates.io displays UTC
 dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
-
-Also delivered outside versioned releases (2026-12-20): **zero-install
-interactive demo** — Binder notebook (`binder/demo.ipynb`, Rust/evcxr
-kernel, prebuilt ghcr base image) + GitHub Codespaces badge + GESIS
-BinderHub backup mirror, badges moved to the top README row; first
-external contributor merged (PR #8, manifest cleanup).
 
 ## In Progress 🚧
 
@@ -44,7 +39,12 @@ external contributor merged (PR #8, manifest cleanup).
 ### Short term (v0.14.x)
 - [ ] Stabilize public API in preparation for v1.0
 - [ ] Complete documentation for `entropy` and `date` modules
-- [ ] Full security audit before v1.0
+- [ ] Full security audit before v1.0 — **lots A and B delivered in v0.14.0**
+      (11 code-scanning alerts fixed); **lot C remaining** (milestone v1):
+      XML injection in `to_graphml` (issue #12), `to_dot` escaping
+      hardening or dismiss (issue #13), `transitive_reduction` exponential
+      complexity (issue #14), deserialization-time validation + extended
+      `check_invariants` (issue #15)
 - [ ] Milestone v1 quick wins (GitHub issues): cargo-deny warnings (#3),
       ab_glyph → skrifa migration (#4, RUSTSEC-2026-0192), criterion 0.8 vs
       MSRV 1.89 arbitration (#5)
