@@ -69,4 +69,75 @@ cargo run --example vault_import -- ~/Documents/Vaults-clin/mirt\ Vault --svg do
 Chaque note `.md` devient un nœud, chaque `[[lien]]` une arête dans un
 `Graph<Dag>` (les vaults ont des cycles A↔B). Stats agrégées uniquement :
 notes, liens gardés/cycliques ignorés/dangling, diamants, plus longue chaîne
-de références (`dag_longest_path`).
+de références (`dag_longest_path`). Option `--entropy` : entropies de degrés
+et taux d'entropie de marche aléatoire (module `entropy`, v0.8.0).
+
+## Plan de tâches daté — `examples/tasks.rs`
+
+```text
+cargo run --example tasks
+# écrit docs/assets/tasks.svg
+```
+
+Le cas d'usage grit-rs : un nœud date racine un `Graph<DateRooted<Multitree>>`
+de tâches/sous-tâches avec statuts de complétion ; requêtes (`backprop`,
+ancêtres) + image SVG stylée.
+
+## Arbre phylogénétique (Newick) — `examples/phylo.rs`
+
+```text
+cargo run --example phylo
+```
+
+Parse une chaîne **Newick** en multitree mirt, interroge MRCA / clades /
+profondeur / générations topologiques, et détecte les événements
+d'hybridation dans un réseau phylogénétique (`Graph<Dag>` + `has_diamond`).
+Deux démos : arbre strict (`Multitree`) et réseau avec hybridation (`Dag`).
+
+## Diagnostic de vault markdown — `examples/vault_health.rs`
+
+```text
+cargo run --example vault_health --features petgraph-compat -- <vault>
+```
+
+Analyse un vault (Obsidian/Logseq/clin-rs) et rapporte notes orphelines,
+wikiliens cassés, notes hub et backlinks — plus un **verdict de contraintes** :
+quelle contrainte mirt la structure de liens du vault satisfait, et combien de
+liens un import `Graph<Dag>` perdrait silencieusement. Les métriques sont
+calculées sur l'ensemble complet des liens parsés (graphe petgraph
+`StableGraph` pleine fidélité), pas sur un graphe contraint.
+
+## TUI interactif — `examples/tui.rs`
+
+```text
+cargo run --example tui                          # TUI interactif (démo tasks)
+cargo run --example tui -- --demo genealogy     # démo arbre généalogique
+cargo run --example tui -- --shot out.png       # snapshot PNG headless (CI)
+```
+
+Explorateur de multitree en terminal (ratatui + crossterm, dev-dependencies
+uniquement — la bibliothèque reste headless).
+
+## Banc de charge hyperfine — `examples/bench_graph.rs`
+
+```text
+cargo build --release --example bench_graph
+hyperfine -N -w 1 -r 5 -L n 100,300,1000 './target/release/examples/bench_graph {n} i64'
+```
+
+Binaire de workload pour [hyperfine](https://github.com/sharkdp/hyperfine) :
+construit un arbre binaire complet de `n` nœuds, exécute 100k requêtes LCA
+puis un `canonical_hash_fast`, et imprime les temps par phase. Sert aux
+baselines de `docs/benchmarks.md` (comparaison des types d'id `Ix`, etc.).
+
+## Démo v0.15.0 : builder, validation globale, transactions — `examples/builder_demo.rs`
+
+```text
+cargo run --example builder_demo
+```
+
+Trois démos des APIs v0.15.0 : construction par lot `GraphBuilder<Dag>`
+(références avant déclaration, `build()` fail-closed + `validate_global`),
+rejet fail-closed d'un diamant sous `Multitree` (`BuildError` avec témoin),
+et transaction atomique (cycle rejeté → rollback, puis `add_node` + `link` +
+`commit_with(validate_global)`).

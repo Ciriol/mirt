@@ -6,9 +6,9 @@
 
 ```toml
 [dependencies]
-mirt-core = "0.5"
+mirt-core = "0.15"
 # pour faire tourner les algorithmes de petgraph sur un &Graph :
-mirt-core = { version = "0.5", features = ["petgraph-compat"] }
+mirt-core = { version = "0.15", features = ["petgraph-compat"] }
 ```
 
 ## Premier multitree
@@ -61,6 +61,43 @@ let mut g: Graph<Multitree, MaTache, f64> = Graph::new();
 
 Voir [Exemples](exemples.md) et le test
 [`tests/generic_payload.rs`](../tests/generic_payload.rs).
+
+## Construction par lot et transactions (v0.15.0)
+
+```rust
+use mirt_core::builder::GraphBuilder;
+use mirt_core::constraints::Dag;
+use mirt_core::model::Node;
+
+// Construction déclarative : les liens peuvent référencer des nœuds
+// déclarés plus tard (les nœuds sont appliqués d'abord, puis les liens).
+let mut b: GraphBuilder<Dag> = GraphBuilder::new();
+b.link(1, 2);
+b.add_node(Node::new(1, "A")).unwrap();
+b.add_node(Node::new(2, "B")).unwrap();
+let g = b.build().unwrap(); // validation globale fail-closed à la construction
+assert!(g.validate_global().is_ok());
+
+// Transaction atomique : copie de travail, commit ou rollback.
+let mut g2 = g.clone();
+{
+    let mut tx = g2.transaction();
+    let _ = tx.link(2, 1); // cycle : rejeté sur la copie de travail
+} // drop sans commit = rollback : g2 est strictement inchangé
+{
+    let mut tx = g2.transaction();
+    tx.add_node(Node::new(3, "C")).unwrap();
+    tx.link(2, 3).unwrap();
+    tx.commit_with(|graph| graph.validate_global()).unwrap(); // commit validé
+}
+```
+
+`GraphBuilder::build()` ne renvoie **jamais** un graphe invalide
+(fail-closed) : l'erreur `BuildError` porte l'index de l'opération fautive et
+le témoin structurel. Les opérations d'une transaction sont validées une par
+une sur la copie de travail ; `commit_with(v)` ne l'applique que si le
+validateur `v` l'accepte. Voir [Architecture](architecture.md) et l'exemple
+exécutable [`examples/builder_demo.rs`](../examples/builder_demo.rs).
 
 ## Exemple exécutable
 

@@ -33,15 +33,10 @@ Les dates ci-dessus sont les dates de publication en heure locale (CET,
 UTC+1) — crates.io affiche des dates UTC, ce qui décale les versions publiées
 autour de minuit (ex. v0.3.0, v0.6.0).
 
-## En cours 🚧
-
-- [ ] Compléter la documentation des modules `entropy` et `date` (code livré en v0.8.0, pas encore couvert dans `docs/`)
-
 ## Prochaines étapes prévues 📋
 
 ### Court terme (v0.15.x)
 - [ ] Stabiliser l'API publique en vue de la v1.0
-- [ ] Compléter la documentation des modules `entropy` et `date`
 - [ ] Audit de sécurité complet avant v1.0 — **lots A, B et C résolus**
       (v0.14.0 + PR #18) : 11 alertes corrigées dans les lots A+B ;
       alerte #4 (injection XML dans `to_graphml`) et alerte #6

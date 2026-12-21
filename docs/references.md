@@ -5,10 +5,11 @@
 Every algorithm in `mirt-core` cites its source in its doc-comment; this file
 is the full, link-checked bibliography. / Chaque algorithme de `mirt-core` cite sa
 source dans son doc-comment ; ce fichier est la bibliographie complète et
-vérifiée (liens). Current version: **v0.5.1** (2026-12-15). Consulted
-2026-12-13; additions are marked per version — *(v0.4.0)*: weighted
+vérifiée (liens). Current version: **v0.15.0** (2026-12-21). Consulted
+2026-12-21; additions are marked per version — *(v0.4.0)*: weighted
 shortest paths, dominators, petgraph interop; *(v0.5.0)*: `DateRooted<C>` opt-in
-constraint combinator (domain rules stay out of the default `Multitree`/`Dag`).
+constraint combinator (domain rules stay out of the default `Multitree`/`Dag`);
+*(v0.6.0–v0.15.0)*: see the per-version sections below.
 
 ## Foundations of the multitree
 
@@ -96,3 +97,82 @@ moved out of the core into the opt-in `DateRooted<C>` constraint combinator,
 so the default `Multitree`/`Dag` constraints stay purely structural
 (Furnas & Zacks, CHI'94; Kirsh, CHI'94, above). `Constraints::check_link` now
 also receives the tentative link endpoints `(origin, dest)`.
+
+## v0.6.0 — generic node-id type (2026-12-16)
+
+No new algorithm; a generics change: `Graph` gains a 4th type parameter
+`Ix: IndexType` (default `i64`), implemented for `u16, u32, u64, usize, i16,
+i32, i64` (`src/index.rs`). Monomorphization makes the type-level cost zero
+at CPU (verified by hyperfine benchmarks, see `docs/benchmarks.md`).
+
+## v0.7.0 — stable ids, DAG longest path, lazy closure (2026-12-20)
+
+- Cormen, T. H., Leiserson, C. E., Rivest, R. L. & Stein, C. (2009).
+  *Introduction to Algorithms*, 3rd ed., ch. 24.2 (single-source shortest
+  paths in directed acyclic graphs; longest path by topological-order
+  relaxation, negative costs allowed). MIT Press.
+  https://mitpress.mit.edu/9780262033848/ — `dag_longest_path` /
+  `dag_longest_path_length` / `dag_longest_path_weighted`
+- networkx. *dag_longest_path* (same algorithm, reference implementation).
+  https://networkx.org/documentation/stable/reference/algorithms/generated/networkx.algorithms.dag.dag_longest_path.html
+- petgraph `StableGraph` (J. Lishman et al.).
+  https://docs.rs/petgraph/latest/petgraph/stable_graph/index.html — design
+  inspiration for **stable node ids** under `remove_node` (gaps preserved, no
+  re-validation needed) + `compact_ids` renumbering on demand
+
+## v0.8.0 — entropy and date modules (2026-12-20)
+
+- Shannon, C. E. (1948). *A Mathematical Theory of Communication*. Bell
+  System Technical Journal 27(3), 379–423 ; 27(4), 623–656.
+  https://doi.org/10.1002/j.1538-7305.1948.tb01338.x — Shannon entropy
+  H(X) = −Σ p·log2 p behind `out_degree_entropy` / `in_degree_entropy`
+  (degree distributions) and `normalized_in_degree_entropy` (H / log2 n) ;
+  `random_walk_entropy_rate` estimates the entropy rate of a random walk on
+  the graph (bits/step) by simulation
+- *date* module: engineering, no scientific reference — GEDCOM/Gramps-style
+  fuzzy dates (`DateRange`, `parse_date_flexible`: ABT/BEF/AFT/BET..AND/
+  FROM..TO) inherited from the grit-rs project ; strict `YYYY-MM-DD` parsing
+  (`parse_date`/`format_date`) and grit day bounds (the day starts at 4 a.m.)
+
+## v0.9.0 — topological generations, DOT export (2026-12-20)
+
+- Kahn, A. B. (1962). *Topological sorting of large networks*. Communications
+  of the ACM 5(11), 558–562. https://doi.org/10.1145/368996.369025 —
+  `topological_order` / `topological_generations` (Kahn's algorithm, layered:
+  generation 0 = roots)
+- Graphviz — *Graph Visualization Software*.
+  https://graphviz.org/ and Ellson, R., Gansner, E. R., Koutsofios, E.,
+  North, S. C. & Woodhull, G. (2001). *Graphviz — Open Source Graph Drawing
+  Tools*. https://www.graphviz.org/Documentation/TGS/2001/ — `to_dot`
+  (DOT format export)
+
+## v0.10.0 — export formats, lexicographic topological sort (2026-12-20)
+
+- GraphML Working Group. *GraphML — Graph Markup Language* (XML graph
+  exchange standard, supported by Gephi, yEd, Cytoscape).
+  http://graphml.graphdrawing.org/ — `to_graphml`
+- networkx. *JSON graph formats* (`node_link_data`, D3.js-style node-link
+  convention). https://networkx.org/documentation/stable/reference/readwrite/json_graph.html
+  — `to_node_link_json`
+- Kahn (1962), above — `lexicographical_topological_sort(key)`: Kahn's
+  algorithm with ties broken by a user key (equivalent to networkx
+  `lexicographical_topological_sort`)
+
+## v0.12.0 — phylogenetics example (2026-12-20)
+
+- *Newick format* (parenthesized tree exchange standard, 1986).
+  https://en.wikipedia.org/wiki/Newick_format — minimal Newick parser in
+  `examples/phylo.rs` ; MRCA/clade queries reuse the LCA references above
+
+## v0.15.0 — whole-graph validation, builder, transactions (2026-12-21)
+
+Engineering features (no new algorithm); the design was inspired by the
+analysis of the **Radiate** library's graph API (2026-12-21):
+
+- Radiate (P. Kalivas). https://github.com/pkalivas/radiate — `GraphTransaction`
+  / `GraphAggregate` patterns analyzed for the integration plan:
+  `GraphBuilder` (declarative batch construction, fail-closed
+  `build()`), `Graph::transaction()` (clone-on-write atomic transactions with
+  `commit` / `commit_with` / rollback), `validate_global()` +
+  `GlobalConstraints` (structured whole-graph validation with witnesses),
+  `try_compact_ids()` (strict `compact_ids` variant)
