@@ -39,12 +39,13 @@ dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
 ### Short term (v0.14.x)
 - [ ] Stabilize public API in preparation for v1.0
 - [ ] Complete documentation for `entropy` and `date` modules
-- [ ] Full security audit before v1.0 — **lots A and B delivered in v0.14.0**
-      (11 code-scanning alerts fixed); **lot C remaining** (milestone v1):
-      XML injection in `to_graphml` (issue #12), `to_dot` escaping
-      hardening or dismiss (issue #13), `transitive_reduction` exponential
-      complexity (issue #14), deserialization-time validation + extended
-      `check_invariants` (issue #15)
+- [ ] Full security audit before v1.0 — **lots A, B and C resolved**
+      (v0.14.0 + PR #18): 11 alerts fixed in lots A+B; alert #4 (XML
+      injection in `to_graphml`) and alert #6 (exponential
+      `transitive_reduction`, now polynomial and ~28% faster) fixed in
+      lot C; alert #5 (`to_dot`) dismissed as false positive; issue #15
+      (validating Deserialize) closed as not planned — design decision to
+      re-arbitrate before v1.0 if needed
 - [ ] Milestone v1 quick wins (GitHub issues): cargo-deny warnings (#3),
       ab_glyph → skrifa migration (#4, RUSTSEC-2026-0192), criterion 0.8 vs
       MSRV 1.89 arbitration (#5)
