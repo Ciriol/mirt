@@ -20,9 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   export. Data helpers: `FromStr` for CIDR literals (`"10.1.2.0/24"`,
   bare IP = `/32` host route, host bits zeroed), `Prefix::host`, subnet
   anatomy (`broadcast`, `wildcard`, `first_host`/`last_host`, `hosts()`,
-  `host_count()` — with RFC 3021 `/31` and `/32` edge cases) and
-  `subnets(new_len)` lazy splitting. Documented in `docs/exemples.md`,
-  `docs/domaines.md` and READMEs.
+  `host_count()` — with RFC 3021 `/31` and `/32` edge cases),
+  `subnets(new_len)` lazy splitting, and `summarize()` — the smallest
+  prefix covering a set of prefixes (summary route / aggregation).
+  Documented in `docs/exemples.md`, `docs/domaines.md` and READMEs.
 - *(binder)* Add `binder/exemples.ipynb` — replayable examples notebook
   (Rust/evcxr kernel) with inline SVG graphs: task DAG, `Multitree` vs `Dag`
   constraints (diamond/cycle), queries (plural LCA, ancestors, longest path

@@ -178,6 +178,33 @@ impl Iterator for Subnets {
     }
 }
 
+/// Summary route: the **smallest prefix covering every prefix** of `set`
+/// (route aggregation). Returns `None` for an empty set.
+///
+/// The summary length is `min(min input len, common leading bits of all
+/// network addresses)` — the common bits are computed from the smallest
+/// and largest network addresses only (all networks lie between them).
+///
+/// ```text
+/// summarize(&[10.1.0.0/16, 10.2.0.0/16])  → 10.0.0.0/14
+/// summarize(&[10.1.2.10/32, 10.1.2.11/32]) → 10.1.2.10/31
+/// ```
+pub fn summarize(set: &[Prefix]) -> Option<Prefix> {
+    let first = set.first()?;
+    let mut min_net = first.network;
+    let mut max_net = first.network;
+    let mut min_len = first.len;
+    for p in &set[1..] {
+        min_net = min_net.min(p.network);
+        max_net = max_net.max(p.network);
+        min_len = min_len.min(p.len);
+    }
+    // leading zeros of (min ^ max) = leading bits common to all networks
+    // (0u32::leading_zeros() == 32, so identical networks give 32)
+    let common_bits = (min_net ^ max_net).leading_zeros() as u8;
+    Prefix::new(min_net, min_len.min(common_bits))
+}
+
 impl fmt::Display for Prefix {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let o = self.network.to_be_bytes();
@@ -644,6 +671,52 @@ mod tests {
         assert_eq!(parts.len(), 256);
         assert_eq!(parts[0], p([10, 1, 0, 0], 24));
         assert_eq!(parts[255], p([10, 1, 255, 0], 24));
+    }
+
+    #[test]
+    fn summarize_is_smallest_covering_prefix() {
+        // empty set → None; single prefix → itself
+        assert_eq!(summarize(&[]), None);
+        let single = p([10, 1, 2, 0], 24);
+        assert_eq!(summarize(&[single]), Some(single));
+        // known examples
+        assert_eq!(
+            summarize(&[p([10, 1, 0, 0], 16), p([10, 2, 0, 0], 16)]),
+            Some(p([10, 0, 0, 0], 14))
+        );
+        assert_eq!(
+            summarize(&[p([10, 1, 2, 10], 32), p([10, 1, 2, 11], 32),]),
+            Some(p([10, 1, 2, 10], 31))
+        );
+        // a default route in the set forces the /0 summary
+        assert_eq!(
+            summarize(&[Prefix::default_route(), p([10, 1, 2, 0], 24)]),
+            Some(Prefix::default_route())
+        );
+        // property: smallest covering prefix, on seeded random sets
+        let mut rng = Rng::new(5);
+        for _ in 0..50 {
+            let n = 1 + rng.below(20) as usize;
+            let set = random_prefixes(&mut rng, n);
+            let s = summarize(&set).expect("non-empty set");
+            // covers every input prefix
+            for p in &set {
+                assert!(s.contains_prefix(p), "{s} must contain {p}");
+            }
+            let min_net = set.iter().map(|p| p.network).min().expect("non-empty");
+            let min_len = set.iter().map(|p| p.len).min().expect("non-empty");
+            assert!(s.len <= min_len);
+            // minimality: no longer prefix covers all (checking len+1
+            // suffices — any longer covering prefix would have a
+            // covering ancestor at len+1)
+            if s.len < 32 {
+                let longer = Prefix::new(min_net, s.len + 1).expect("valid len");
+                assert!(
+                    set.iter().any(|p| !longer.contains_prefix(p)),
+                    "{s} is not minimal for {set:?}"
+                );
+            }
+        }
     }
 
     #[test]

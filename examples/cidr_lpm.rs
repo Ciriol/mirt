@@ -19,7 +19,7 @@
 
 mod demos;
 
-use demos::cidr::{Prefix, PrefixTable, Rng, random_prefixes, random_queries};
+use demos::cidr::{Prefix, PrefixTable, Rng, random_prefixes, random_queries, summarize};
 use std::net::Ipv4Addr;
 use std::time::Instant;
 
@@ -78,6 +78,18 @@ fn print_subnet_helpers() {
         .map(|p| p.to_string())
         .collect();
     println!("split {} into /26 : {}", dmz, parts.join(", "));
+    // summary route: smallest prefix covering a set of prefixes
+    let webs = ["10.1.2.10/32", "10.1.2.11/32"].map(|s| s.parse().expect("valid CIDR literal"));
+    let sites = ["10.1.0.0/16", "10.2.0.0/16"].map(|s| s.parse().expect("valid CIDR literal"));
+    for (label, set) in [
+        ("web1 + web2", &webs[..]),
+        ("site Paris + site Lyon", &sites[..]),
+    ] {
+        match summarize(set) {
+            Some(s) => println!("summary route of {label} : {s}"),
+            None => println!("summary route of {label} : none (empty set)"),
+        }
+    }
     println!();
 }
 

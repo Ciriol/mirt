@@ -166,8 +166,8 @@ commun couvrant le plus profond de deux hôtes via `lowest_common_ancestor`
 sur des routes hôtes `/32`. Speedup mesuré (release) : ~2x à 1 000 préfixes,
 ~10x à 10 000. `--dot arbre.dot` exporte l'arbre. Les préfixes se parsent
 depuis des littéraux CIDR (`"10.1.2.0/24".parse::<Prefix>()`), avec des
-helpers d'anatomie de subnet (`broadcast`, `hosts()`, `wildcard`…) et de
-découpage `subnets()`.
+helpers d'anatomie de subnet (`broadcast`, `hosts()`, `wildcard`…), de
+découpage `subnets()` et de summary route `summarize()`.
 
 **Essayez dans votre navigateur, sans rien installer** :
 [Binder](https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb)
