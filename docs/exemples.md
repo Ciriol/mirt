@@ -151,3 +151,23 @@ fonctionnels vérifiés entre bibliothèques avant de comparer les temps.
 Méthode complète, commandes et caveats :
 [`examples/crosslib/README.fr.md`](../examples/crosslib/README.fr.md).
 Résultats publiés sur le wiki (page Benchmarks).
+
+## Notebook d'exemples rejouables — `binder/exemples.ipynb`
+
+Notebook Jupyter (kernel **Rust/evcxr**) avec **code et graphes SVG inline
+rejouables** : DAG de tâches, contraintes `Multitree` vs `Dag` (diamant /
+cycle), requêtes (LCA pluriel, ancêtres, plus long chemin surligné en rouge),
+entropie de degrés + générateur `random_dag` seedé, exports `to_dot()` /
+`to_node_link_json()`. Le rendu SVG est fait par un petit moteur maison
+(layout par générations topologiques, wrapper `Viz` + `evcxr_display()`) —
+**zéro dépendance** (pas de graphviz ni matplotlib).
+
+- Dans une session [Binder](https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb) : ouvrir `binder/exemples.ipynb` puis
+  *Run All* — la 1re cellule (`:dep mirt-core = { path = ... }`) compile
+  mirt-core (~1-3 min), les suivantes sont rapides ; chaque cellule se
+  relance individuellement après modification.
+- En local avec Docker :
+  `docker build -f binder/Dockerfile -t mirt-demo .` puis
+  `docker run --rm -p 127.0.0.1:8888:8888 mirt-demo jupyter lab --ip=0.0.0.0 --no-browser --IdentityProvider.token=''`
+  → http://127.0.0.1:8888/lab → `binder/exemples.ipynb`.
+- Les exports d'exécution vont dans `binder/out/` (gitignoré).

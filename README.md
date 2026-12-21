@@ -154,6 +154,7 @@ import would drop (the full-fidelity graph layer is then a petgraph
 [Binder](https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb)
 ([backup mirror](https://gesis.mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb) on the GESIS BinderHub if mybinder.org is down)
 · [GitHub Codespaces](https://codespaces.new/Ciriol/mirt)
+· **Replayable examples notebook** with inline SVG graphs: [`binder/exemples.ipynb`](binder/exemples.ipynb) — open it in the same Binder session and *Run All* (Rust/evcxr kernel, first cell compiles mirt-core ~1-3 min)
 
 ## Constraints (v0.2.0)
 

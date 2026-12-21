@@ -7,3 +7,6 @@ Cargo.lock
 
 # Generated edge lists for the cross-lib benchmark harness (examples/crosslib)
 /edges*.txt
+
+# Runtime outputs of the binder/exemples.ipynb notebook (DOT/JSON exports)
+/binder/out/

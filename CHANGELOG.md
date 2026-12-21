@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 🇫🇷 [Version française](CHANGELOG.fr.md)
 
+## [Unreleased]
+
+### Added
+- *(binder)* Add `binder/exemples.ipynb` — replayable examples notebook
+  (Rust/evcxr kernel) with inline SVG graphs: task DAG, `Multitree` vs `Dag`
+  constraints (diamond/cycle), queries (plural LCA, ancestors, longest path
+  highlighted in red), degree entropy + seeded `random_dag`, DOT/JSON exports.
+  Zero-dependency SVG renderer (topological-generations layout, `Viz` wrapper
+  with `evcxr_display()`). Documented in `docs/exemples.md` and READMEs.
+
+### Changed
+- *(binder)* Slim the demo Docker image (`binder/Dockerfile` +
+  `binder/Dockerfile.base`): no dev-profile debuginfo
+  (`CARGO_PROFILE_DEV_DEBUG=0`), incremental artifacts and cargo registry
+  caches dropped after builds, registry re-opened for the runtime user —
+  measured 2026-12-21 on disk: base image ~2.45 GB → ~1.74 GB (-29 %),
+  full demo image ~5.06 GB → ~3.0 GB (-41 %; compressed 1.13 GB → 690 MB).
+  Notebook execution re-verified end-to-end on the slim image.
+
 ## [0.15.0] — 2026-12-21
 
 ### Added

@@ -7,6 +7,16 @@
 # does `FROM ghcr.io/ciriol/mirt-binder-base:latest` + `COPY .` so mybinder
 # only builds the small repo-dependent layers.
 #
+# Size notes (measured 2026-12-21, was ~2.45 GB on disk):
+# - the cargo registry (~430 MB) only serves to COMPILE evcxr_jupyter here;
+#   it is deleted after install. At runtime evcxr `:dep` re-resolves
+#   dependencies: the demo layer (binder/Dockerfile) re-populates the
+#   registry via `cargo build --examples`; on a bare base image the first
+#   `:dep` cell needs network access.
+# - the rust-src component (~83 MB) is REQUIRED by evcxr (evcxr_jupyter
+#   README: `rustup component add rust-src`) — do not remove it.
+# - pip installs with --no-cache-dir.
+#
 # Build & push:
 #   docker build -f binder/Dockerfile.base -t ghcr.io/ciriol/mirt-binder-base:latest .
 #   gh auth token | docker login ghcr.io -u Ciriol --password-stdin
@@ -19,12 +29,15 @@ USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 python3-pip curl ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && pip3 install --break-system-packages jupyterlab nbconvert
+    && pip3 install --no-cache-dir --break-system-packages jupyterlab nbconvert
 
 # evcxr Jupyter kernel — compiled from source: prebuilt binaries of evcxr
 # >= 0.19 require glibc >= 2.38..2.43 (newer than this image's 2.36), and
 # evcxr <= 0.17's rustc-wrapper mechanism breaks with rustc >= 1.100.
-RUN cargo install evcxr_jupyter --version 0.23.0
+# The registry cache is deleted right after: it is only needed to compile
+# evcxr itself (~430 MB saved), not at runtime (see header).
+RUN cargo install evcxr_jupyter --version 0.23.0 \
+    && rm -rf /usr/local/cargo/registry
 
 # Install the kernelspec into the runtime user's HOME
 ENV HOME=/home/jovyan
