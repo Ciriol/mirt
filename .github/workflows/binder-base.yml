@@ -1,0 +1,40 @@
+# Build & push the Binder base image to GHCR (manual trigger).
+#
+# The base image (Rust toolchain + JupyterLab + evcxr kernel, see
+# binder/Dockerfile.base) is too heavy to build on a light local machine
+# (~40 min, saturates all cores) — this workflow builds it on a GitHub
+# runner and pushes ghcr.io/ciriol/mirt-binder-base:latest, which
+# binder/Dockerfile (and therefore mybinder) pulls as its FROM.
+#
+# Trigger manually:  gh workflow run binder-base.yml
+# or via the Actions tab → "binder-base" → Run workflow.
+#
+# NOTE: the package must stay PUBLIC so mybinder can pull it anonymously.
+# The OCI label org.opencontainers.image.source in Dockerfile.base links the
+# package to this (public) repo, which grants anonymous read access —
+# verify after the first push:
+#   gh api repos/Ciriol/mirt/packages --jq '.[] | {name: .name, visibility: .visibility}'
+name: binder-base
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+
+      - name: Build base image
+        run: docker build -f binder/Dockerfile.base -t ghcr.io/ciriol/mirt-binder-base:latest .
+
+      - name: Push base image
+        run: docker push ghcr.io/ciriol/mirt-binder-base:latest
