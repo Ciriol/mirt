@@ -7,6 +7,27 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 🇬🇧 [English version](CHANGELOG.md)
 
+## [Unreleased]
+
+### Ajouté
+- *(binder)* Ajout de `binder/exemples.ipynb` — notebook d'exemples
+  rejouables (kernel Rust/evcxr) avec graphes SVG inline : DAG de tâches,
+  contraintes `Multitree` vs `Dag` (diamant/cycle), requêtes (LCA pluriel,
+  ancêtres, plus long chemin surligné en rouge), entropie de degrés +
+  `random_dag` seedé, exports DOT/JSON. Moteur SVG maison zéro dépendance
+  (layout par générations topologiques, wrapper `Viz` + `evcxr_display()`).
+  Documenté dans `docs/exemples.md` et les READMEs.
+
+### Modifié
+- *(binder)* Allègement de l'image Docker de démo (`binder/Dockerfile` +
+  `binder/Dockerfile.base`) : pas de debuginfo en profil dev
+  (`CARGO_PROFILE_DEV_DEBUG=0`), artefacts incrementaux et caches du
+  registry cargo supprimés après les builds, registry rouvert pour
+  l'utilisateur runtime — mesuré le 2026-12-21 sur disque : image de base
+  ~2,45 Go → ~1,74 Go (-29 %), image démo complète ~5,06 Go → ~3,0 Go
+  (-41 % ; compressé 1,13 Go → 690 Mo). Exécution du notebook revérifiée
+  de bout en bout sur l'image allégée.
+
 ## [0.15.0] — 2026-12-21
 
 ### Ajouté

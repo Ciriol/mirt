@@ -161,6 +161,7 @@ inclus). Ajouter `--json` pour une sortie exploitable par machine.
 [Binder](https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb)
 ([miroir de secours](https://gesis.mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb) sur le BinderHub GESIS si mybinder.org est en panne)
 · [GitHub Codespaces](https://codespaces.new/Ciriol/mirt)
+· **Notebook d'exemples rejouables** avec graphes SVG inline : [`binder/exemples.ipynb`](binder/exemples.ipynb) — ouvrez-le dans la même session Binder et lancez *Run All* (kernel Rust/evcxr, la 1re cellule compile mirt-core ~1-3 min)
 
 ## Contraintes (v0.2.0)
 
