@@ -52,6 +52,14 @@ impl Prefix {
         Prefix { network: 0, len: 0 }
     }
 
+    /// The `/32` host route for an address.
+    pub fn host(addr: u32) -> Self {
+        Prefix {
+            network: addr,
+            len: 32,
+        }
+    }
+
     /// Mask of a given length as a `u32`.
     fn mask_of(len: u8) -> u32 {
         if len == 0 { 0 } else { u32::MAX << (32 - len) }
@@ -72,12 +80,185 @@ impl Prefix {
     pub fn contains_prefix(&self, other: &Prefix) -> bool {
         self.len <= other.len && self.contains(other.network)
     }
+
+    /// Broadcast address — the last address of the prefix.
+    pub fn broadcast(&self) -> u32 {
+        self.network | !self.mask()
+    }
+
+    /// Wildcard mask (inverse mask), as used in Cisco-style ACLs.
+    pub fn wildcard(&self) -> u32 {
+        !self.mask()
+    }
+
+    /// Number of usable host addresses.
+    ///
+    /// Convention: for `len <= 30` the network and broadcast addresses are
+    /// reserved (`2^(32-len) - 2` usable); a `/31` is a point-to-point link
+    /// where both addresses are usable (RFC 3021); a `/32` is a single host
+    /// route (1 usable address).
+    pub fn host_count(&self) -> u64 {
+        match self.len {
+            32 => 1,
+            31 => 2,
+            _ => (1u64 << (32 - self.len)) - 2,
+        }
+    }
+
+    /// First usable host address (the network address itself for `/31`
+    /// and `/32`, see [`Prefix::host_count`]).
+    pub fn first_host(&self) -> u32 {
+        match self.len {
+            31 | 32 => self.network,
+            _ => self.network + 1,
+        }
+    }
+
+    /// Last usable host address (the broadcast address itself for `/31`
+    /// and `/32`, see [`Prefix::host_count`]).
+    pub fn last_host(&self) -> u32 {
+        match self.len {
+            31 | 32 => self.broadcast(),
+            _ => self.broadcast() - 1,
+        }
+    }
+
+    /// Lazy iterator over the usable host addresses. A `/0` yields ~4
+    /// billion addresses — take only what you need.
+    pub fn hosts(&self) -> std::ops::RangeInclusive<u32> {
+        self.first_host()..=self.last_host()
+    }
+
+    /// Split this prefix into sub-prefixes of mask length `new_len`
+    /// (lazy iterator). Returns `None` if `new_len < self.len` or
+    /// `new_len > 32`; `subnets(self.len)` yields the prefix itself.
+    ///
+    /// ```text
+    /// "10.1.2.0/24" → subnets(26) → 10.1.2.0/26, 10.1.2.64/26,
+    ///                  10.1.2.128/26, 10.1.2.192/26
+    /// ```
+    pub fn subnets(&self, new_len: u8) -> Option<Subnets> {
+        if new_len < self.len || new_len > 32 {
+            return None;
+        }
+        let count = 1u64 << (new_len - self.len);
+        let step = 1u64 << (32 - new_len);
+        let start = u64::from(self.network);
+        Some(Subnets {
+            next: start,
+            end: start + count * step,
+            step,
+            len: new_len,
+        })
+    }
+}
+
+/// Lazy iterator over the sub-prefixes of a prefix — see
+/// [`Prefix::subnets`].
+pub struct Subnets {
+    next: u64,
+    end: u64,
+    step: u64,
+    len: u8,
+}
+
+impl Iterator for Subnets {
+    type Item = Prefix;
+
+    fn next(&mut self) -> Option<Prefix> {
+        if self.next >= self.end {
+            return None;
+        }
+        let prefix = Prefix {
+            network: self.next as u32,
+            len: self.len,
+        };
+        self.next += self.step;
+        Some(prefix)
+    }
+}
+
+/// Summary route: the **smallest prefix covering every prefix** of `set`
+/// (route aggregation). Returns `None` for an empty set.
+///
+/// The summary length is `min(min input len, common leading bits of all
+/// network addresses)` — the common bits are computed from the smallest
+/// and largest network addresses only (all networks lie between them).
+///
+/// ```text
+/// summarize(&[10.1.0.0/16, 10.2.0.0/16])  → 10.0.0.0/14
+/// summarize(&[10.1.2.10/32, 10.1.2.11/32]) → 10.1.2.10/31
+/// ```
+pub fn summarize(set: &[Prefix]) -> Option<Prefix> {
+    let first = set.first()?;
+    let mut min_net = first.network;
+    let mut max_net = first.network;
+    let mut min_len = first.len;
+    for p in &set[1..] {
+        min_net = min_net.min(p.network);
+        max_net = max_net.max(p.network);
+        min_len = min_len.min(p.len);
+    }
+    // leading zeros of (min ^ max) = leading bits common to all networks
+    // (0u32::leading_zeros() == 32, so identical networks give 32)
+    let common_bits = (min_net ^ max_net).leading_zeros() as u8;
+    Prefix::new(min_net, min_len.min(common_bits))
 }
 
 impl fmt::Display for Prefix {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let o = self.network.to_be_bytes();
         write!(f, "{}.{}.{}.{}/{}", o[0], o[1], o[2], o[3], self.len)
+    }
+}
+
+/// Error returned when parsing a [`Prefix`] from a string.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsePrefixError {
+    input: String,
+}
+
+impl fmt::Display for ParsePrefixError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "invalid CIDR prefix: {:?}", self.input)
+    }
+}
+
+impl std::error::Error for ParsePrefixError {}
+
+/// Parse `"a.b.c.d/len"` (host bits are zeroed) or a bare `"a.b.c.d"`
+/// (a `/32` host route).
+///
+/// ```text
+/// "10.1.2.0/24".parse::<Prefix>()  // Ok(10.1.2.0/24)
+/// "10.1.2.3/24".parse::<Prefix>()  // Ok(10.1.2.0/24) — host bits zeroed
+/// "10.1.2.3".parse::<Prefix>()     // Ok(10.1.2.3/32)
+/// ```
+impl std::str::FromStr for Prefix {
+    type Err = ParsePrefixError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let err = || ParsePrefixError {
+            input: s.to_string(),
+        };
+        let (addr_part, len_part) = match s.split_once('/') {
+            Some((a, l)) => (a, Some(l)),
+            None => (s, None),
+        };
+        let octets: Vec<&str> = addr_part.split('.').collect();
+        if octets.len() != 4 {
+            return Err(err());
+        }
+        let mut addr = 0u32;
+        for o in octets {
+            let byte: u8 = o.parse().map_err(|_| err())?;
+            addr = (addr << 8) | u32::from(byte);
+        }
+        let len: u8 = match len_part {
+            Some(l) => l.parse().map_err(|_| err())?,
+            None => 32,
+        };
+        Prefix::new(addr, len).ok_or_else(err)
     }
 }
 
@@ -425,6 +606,147 @@ mod tests {
 
     fn p(addr: [u8; 4], len: u8) -> Prefix {
         Prefix::new(u32::from_be_bytes(addr), len).expect("valid prefix length")
+    }
+
+    #[test]
+    fn subnet_anatomy() {
+        let p24 = p([10, 1, 2, 0], 24);
+        assert_eq!(p24.broadcast(), u32::from_be_bytes([10, 1, 2, 255]));
+        assert_eq!(p24.wildcard(), u32::from_be_bytes([0, 0, 0, 255]));
+        assert_eq!(p24.first_host(), u32::from_be_bytes([10, 1, 2, 1]));
+        assert_eq!(p24.last_host(), u32::from_be_bytes([10, 1, 2, 254]));
+        assert_eq!(p24.host_count(), 254);
+        let first_three: Vec<u32> = p24.hosts().take(3).collect();
+        assert_eq!(
+            first_three,
+            vec![
+                u32::from_be_bytes([10, 1, 2, 1]),
+                u32::from_be_bytes([10, 1, 2, 2]),
+                u32::from_be_bytes([10, 1, 2, 3]),
+            ]
+        );
+        // /31 point-to-point (RFC 3021): both addresses are usable
+        let p31 = p([10, 1, 2, 0], 31);
+        assert_eq!(p31.host_count(), 2);
+        assert_eq!(p31.first_host(), p31.network);
+        assert_eq!(p31.last_host(), p31.broadcast());
+        // /32 host route: a single address
+        let p32 = p([10, 1, 2, 7], 32);
+        assert_eq!(p32.host_count(), 1);
+        assert_eq!(p32.first_host(), p32.network);
+        assert_eq!(p32.last_host(), p32.network);
+        assert_eq!(p32.broadcast(), p32.network);
+        // /0 default route
+        assert_eq!(Prefix::default_route().host_count(), (1u64 << 32) - 2);
+    }
+
+    #[test]
+    fn subnets_split_and_cover_parent() {
+        let p24: Prefix = "10.1.2.0/24".parse().expect("valid CIDR literal");
+        let parts: Vec<Prefix> = p24.subnets(26).expect("26 >= 24").collect();
+        assert_eq!(parts.len(), 4);
+        assert_eq!(parts[0], p([10, 1, 2, 0], 26));
+        assert_eq!(parts[3], p([10, 1, 2, 192], 26));
+        // every part is contained in the parent, at the requested length
+        for part in &parts {
+            assert!(p24.contains_prefix(part));
+            assert_eq!(part.len, 26);
+        }
+        // same length → the prefix itself; out of range → None
+        assert_eq!(
+            p24.subnets(24).expect("equal len").collect::<Vec<_>>(),
+            vec![p24]
+        );
+        assert!(p24.subnets(23).is_none());
+        assert!(p24.subnets(33).is_none());
+        // /32 → itself
+        let h = Prefix::host(u32::from_be_bytes([10, 1, 2, 7]));
+        assert_eq!(
+            h.subnets(32).expect("equal len").collect::<Vec<_>>(),
+            vec![h]
+        );
+        // larger split: /16 → 256 /24s, first and last
+        let p16 = p([10, 1, 0, 0], 16);
+        let parts: Vec<Prefix> = p16.subnets(24).expect("24 >= 16").collect();
+        assert_eq!(parts.len(), 256);
+        assert_eq!(parts[0], p([10, 1, 0, 0], 24));
+        assert_eq!(parts[255], p([10, 1, 255, 0], 24));
+    }
+
+    #[test]
+    fn summarize_is_smallest_covering_prefix() {
+        // empty set → None; single prefix → itself
+        assert_eq!(summarize(&[]), None);
+        let single = p([10, 1, 2, 0], 24);
+        assert_eq!(summarize(&[single]), Some(single));
+        // known examples
+        assert_eq!(
+            summarize(&[p([10, 1, 0, 0], 16), p([10, 2, 0, 0], 16)]),
+            Some(p([10, 0, 0, 0], 14))
+        );
+        assert_eq!(
+            summarize(&[p([10, 1, 2, 10], 32), p([10, 1, 2, 11], 32),]),
+            Some(p([10, 1, 2, 10], 31))
+        );
+        // a default route in the set forces the /0 summary
+        assert_eq!(
+            summarize(&[Prefix::default_route(), p([10, 1, 2, 0], 24)]),
+            Some(Prefix::default_route())
+        );
+        // property: smallest covering prefix, on seeded random sets
+        let mut rng = Rng::new(5);
+        for _ in 0..50 {
+            let n = 1 + rng.below(20) as usize;
+            let set = random_prefixes(&mut rng, n);
+            let s = summarize(&set).expect("non-empty set");
+            // covers every input prefix
+            for p in &set {
+                assert!(s.contains_prefix(p), "{s} must contain {p}");
+            }
+            let min_net = set.iter().map(|p| p.network).min().expect("non-empty");
+            let min_len = set.iter().map(|p| p.len).min().expect("non-empty");
+            assert!(s.len <= min_len);
+            // minimality: no longer prefix covers all (checking len+1
+            // suffices — any longer covering prefix would have a
+            // covering ancestor at len+1)
+            if s.len < 32 {
+                let longer = Prefix::new(min_net, s.len + 1).expect("valid len");
+                assert!(
+                    set.iter().any(|p| !longer.contains_prefix(p)),
+                    "{s} is not minimal for {set:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn parse_prefix_from_str() {
+        assert_eq!("10.1.2.0/24".parse::<Prefix>(), Ok(p([10, 1, 2, 0], 24)));
+        // host bits are zeroed
+        assert_eq!("10.1.2.3/24".parse::<Prefix>(), Ok(p([10, 1, 2, 0], 24)));
+        // a bare IP is a /32 host route
+        assert_eq!("10.1.2.3".parse::<Prefix>(), Ok(p([10, 1, 2, 3], 32)));
+        assert_eq!("0.0.0.0/0".parse::<Prefix>(), Ok(Prefix::default_route()));
+        for bad in [
+            "",
+            "abc",
+            "10.0.0/24",
+            "10.0.0.256/24",
+            "10.0.0.0/33",
+            "10.0.0.0/-1",
+            "10.0.0.0/24/extra",
+            "10.0.0.0/",
+        ] {
+            assert!(bad.parse::<Prefix>().is_err(), "{bad:?} should not parse");
+        }
+    }
+
+    #[test]
+    fn host_constructor_is_a_32() {
+        let h = Prefix::host(u32::from_be_bytes([10, 1, 2, 3]));
+        assert_eq!(h, p([10, 1, 2, 3], 32));
+        assert!(h.contains(u32::from_be_bytes([10, 1, 2, 3])));
+        assert!(!h.contains(u32::from_be_bytes([10, 1, 2, 4])));
     }
 
     #[test]

@@ -19,7 +19,7 @@
 
 mod demos;
 
-use demos::cidr::{Prefix, PrefixTable, Rng, random_prefixes, random_queries};
+use demos::cidr::{Prefix, PrefixTable, Rng, random_prefixes, random_queries, summarize};
 use std::net::Ipv4Addr;
 use std::time::Instant;
 
@@ -30,25 +30,23 @@ fn p(addr: [u8; 4], len: u8) -> Prefix {
 
 /// A small enterprise RIB: RFC1918 aggregates, per-site prefixes, a DMZ,
 /// documentation ranges (TEST-NET-2/3) and a few `/32` host routes.
+/// Prefixes are written as CIDR literals and parsed with `FromStr`.
 fn synthetic_table() -> PrefixTable {
-    let mut table = PrefixTable::build(&[
-        p([10, 0, 0, 0], 8),      // corp aggregate (RFC1918)
-        p([10, 1, 0, 0], 16),     // site Paris
-        p([10, 1, 2, 0], 24),     // Paris DMZ
-        p([10, 1, 2, 128], 25),   // DMZ servers
-        p([10, 2, 0, 0], 16),     // site Lyon
-        p([172, 16, 0, 0], 12),   // RFC1918
-        p([192, 168, 0, 0], 16),  // legacy (RFC1918)
-        p([203, 0, 113, 0], 24),  // TEST-NET-3 (documentation)
-        p([198, 51, 100, 0], 24), // TEST-NET-2 (documentation)
-    ]);
-    for ip in [
-        [10, 1, 2, 10],   // web1 (DMZ servers)
-        [10, 1, 2, 11],   // web2 (DMZ servers)
-        [10, 2, 0, 5],    // lyon-gw
-        [203, 0, 113, 7], // public host route
-    ] {
-        table.add_host_route(u32::from_be_bytes(ip));
+    let prefixes = [
+        "10.0.0.0/8",      // corp aggregate (RFC1918)
+        "10.1.0.0/16",     // site Paris
+        "10.1.2.0/24",     // Paris DMZ
+        "10.1.2.128/25",   // DMZ servers
+        "10.2.0.0/16",     // site Lyon
+        "172.16.0.0/12",   // RFC1918
+        "192.168.0.0/16",  // legacy (RFC1918)
+        "203.0.113.0/24",  // TEST-NET-3 (documentation)
+        "198.51.100.0/24", // TEST-NET-2 (documentation)
+    ];
+    let mut table = PrefixTable::build(&prefixes.map(|s| s.parse().expect("valid CIDR literal")));
+    for ip in ["10.1.2.10", "10.1.2.11", "10.2.0.5", "203.0.113.7"] {
+        let addr: Ipv4Addr = ip.parse().expect("valid IPv4 literal");
+        table.add_host_route(u32::from(addr));
     }
     table
 }
@@ -57,6 +55,40 @@ fn print_tree(table: &PrefixTable) {
     println!("== Prefix containment tree ({} prefixes) ==", table.len());
     for (depth, prefix) in table.tree_lines() {
         println!("{}{}", "  ".repeat(depth), prefix);
+    }
+    println!();
+}
+
+fn print_subnet_helpers() {
+    println!("== Subnet helpers (anatomy + splitting) ==");
+    let dmz: Prefix = "10.1.2.0/24".parse().expect("valid CIDR literal");
+    println!(
+        "{} : network {} · broadcast {} · usable hosts {}-{} ({}) · wildcard {}",
+        dmz,
+        Ipv4Addr::from(dmz.network),
+        Ipv4Addr::from(dmz.broadcast()),
+        Ipv4Addr::from(dmz.first_host()),
+        Ipv4Addr::from(dmz.last_host()),
+        dmz.host_count(),
+        Ipv4Addr::from(dmz.wildcard())
+    );
+    let parts: Vec<String> = dmz
+        .subnets(26)
+        .expect("26 >= 24")
+        .map(|p| p.to_string())
+        .collect();
+    println!("split {} into /26 : {}", dmz, parts.join(", "));
+    // summary route: smallest prefix covering a set of prefixes
+    let webs = ["10.1.2.10/32", "10.1.2.11/32"].map(|s| s.parse().expect("valid CIDR literal"));
+    let sites = ["10.1.0.0/16", "10.2.0.0/16"].map(|s| s.parse().expect("valid CIDR literal"));
+    for (label, set) in [
+        ("web1 + web2", &webs[..]),
+        ("site Paris + site Lyon", &sites[..]),
+    ] {
+        match summarize(set) {
+            Some(s) => println!("summary route of {label} : {s}"),
+            None => println!("summary route of {label} : none (empty set)"),
+        }
     }
     println!();
 }
@@ -191,6 +223,7 @@ fn main() {
 
     let table = synthetic_table();
     print_tree(&table);
+    print_subnet_helpers();
     print_lookups(&table);
     print_common_cover(&table);
     let big = check_correctness();

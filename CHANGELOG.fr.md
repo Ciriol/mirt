@@ -17,7 +17,13 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
   descente d'arbre O(profondeur) vs scan naïf O(n) (validés identiques sur
   20 000 requêtes aléatoires seedées ; ~2x mesuré à 1 000 préfixes, ~10x à
   10 000, release), préfixe commun couvrant le plus profond de deux hôtes
-  via `lowest_common_ancestor` sur routes hôtes `/32`, export DOT.
+  via `lowest_common_ancestor` sur routes hôtes `/32`, export DOT. Helpers
+  de données : `FromStr` pour les littéraux CIDR (`"10.1.2.0/24"`, IP nue =
+  route hôte `/32`, bits hôte mis à zéro) et `Prefix::host`, anatomie de
+  subnet (`broadcast`, `wildcard`, `first_host`/`last_host`, `hosts()`,
+  `host_count()` — avec cas limites `/31` RFC 3021 et `/32`), découpage
+  paresseux `subnets(new_len)` et `summarize()` — plus petit préfixe
+  couvrant un ensemble de préfixes (summary route / agrégation).
   Documenté dans `docs/exemples.md`, `docs/domaines.fr.md` et les READMEs.
 - *(binder)* Ajout de `binder/exemples.ipynb` — notebook d'exemples
   rejouables (kernel Rust/evcxr) avec graphes SVG inline : DAG de tâches,

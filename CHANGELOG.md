@@ -17,7 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (validated identical on 20 000 seeded random lookups; measured ~2x at
   1 000 prefixes, ~10x at 10 000, release), deepest common covering prefix
   of two hosts via `lowest_common_ancestor` on `/32` host routes, DOT
-  export. Documented in `docs/exemples.md`, `docs/domaines.md` and READMEs.
+  export. Data helpers: `FromStr` for CIDR literals (`"10.1.2.0/24"`,
+  bare IP = `/32` host route, host bits zeroed), `Prefix::host`, subnet
+  anatomy (`broadcast`, `wildcard`, `first_host`/`last_host`, `hosts()`,
+  `host_count()` — with RFC 3021 `/31` and `/32` edge cases),
+  `subnets(new_len)` lazy splitting, and `summarize()` — the smallest
+  prefix covering a set of prefixes (summary route / aggregation).
+  Documented in `docs/exemples.md`, `docs/domaines.md` and READMEs.
 - *(binder)* Add `binder/exemples.ipynb` — replayable examples notebook
   (Rust/evcxr kernel) with inline SVG graphs: task DAG, `Multitree` vs `Dag`
   constraints (diamond/cycle), queries (plural LCA, ancestors, longest path
