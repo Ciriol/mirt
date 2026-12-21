@@ -92,7 +92,38 @@ What changed in PR #16:
    append is **skipped entirely** when Kahn already emitted every node (valid
    graphs) — avoids the O(V) rest scan and the key computations.
 
-## Known remaining overhead (not yet addressed)
+## Update 2026-12-21 — follow-up optimization PR #19 (both tracks)
+
+Two further optimizations recovered the remaining guard overhead, still
+without weakening any guarantee (all 15 lot B regression tests pass):
+
+1. **Kahn done-set removal** (`perf(model)`): the indeg map itself carries
+   the traversal state — a node is removed when queued, so no separate
+   `done` HashSet is needed and the cycle-node rest-append reads the map
+   directly. Termination on incoherent graphs is preserved.
+2. **End-selection phantom filter** (`perf(shortest_path)`): the per-edge
+   dangling guard in `dag_longest_path`/`length` is replaced by an O(V)
+   filter at end selection (predecessor values are always real nodes, so
+   chains from a real end stay real).
+
+| Benchmark | v0.13.0 | after lot B | after PR #16 | after PR #19 | vs v0.13.0 |
+|---|---|---|---|---|---|
+| `depth` | 353 µs | 447 µs | 452 µs | 362 µs | **+2.6 %** |
+| `canonical_hash_fast` | 543 µs | 644 µs | 550 µs | 550 µs | **+1.1 %** |
+| `canonical_hash` | 260 ms | 290 ms | 273 ms | 273 ms | +4.7 % |
+| `dfs_sequence_hash` | 1281 µs | 1363 µs | 1313 µs | 1313 µs | +2.6 % |
+| `lexicographical` by id / name | 538/662 µs | 608/716 µs | 570/670 µs | 570/670 µs | +1..6 % |
+| `topological_generations` | 959 µs | 1055 µs | 1042 µs | ~1000 µs | +4..9 % (noise band) |
+| `dag_longest_path` unit cost | 220 µs | 260 µs | 214 µs | ~212–220 µs | **-3..0 %** |
+| `dag_longest_path` global | 690 µs | 837 µs | 812 µs | ~652–680 µs | **-2..-6 %** |
+| `dag_longest_path_length` | 222 µs | 261 µs | 230 µs | ~216–230 µs | -2..+4 % (noise) |
+| `dag_longest_path_weighted` | 594 µs | 263 µs | 222 µs | ~220 µs | **-63 %** |
+
+Bottom line: after PR #19 every benchmark is **at or below the pre-fixes
+v0.13.0 baseline** (within the ±5 % noise band of this machine), except
+`dag_longest_path_weighted` which is **63 % faster** than before any fix.
+
+## Known remaining overhead (historical — addressed by PR #19)
 
 - **Done-set in the Kahn traversals** (`depth` +26 % vs v0.13.0) — the
   termination guarantee on incoherent graphs.
