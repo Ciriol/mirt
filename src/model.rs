@@ -5,9 +5,10 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::marker::PhantomData;
 
-use crate::constraints::{Constraints, Multitree, UniquePath};
+use crate::constraints::{Constraints, GlobalConstraints, Multitree, UniquePath};
 use crate::date::{self, parse_date};
 use crate::index::IndexType;
+use crate::validation::ValidationError;
 
 /// Node identifier (database primary key).
 /// Historical alias: the default node id type (`i64`).
@@ -1377,6 +1378,33 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         problems
     }
 
+    /// Validate the whole graph against its constraint set `C`: the
+    /// structural checks ([`crate::validation`]: node storage, adjacency
+    /// symmetry, weights, acyclicity) then the constraint-specific rules
+    /// ([`GlobalConstraints`]: diamond for [`crate::constraints::Multitree`],
+    /// domain rule for [`crate::constraints::DateRooted`], nothing for
+    /// [`crate::constraints::Dag`]).
+    ///
+    /// Structured alternative to [`Graph::check_invariants`] (which stays
+    /// unchanged): returns the **first** violation as a [`ValidationError`]
+    /// with a witness when possible, never panics on incoherent input (e.g.
+    /// deserialized without validation), and does **not** touch the
+    /// incremental closure (dormant by default, explicit
+    /// [`Graph::rebuild_closure`] opt-in — the future `GraphBuilder` will
+    /// apply the closure policy at `build()` time).
+    ///
+    /// Complexities: storage, adjacency and acyclicity checks are expected
+    /// O(V + E); the weight check is O(E log E) (keys sorted for a
+    /// deterministic witness); diamond detection is O(R · (V + E)) worst
+    /// case with R roots (one DFS per root).
+    pub fn validate_global(&self) -> Result<(), ValidationError<Ix>>
+    where
+        C: GlobalConstraints,
+    {
+        crate::validation::validate_structure(self)?;
+        C::check_global(self)
+    }
+
     /// One bottom-up pass of WL-style labelling: each node's label hashes its
     /// (name, alias) and the **sorted** labels of its children. On a tree or
     /// multitree a single post-order pass is already canonical (AHU-style), so
@@ -1755,9 +1783,19 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// in an imported/incoherent graph) is still detected.
     #[must_use]
     pub fn has_back_edge(&self) -> bool {
+        self.find_cycle().is_some()
+    }
+
+    /// First directed cycle found, as a witness node on the cycle.
+    /// Iterative DFS over all components (roots first, then any unvisited
+    /// node, so a cycle in a rootless disconnected component is still
+    /// found). `None` when the graph is acyclic. Never panics on
+    /// incoherent input: dangling ids are marked finished and skipped.
+    pub(crate) fn find_cycle(&self) -> Option<Ix> {
         // A back edge is an edge to a node still on the current stack
         // (state 1); nodes finished by a previous start (state 2) are cross
-        // edges, not cycles.
+        // edges, not cycles. The witness is the gray node hit by the back
+        // edge — it lies on the cycle.
         let mut state: HashMap<Ix, u8> = HashMap::new();
         let mut starts = self.root_ids();
         starts.extend(self.nodes.keys().copied());
@@ -1780,7 +1818,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                     stack.push((cur, idx + 1));
                     let nxt = children[idx];
                     match state.get(&nxt).copied().unwrap_or(0) {
-                        1 => return true,
+                        1 => return Some(nxt),
                         0 => {
                             state.insert(nxt, 1);
                             stack.push((nxt, 0));
@@ -1792,7 +1830,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 }
             }
         }
-        false
+        None
     }
 
     /// True if the DAG contains a diamond (a node reachable by two directed
@@ -1800,6 +1838,15 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// within a single root's DFS).
     #[must_use]
     pub fn has_diamond(&self) -> bool {
+        self.find_diamond().is_some()
+    }
+
+    /// First diamond found, as a witness pair `(root, node)`: `node` is
+    /// reached by two distinct directed paths from `root` (a black node
+    /// revisited within a single root's DFS). `None` when the graph has no
+    /// diamond. DFS starts are the roots only: meaningful on acyclic graphs
+    /// (every component then has a root). Never panics on incoherent input.
+    pub(crate) fn find_diamond(&self) -> Option<(Ix, Ix)> {
         for r in self.root_ids() {
             let mut state: HashMap<Ix, u8> = HashMap::new();
             let mut stack: Vec<(Ix, usize)> = vec![(r, 0)];
@@ -1814,7 +1861,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                     stack.push((cur, idx + 1));
                     let nxt = children[idx];
                     match state.get(&nxt).copied().unwrap_or(0) {
-                        2 => return true,
+                        2 => return Some((r, nxt)),
                         1 => {}
                         _ => {
                             state.insert(nxt, 1);
@@ -1826,7 +1873,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 }
             }
         }
-        false
+        None
     }
 }
 

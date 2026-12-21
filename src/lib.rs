@@ -43,8 +43,10 @@ pub mod petgraph_compat;
 pub mod random;
 pub mod shortest_path;
 pub mod sort;
+pub mod validation;
 
-pub use constraints::{Constraints, Dag, DateRooted, Multitree, UniquePath};
+pub use constraints::{Constraints, Dag, DateRooted, GlobalConstraints, Multitree, UniquePath};
 pub use index::IndexType;
 pub use model::{Graph, LinkError, Node, NodeData, NodeId, Status};
 pub use shortest_path::ShortestPaths;
+pub use validation::ValidationError;
