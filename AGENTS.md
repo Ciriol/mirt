@@ -7,15 +7,24 @@ It complements `CONTRIBUTING.md` (for humans) with agent-specific conventions.
 
 ## Push Workflow
 
-- **Branch**: `master` only (no `dev` branch for now).
-- **Direct push allowed**: yes, in early development (v0.x, no known external users).
-- **Switch to Merge Requests**: as soon as an external contributor shows interest.
-  `CONTRIBUTING.md` describes the target workflow for that case.
+- **Merge Requests only** (since 2026-12-21, library maturing): **no direct
+  push on `master` for anyone** — maintainer, external contributors and AI
+  agents all go through a MR targeting `master`.
+- **Branch namespaces by actor** (see naming conventions below):
+  - humans (incl. maintainer) → `dev/<type>-<short-description>`
+  - AI agents → `agent/<type>-<short-description>`
 - **Never force-push** on `master`.
 
 ## Branch Naming Conventions
 
-Format: `<type>/<short-description>`
+Format: `<actor>/<type>-<short-description>`
+
+| Actor | Who | Example |
+|-------|-----|---------|
+| `dev` | Human contributors (incl. maintainer) | `dev/fix-diamond-detection` |
+| `agent` | AI agents (Vibe, Claude Code, …) | `agent/feat-entropy-module` |
+
+`<type>` applies to branch names **and** commit messages:
 
 | Type | Usage | Example |
 |------|-------|---------|
@@ -27,8 +36,9 @@ Format: `<type>/<short-description>`
 | `ci/` | CI/CD changes | `ci/cargo-deny-fix` |
 | `chore/` | Miscellaneous maintenance | `chore/bump-deps` |
 
-In early dev (direct push on `master`), these conventions apply to commit messages.
-They become mandatory for branch names when we switch to MRs.
+In early dev (direct push on `master`), the type conventions applied to commit
+messages only. Since the switch to MRs (2026-12-21), they are mandatory for
+branch names too, prefixed by the actor namespace (`dev/` or `agent/`).
 
 ## Commit Format
 
@@ -122,15 +132,28 @@ Il complète `CONTRIBUTING.md` (pour les humains) avec les conventions spécifiq
 
 ## Workflow de push
 
-- **Branche** : `master` uniquement (pas de branche `dev` pour l'instant).
-- **Push direct autorisé** : oui, en early development (v0.x, pas d'utilisateurs externes connus).
-- **Bascule vers Merge Requests** : dès qu'un contributeur externe se manifeste.
+- **Merge Requests uniquement** (depuis le 2026-12-21, bibliothèque qui mûrit) :
+  **aucun push direct sur `master` pour personne** — mainteneur, contributeurs
+  externes et agents IA passent tous par une MR vers `master`.
+- **Espaces de noms de branches par acteur** (voir conventions ci-dessous) :
+  - humains (mainteneur inclus) → `dev/<type>-<description-courte>`
+  - agents IA → `agent/<type>-<description-courte>`
 - **Ne jamais force-push** sur `master`.
 
 ## Conventions de nommage des branches
 
-Format : `<type>/<description-courte>` — voir tableau anglais ci-dessus.
-Types : `feat/`, `fix/`, `docs/`, `refactor/`, `test/`, `ci/`, `chore/`.
+Format : `<acteur>/<type>-<description-courte>`
+
+| Acteur | Qui | Exemple |
+|--------|-----|---------|
+| `dev` | Contributeurs humains (mainteneur inclus) | `dev/fix-detection-diamant` |
+| `agent` | Agents IA (Vibe, Claude Code, …) | `agent/feat-module-entropie` |
+
+Le `<type>` s'applique aux noms de branches **et** aux messages de commit —
+voir tableau anglais ci-dessus (`feat/`, `fix/`, `docs/`, `refactor/`, `test/`,
+`ci/`, `chore/`). Depuis la bascule vers les MRs (2026-12-21), il est
+obligatoire dans les noms de branches, préfixé par l'espace de noms de
+l'acteur (`dev/` ou `agent/`).
 
 ## Format de commit
 

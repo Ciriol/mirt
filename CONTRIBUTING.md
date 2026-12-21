@@ -6,19 +6,26 @@ the README and wiki are bilingual. / Vous pouvez écrire dans l'une ou l'autre
 langue ; le README et le wiki sont bilingues.)
 
 > **Status: early development (v0.x)** — The API is not yet stable.
-> **External contributions go through Pull Requests against `master`** (workflow
-> below) — in effect since PR #8 (2026-12-20, first external contributor).
-> The maintainer may still push directly to `master` for their own changes.
+> **All contributions go through Pull Requests against `master`** (workflow
+> below) — in effect since PR #8 (2026-12-20, first external contributor),
+> extended to everyone on 2026-12-21: **no direct push on `master` for anyone,
+> maintainer included**. Branch namespaces: humans use `dev/<type>-<desc>`,
+> AI agents use `agent/<type>-<desc>` (see `AGENTS.md`).
 >
 > **Statut : développement early (v0.x)** — L'API n'est pas encore stable.
-> **Les contributions externes passent par des Pull Requests vers `master`**
+> **Toutes les contributions passent par des Pull Requests vers `master`**
 > (workflow ci-dessous) — en vigueur depuis la PR #8 (2026-12-20, premier
-> contributeur externe). Le mainteneur peut toujours pusher directement sur
-> `master` pour ses propres changements.
+> contributeur externe), étendu à tout le monde le 2026-12-21 : **aucun push
+> direct sur `master` pour personne, mainteneur inclus**. Espaces de noms de
+> branches : les humains utilisent `dev/<type>-<desc>`, les agents IA
+> utilisent `agent/<type>-<desc>` (voir `AGENTS.md`).
 
 ## Workflow / Flux de travail
 
-1. Fork the repo, create a branch (`feat/…`, `fix/…`, `docs/…`).
+1. Fork the repo, create a branch `dev/<type>-<short-description>`
+   (e.g. `dev/feat-entropy-module`, `dev/fix-diamond-detection`). AI agents
+   use the `agent/` namespace instead (e.g. `agent/feat-entropy-module`) —
+   see `AGENTS.md` / Les agents IA utilisent l'espace de noms `agent/`.
 2. `cargo test --all-features` must pass / doit passer.
 3. `cargo clippy --all-features --all-targets` — 0 warning, and `cargo fmt --check` clean / propre.
 4. Update **both** `README.md` and `README.fr.md` if your change is user-facing
