@@ -27,6 +27,7 @@ Project roadmap. Last updated: 2026-12-21.
 | v0.13.0 | 2026-12-20 | `vault_health.rs` example (vault diagnostic: orphans, broken links, hubs, backlinks, constraint verdict) + shared vault parser, CI example tests + node24 actions, supply-chain (png-only image, deny.toml docs) |
 | v0.14.0 | 2026-12-21 | Zero-install interactive demo (Binder notebook + Codespaces + GESIS mirror, badges top row), **security audit lots A+B** — 11 code-scanning alerts fixed (meld conflict ids, `node_bound` stable ids, `has_back_edge` disconnected cycles, Kahn traversals termination, cycle-safe `height`, panic-free hashing/`compact_ids`/`backprop`/`sort_children`, orphan-weight filtering + bounded path reconstruction), first external contribution (PR #8), release tooling (git-cliff, release-plz dry-run), PR workflow in effect |
 | v0.14.1 | 2026-12-21 | **Security audit lot C** — XML escaping in `to_graphml` (alert #4), polynomial `transitive_reduction` (alert #6, also ~28% faster), alert #5 dismissed as false positive, issue #15 closed; **perf follow-ups** (PR #16/#19) recovering the guard overhead — every benchmark back at or below the v0.13.0 baseline, `dag_longest_path_weighted` 63% faster than pre-fixes; `docs/benchmarks.md` (+fr) |
+| v0.15.0 | 2026-12-21 | **Whole-graph validation, declarative builder, atomic transactions** — integration plan from the Radiate analysis (PR #20–#23): `validate_global()` + `GlobalConstraints` + structured `ValidationError` with witnesses (PR #21), `GraphBuilder` fail-closed batch construction with op-indexed errors, references before declaration (PR #22), `Graph::transaction()` clone-on-write MVP + `duplicate_subtree`/`meld` migrations + `try_compact_ids()` strict variant (PR #23); phase-0 closure characterization, dormant-closure decision, deterministic cycle witnesses (PR #20); baselines documented in `docs/benchmarks.md` (+fr) |
 
 Dates above are local publication dates (CET, UTC+1) — crates.io displays UTC
 dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
@@ -37,7 +38,7 @@ dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
 
 ## Planned Next Steps 📋
 
-### Short term (v0.14.x)
+### Short term (v0.15.x)
 - [ ] Stabilize public API in preparation for v1.0
 - [ ] Complete documentation for `entropy` and `date` modules
 - [ ] Full security audit before v1.0 — **lots A, B and C resolved**
@@ -58,7 +59,7 @@ dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
 - [ ] Connectable demo datasets, bounded in size/complexity (decided
       2026-12-20 — see vault note 60)
 
-### Medium term (v0.14+ → v1.0)
+### Medium term (v0.15+ → v1.0)
 - [ ] **v1.0.0** when the API is deemed stable — strict SemVer from there,
       after the security audit
 - [ ] Continuous integration with grit-rs (backward-compatible re-export)

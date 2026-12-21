@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 🇫🇷 [Version française](CHANGELOG.fr.md)
 
+## [0.15.0] — 2026-12-21
+
+### Added
+- *(validation)* Add `validate_global()` + `GlobalConstraints` trait — structured whole-graph validation (plan phase 1, PR #21)
+- *(builder)* Add `GraphBuilder` — declarative batch construction, fail-closed (plan phase 2, PR #22)
+- *(transaction)* Add `GraphTransaction` clone-on-write MVP + migrations (plan phase 3, PR #23)
+- *(model)* Add `try_compact_ids()` — strict variant refusing incoherent input
+
+Whole-graph validation, declarative builder and atomic transactions — the
+integration plan prepared from the Radiate analysis (PR #20–#23):
+
+- **`validate_global()` + `GlobalConstraints`** (PR #21): structured
+  whole-graph validation with witnesses (`ValidationError`,
+  `#[non_exhaustive]`), in a trait separate from `Constraints` so external
+  implementors are unaffected. `check_invariants()` unchanged. Deterministic
+  witnesses, no panic on incoherent input, expected O(V+E) structural checks.
+- **`GraphBuilder`** (PR #22): accumulate a typed `BuildOp` journal
+  (references before declaration allowed), materialize at `build()` through
+  crate-private raw primitives, return the graph only after
+  `validate_global()` succeeds (fail-closed). `BuildError` carries the
+  offending operation index. `build()` keeps the closure dormant (phase-0
+  decision), `build_with_closure()` opt-in rebuilds it. Measured: ~57x
+  faster than checked link-by-link on reverse-order builds (856 ms → 15 ms
+  at n=1000 dense), ~2.7x slower on forward orders — cost assumed and
+  documented in [docs/benchmarks.md](docs/benchmarks.md).
+- **`Graph::transaction()`** (PR #23): clone-on-write MVP — operations on a
+  private clone, `commit()` / `rollback()` / `commit_with(validator)`; the
+  original (nodes, weights, adjacency **and incremental closure**) is
+  strictly unchanged on any error. `duplicate_subtree` and `meld` migrated
+  (a mid-write `DateRooted` graft failure now leaves the graph unchanged —
+  regression test added); `try_compact_ids()` strict variant added.
+  Overhead ~2% over direct execution on 100 validated links (clone-only
+  257 µs at n=1000); the optimized in-place journal stays reported pending
+  measurements.
+- **Phase 0** (PR #20): closure characterization — 11 tests locking the
+  current behavior, doc comments fixed (no automatic/lazy closure rebuild
+  exists), Criterion baseline documented; decision: `Graph::default()` keeps
+  `closure_valid = false` (dormant closure, explicit `rebuild_closure()`
+  opt-in). Also fixed: deterministic cycle witnesses (`find_cycle` sorted
+  starts).
+
+No breaking change (cargo-semver-checks: all checks pass). MSRV 1.89
+preserved, no new dependency.
+
+### Tests
+- *(model)* Phase 0 closure characterization — tests, doc fixes, Criterion baseline (PR #20)
+- *(validation)* 19 tests for `validate_global` — unit + integration, incl. 100k-deep graph without stack overflow, property test vs `check_invariants` (PR #21)
+- *(builder)* 18 tests for `GraphBuilder` — incl. property test vs link-by-link on random op sequences (PR #22)
+- *(transaction)* 21 tests for transactions — atomicity incl. closure, rollback, commit validators, property test tx vs direct (PR #23)
+
+### Documentation
+- *(benchmarks)* Closure policy baseline (phase 0), GraphBuilder baseline (phase 2), transaction baseline (phase 3) — [docs/benchmarks.md](docs/benchmarks.md) (+ FR mirror)
+- *(readme)* Features list updated — `validate_global`, `GraphBuilder`, transactions, `try_compact_ids`
+
 ## [0.14.1] — 2026-12-21
 
 ### Fixed

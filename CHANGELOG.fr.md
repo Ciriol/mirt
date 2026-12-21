@@ -7,6 +7,60 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 🇬🇧 [English version](CHANGELOG.md)
 
+## [0.15.0] — 2026-12-21
+
+### Ajouté
+- *(validation)* Ajout de `validate_global()` + trait `GlobalConstraints` — validation globale structurée (phase 1 du plan, PR #21)
+- *(builder)* Ajout de `GraphBuilder` — construction par lot déclarative, fail-closed (phase 2 du plan, PR #22)
+- *(transaction)* Ajout de `GraphTransaction` MVP clone-on-write + migrations (phase 3 du plan, PR #23)
+- *(model)* Ajout de `try_compact_ids()` — variante stricte refusant les entrées incohérentes
+
+Validation globale, builder déclaratif et transactions atomiques — le plan
+d'intégration préparé à partir de l'analyse Radiate (PR #20–#23) :
+
+- **`validate_global()` + `GlobalConstraints`** (PR #21) : validation globale
+  structurée avec témoins (`ValidationError`, `#[non_exhaustive]`), dans un
+  trait séparé de `Constraints` pour ne pas casser les implémenteurs
+  externes. `check_invariants()` inchangé. Témoins déterministes, aucun panic
+  sur entrée incohérente, checks structurels O(V+E) espéré.
+- **`GraphBuilder`** (PR #22) : accumulation d'un journal typé `BuildOp`
+  (références avant déclaration autorisées), matérialisation à `build()` via
+  des primitives brutes crate-private, graphe retourné uniquement après succès
+  de `validate_global()` (fail-closed). `BuildError` porte l'index de
+  l'opération fautive. `build()` garde la closure dormante (décision phase 0),
+  `build_with_closure()` la reconstruit en opt-in. Mesuré : ~57x plus rapide
+  que le lien-par-lien checked en ordre inverse (856 ms → 15 ms à n=1000
+  dense), ~2,7x plus lent en ordre forward — coût assumé et documenté dans
+  [docs/benchmarks.fr.md](docs/benchmarks.fr.md).
+- **`Graph::transaction()`** (PR #23) : MVP clone-on-write — opérations sur
+  un clone privé, `commit()` / `rollback()` / `commit_with(validateur)` ;
+  l'original (nodes, weights, adjacency **et closure incrémentale**) est
+  strictement inchangé en cas d'erreur. `duplicate_subtree` et `meld`
+  migrés (un échec de greffe `DateRooted` en cours d'écriture laisse
+  désormais le graphe inchangé — test de régression ajouté) ;
+  `try_compact_ids()` variante stricte ajouté. Surcoût ~2 % par rapport à
+  l'exécution directe sur 100 liens validés (clone seul 257 µs à n=1000) ;
+  le journal in-place optimisé reste reporté en attendant les mesures.
+- **Phase 0** (PR #20) : caractérisation de la closure — 11 tests verrouillant
+  le comportement actuel, commentaires de doc corrigés (aucune reconstruction
+  automatique/paresseuse de closure n'existe), baseline Criterion documentée ;
+  décision : `Graph::default()` garde `closure_valid = false` (closure
+  dormante, `rebuild_closure()` explicite en opt-in). Correctif aussi :
+  témoins de cycle déterministes (`find_cycle` starts triés).
+
+Aucun breaking change (cargo-semver-checks : tous les checks passent). MSRV
+1.89 préservé, aucune nouvelle dépendance.
+
+### Tests
+- *(model)* Caractérisation phase 0 de la closure — tests, corrections de doc, baseline Criterion (PR #20)
+- *(validation)* 19 tests pour `validate_global` — unitaires + intégration, dont graphe profond 100k sans débordement de pile, property test vs `check_invariants` (PR #21)
+- *(builder)* 18 tests pour `GraphBuilder` — dont property test vs lien-par-lien sur séquences d'ops aléatoires (PR #22)
+- *(transaction)* 21 tests pour les transactions — atomicité closure comprise, rollback, validateurs de commit, property test tx vs direct (PR #23)
+
+### Documentation
+- *(benchmarks)* Baseline politique de closure (phase 0), baseline GraphBuilder (phase 2), baseline transactions (phase 3) — [docs/benchmarks.fr.md](docs/benchmarks.fr.md) (+ mirror EN)
+- *(readme)* Liste Features mise à jour — `validate_global`, `GraphBuilder`, transactions, `try_compact_ids`
+
 ## [0.14.1] — 2026-12-21
 
 ### Corrigé

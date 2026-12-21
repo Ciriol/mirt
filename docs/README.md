@@ -2,7 +2,7 @@
 
 > 🇫🇷 **Français** · 🇬🇧 [English README](../README.md) · [Wiki bilingue](https://github.com/Ciriol/mirt/wiki)
 
-**mirt-core** (v0.14.1) est une bibliothèque Rust pour **multitrees à
+**mirt-core** (v0.15.0) est une bibliothèque Rust pour **multitrees à
 contraintes** : un DAG dont le sous-graphe atteignable depuis chaque sommet
 induit un arbre — pas de cycles, pas de « diamants », un unique chemin dirigé
 entre deux nœuds comparables (Furnas & Zacks, CHI'94 ; Kirsh, CHI'94).
@@ -10,6 +10,14 @@ entre deux nœuds comparables (Furnas & Zacks, CHI'94 ; Kirsh, CHI'94).
 Le graphe est générique sur trois axes : les **contraintes de liens** `C`
 (`Multitree` strict par défaut, `Dag`, ou combinateurs comme `DateRooted<C>`),
 le **payload des nœuds** `N: NodeData`, et le **poids des arêtes** `E`.
+
+Depuis v0.15.0 : **validation globale structurée** (`validate_global()` +
+trait `GlobalConstraints`, erreurs avec témoins), **construction par lot
+fail-closed** (`GraphBuilder`, références avant déclaration, erreurs indexées
+par opération) et **transactions atomiques** (`Graph::transaction()`, MVP
+clone-on-write, atomicité closure comprise) — plan d'intégration issu de
+l'analyse Radiate, détails dans les [benchmarks](benchmarks.fr.md) et le
+[CHANGELOG](../CHANGELOG.fr.md).
 
 ## Sommaire
 

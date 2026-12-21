@@ -27,6 +27,7 @@ Feuille de route du projet. Dernière mise à jour : 2026-12-21.
 | v0.13.0 | 2026-12-20 | Exemple `vault_health.rs` (diagnostic vault : orphelins, liens cassés, hubs, backlinks, verdict de contrainte) + parser partagé, CI tests exemples + actions node24, supply-chain (image png-only, doc deny.toml) |
 | v0.14.0 | 2026-12-21 | Démo interactive zero-install (notebook Binder + Codespaces + miroir GESIS, badges en tête de README), **audit de sécurité lots A+B** — 11 alertes code-scanning corrigées (ids de conflit meld, `node_bound` ids stables, `has_back_edge` composantes déconnectées, terminaison des traversées Kahn, `height` sûr face aux cycles, hashing/`compact_ids`/`backprop`/`sort_children` sans panic, filtrage des poids orphelins + reconstruction de chemin bornée), première contribution externe (PR #8), outillage release (git-cliff, release-plz dry-run), workflow PR en vigueur |
 | v0.14.1 | 2026-12-21 | **Audit de sécurité lot C** — échappement XML dans `to_graphml` (alerte #4), `transitive_reduction` polynomiale (alerte #6, aussi ~28 % plus rapide), alerte #5 dismissed en faux positif, issue #15 fermée ; **follow-ups perf** (PR #16/#19) récupérant le surcoût des gardes — chaque benchmark revenu au niveau ou en dessous de la baseline v0.13.0, `dag_longest_path_weighted` 63 % plus rapide qu'avant les fixes ; `docs/benchmarks.fr.md` (+EN) |
+| v0.15.0 | 2026-12-21 | **Validation globale, builder déclaratif, transactions atomiques** — plan d'intégration issu de l'analyse Radiate (PR #20–#23) : `validate_global()` + `GlobalConstraints` + `ValidationError` structuré avec témoins (PR #21), `GraphBuilder` construction par lot fail-closed avec erreurs indexées par opération, références avant déclaration (PR #22), `Graph::transaction()` MVP clone-on-write + migrations `duplicate_subtree`/`meld` + variante stricte `try_compact_ids()` (PR #23) ; caractérisation phase 0 de la closure, décision closure dormante, témoins de cycle déterministes (PR #20) ; baselines documentées dans `docs/benchmarks.fr.md` (+EN) |
 
 Les dates ci-dessus sont les dates de publication en heure locale (CET,
 UTC+1) — crates.io affiche des dates UTC, ce qui décale les versions publiées
@@ -38,7 +39,7 @@ autour de minuit (ex. v0.3.0, v0.6.0).
 
 ## Prochaines étapes prévues 📋
 
-### Court terme (v0.14.x)
+### Court terme (v0.15.x)
 - [ ] Stabiliser l'API publique en vue de la v1.0
 - [ ] Compléter la documentation des modules `entropy` et `date`
 - [ ] Audit de sécurité complet avant v1.0 — **lots A, B et C résolus**
@@ -60,7 +61,7 @@ autour de minuit (ex. v0.3.0, v0.6.0).
 - [ ] Sets de données connectables à la démo, bornés en taille/complexité
       (décision du 2026-12-20 — voir note 60 du vault)
 
-### Moyen terme (v0.14+ → v1.0)
+### Moyen terme (v0.15+ → v1.0)
 - [ ] **v1.0.0** quand l'API sera jugée stable — SemVer strict à partir de
       là, après l'audit de sécurité
 - [ ] Intégration continue avec grit-rs (ré-export rétrocompatible)
