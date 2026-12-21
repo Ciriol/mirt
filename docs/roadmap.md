@@ -74,9 +74,10 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
 `topological_generations`, transitive closure, lexicographical topo sort,
 `edge_weight_mut`, DOT/GraphML/JSON exports…). Remaining gaps, by priority:
 
-- [ ] **Betweenness centrality** (Brandes O(V·E)) — top gap vs networkx/
+- [x] **Betweenness centrality** (Brandes O(V·E)) — top gap vs networkx/
       igraph; petgraph lacks it too → differentiating. Serves KM (hubs) and
-      IP networks (bottlenecks).
+      IP networks (bottlenecks). *Done: module `centrality`
+      (`betweenness_centrality` + `_normalized`, property-tested vs naive)*
 - [ ] **Community detection** (Louvain) — networkx/igraph flagship; KM
       Phase 2 prospectives
 - [ ] **Document the `petgraph-compat` surface** — zero code: `page_rank`,

@@ -77,9 +77,11 @@ de l'audit du 2026-12-20 sont désormais livrés (`remove_node`,
 topo lexicographique, `edge_weight_mut`, exports DOT/GraphML/JSON…).
 Lacunes restantes, par priorité :
 
-- [ ] **Centralité de betweenness** (Brandes O(V·E)) — lacune n°1 vs
+- [x] **Centralité de betweenness** (Brandes O(V·E)) — lacune n°1 vs
       networkx/igraph ; petgraph ne l'a pas non plus → différenciant.
-      Sert le KM (hubs) et les réseaux IP (goulots).
+      Sert le KM (hubs) et les réseaux IP (goulots). *Fait : module
+      `centrality` (`betweenness_centrality` + `_normalized`, property-testé
+      vs implémentation naïve)*
 - [ ] **Détection de communautés** (Louvain) — flagship networkx/igraph ;
       prospectives KM Phase 2
 - [ ] **Documenter la surface `petgraph-compat`** — zéro code :

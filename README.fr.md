@@ -40,6 +40,9 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   (`dag_longest_path` / `dag_longest_path_length` / `dag_longest_path_weighted`,
   coûts négatifs admis dans un DAG — sémantique networkx/JGraphT), et **dominateurs**
   (`immediate_dominators`, `dominator_chain`, `dominates`) sur tout DAG contraint
+- **Centralité de betweenness** (`betweenness_centrality`,
+  `betweenness_centrality_normalized`) — Brandes O(V·E), non pondéré orienté :
+  révèle goulots et hubs (sémantique networkx/igraph ; petgraph ne l'a pas)
 - Fonctionnalité `petgraph-compat` : `&Graph` implémente les traits `visit` de
   petgraph, donc tous les algorithmes de petgraph (SCC, tri topologique,
   connectivité, flot max, …) tournent directement sur un multitree contraint
