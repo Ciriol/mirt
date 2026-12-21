@@ -69,9 +69,9 @@ pub enum ValidationError<Ix: IndexType = i64> {
         /// Link destination.
         to: Ix,
     },
-    /// A weight entry with no corresponding link (unknown endpoints or
-    /// link absent from the adjacency lists).
-    #[error("orphan weight on {from} -> {to}: no such link")]
+    /// A weight entry whose endpoints are unknown or whose link is absent
+    /// from the adjacency lists.
+    #[error("orphan weight on {from} -> {to}")]
     OrphanWeight {
         /// Weight origin.
         from: Ix,
@@ -195,6 +195,37 @@ pub(crate) fn validate_structure<C: Constraints, N: NodeData<Ix>, E, Ix: IndexTy
     }
 
     Ok(())
+}
+
+/// First incoherence that [`Graph::compact_ids`](crate::model::Graph::compact_ids)
+/// would silently drop: a dangling adjacency reference or a weight with an
+/// unknown endpoint. Used by
+/// [`Graph::try_compact_ids`](crate::model::Graph::try_compact_ids) to refuse
+/// instead of drop. Deterministic order (sorted ids, sorted weight keys).
+pub(crate) fn first_dropped_by_compact_ids<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
+    g: &Graph<C, N, E, Ix>,
+) -> Option<ValidationError<Ix>> {
+    for &id in &g.all_ids() {
+        let Some(n) = g.get(id) else { continue };
+        for &c in n.children() {
+            if !g.nodes().contains_key(&c) {
+                return Some(ValidationError::DanglingLink { from: id, to: c });
+            }
+        }
+        for &p in n.parents() {
+            if !g.nodes().contains_key(&p) {
+                return Some(ValidationError::DanglingLink { from: id, to: p });
+            }
+        }
+    }
+    let mut weight_keys: Vec<(Ix, Ix)> = g.weights().keys().copied().collect();
+    weight_keys.sort_unstable();
+    for (o, d) in weight_keys {
+        if !g.nodes().contains_key(&o) || !g.nodes().contains_key(&d) {
+            return Some(ValidationError::OrphanWeight { from: o, to: d });
+        }
+    }
+    None
 }
 
 #[cfg(test)]

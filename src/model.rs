@@ -1794,6 +1794,22 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         map
     }
 
+    /// Strict variant of [`Graph::compact_ids`]: refuses incoherent input
+    /// with a structured [`ValidationError`] instead of silently dropping
+    /// dangling adjacency references and weights with unknown endpoints.
+    /// On coherent graphs the behaviour is identical to
+    /// [`Graph::compact_ids`].
+    ///
+    /// # Errors
+    /// [`ValidationError::DanglingLink`] or [`ValidationError::OrphanWeight`]
+    /// on the first incoherence found (deterministic order).
+    pub fn try_compact_ids(&mut self) -> Result<HashMap<Ix, Ix>, ValidationError<Ix>> {
+        if let Some(err) = crate::validation::first_dropped_by_compact_ids(self) {
+            return Err(err);
+        }
+        Ok(self.compact_ids())
+    }
+
     /// True if the directed graph contains a back edge (a cycle). The DFS
     /// state is shared across all starts: roots first, then any unvisited
     /// node, so a cycle in a disconnected component without a root (possible
@@ -1933,9 +1949,14 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
         if self.get(new_parent).is_none() {
             return Err(LinkError::NodeNotFound(new_parent));
         }
+        // Atomic since the transaction MVP (phase 3): copies and links are
+        // applied to a working clone and committed only if every link
+        // validates — a mid-operation failure (e.g. the graft link rejected
+        // by DateRooted on a date-named copy) leaves `self` unchanged.
+        let mut tx = self.transaction();
         for old in members.all_ids() {
             let n = &members.nodes[&old];
-            self.add_node(Node {
+            tx.add_node_raw(Node {
                 id: id_map[&old],
                 name: n.name.clone(),
                 alias: n.alias.clone(),
@@ -1948,10 +1969,11 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
         for old in members.all_ids() {
             let n = &members.nodes[&old];
             for &c in &n.children {
-                self.link(id_map[&old], id_map[&c])?;
+                tx.link(id_map[&old], id_map[&c])?;
             }
         }
-        self.link(new_parent, id_map[&src])?;
+        tx.link(new_parent, id_map[&src])?;
+        tx.commit();
         Ok(id_map[&src])
     }
 
@@ -1966,24 +1988,28 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
         C: UniquePath,
         E: Clone + Default,
     {
-        let mut clone = self.clone();
+        // Clone-on-write via the transaction MVP (phase 3): identical
+        // behaviour to the previous hand-rolled clone — atomic on any link
+        // error — now expressed through GraphTransaction.
+        let mut tx = self.transaction();
         let mut id_map: HashMap<Ix, Ix> = HashMap::new();
         // Fresh ids start above every id present in either graph, so they
         // can never collide with a kept id.
-        let mut next_fresh = clone
-            .nodes
+        let mut next_fresh = tx
+            .graph()
+            .nodes()
             .keys()
-            .chain(other.nodes.keys())
+            .chain(other.nodes().keys())
             .map(|k| k.to_usize())
             .max()
             .map_or(0, |m| m.saturating_add(1));
-        for (&id, n) in &other.nodes {
-            let new_id = if clone.nodes.contains_key(&id) {
+        for (&id, n) in other.nodes() {
+            let new_id = if tx.graph().nodes().contains_key(&id) {
                 // Conflict: the node of `other` is added with a fresh id
                 // (documented behavior) and its payload is preserved.
                 let nid = Ix::from_usize(next_fresh);
                 next_fresh = next_fresh.saturating_add(1);
-                clone.add_node(Node::<Ix> {
+                tx.add_node_raw(Node::<Ix> {
                     id: nid,
                     name: n.name.clone(),
                     alias: n.alias.clone(),
@@ -1995,7 +2021,7 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
                 nid
             } else {
                 // No conflict: the node keeps its id.
-                clone.add_node(Node::<Ix> {
+                tx.add_node_raw(Node::<Ix> {
                     id,
                     name: n.name.clone(),
                     alias: n.alias.clone(),
@@ -2008,17 +2034,17 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
             };
             id_map.insert(id, new_id);
         }
-        for (&id, n) in &other.nodes {
+        for (&id, n) in other.nodes() {
             for &c in &n.children {
                 // get(), not indexing: a dangling child id in `other`
                 // (incoherent import) must return an error, not panic.
                 let Some(&mapped_c) = id_map.get(&c) else {
                     return Err(LinkError::NodeNotFound(c));
                 };
-                clone.link(id_map[&id], mapped_c)?;
+                tx.link(id_map[&id], mapped_c)?;
             }
         }
-        *self = clone;
+        tx.commit();
         Ok(())
     }
 
@@ -2262,6 +2288,20 @@ impl TreeSpec {
     /// count (see source).
     pub fn count(&self) -> usize {
         1 + self.children.iter().map(|c| c.count()).sum::<usize>()
+    }
+}
+
+#[cfg(test)]
+impl<C: Constraints, N: NodeData<Ix> + PartialEq, E: PartialEq, Ix: IndexType> Graph<C, N, E, Ix> {
+    /// Test helper: full state equality, including the incremental closure
+    /// maps and flag — comparing only nodes/weights would not catch a
+    /// closure desynchronization. Used by the transaction atomicity tests.
+    pub(crate) fn state_eq(&self, other: &Self) -> bool {
+        self.nodes == other.nodes
+            && self.weights == other.weights
+            && self.desc == other.desc
+            && self.anc == other.anc
+            && self.closure_valid == other.closure_valid
     }
 }
 
@@ -3334,5 +3374,96 @@ mod closure_characterization_tests {
         // Structural audits still detect the incoherence.
         assert!(g.has_back_edge());
         assert!(!g.check_invariants().is_empty());
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod try_compact_ids_tests {
+    //! Unit tests for `try_compact_ids` (phase 3): the orphan-weight case is
+    //! not constructible through the public API (weights are private and
+    //! JSON cannot carry tuple keys), hence struct literals here, like the
+    //! hardening tests.
+    use super::*;
+    use crate::constraints::Dag;
+
+    fn node(id: i64, parents: Vec<i64>, children: Vec<i64>) -> Node {
+        Node {
+            id,
+            name: format!("n{id}"),
+            alias: None,
+            created: 0,
+            completed: None,
+            parents,
+            children,
+        }
+    }
+
+    fn graph(
+        nodes: HashMap<i64, Node>,
+        weights: HashMap<(i64, i64), f64>,
+    ) -> Graph<Dag, Node, f64> {
+        Graph {
+            nodes,
+            weights,
+            desc: HashMap::new(),
+            anc: HashMap::new(),
+            closure_valid: false,
+            _constraints: PhantomData,
+        }
+    }
+
+    #[test]
+    fn strict_refuses_orphan_weight_with_unknown_endpoint() {
+        // Weight (1, 99): endpoint 99 unknown — compact_ids would drop it.
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2]));
+        nodes.insert(2, node(2, vec![1], vec![]));
+        let mut weights = HashMap::new();
+        weights.insert((1, 2), 1.0);
+        weights.insert((1, 99), 2.0);
+        let mut g = graph(nodes, weights);
+        assert!(matches!(
+            g.try_compact_ids(),
+            Err(ValidationError::OrphanWeight { from: 1, to: 99 })
+        ));
+        // Strict refusal left the graph untouched.
+        assert_eq!(g.weights().len(), 2);
+        // The plain variant still drops it silently (documented behavior).
+        let mut h = g.clone();
+        let _ = h.compact_ids();
+        assert_eq!(h.weights().len(), 1);
+        assert!(h.edge_weight(0, 1).is_some());
+    }
+
+    #[test]
+    fn strict_refuses_dangling_reference() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2, 99]));
+        nodes.insert(2, node(2, vec![1], vec![]));
+        let mut g = graph(nodes, HashMap::new());
+        assert!(matches!(
+            g.try_compact_ids(),
+            Err(ValidationError::DanglingLink { from: 1, to: 99 })
+        ));
+    }
+
+    #[test]
+    fn strict_matches_plain_on_coherent_graph() {
+        let mut nodes = HashMap::new();
+        nodes.insert(10, node(10, vec![], vec![20]));
+        nodes.insert(20, node(20, vec![10], vec![30]));
+        nodes.insert(30, node(30, vec![20], vec![]));
+        let mut weights = HashMap::new();
+        weights.insert((10, 20), 1.5);
+        weights.insert((20, 30), 2.5);
+        let mut g = graph(nodes, weights);
+        let mut h = g.clone();
+        let map_strict = g.try_compact_ids().unwrap();
+        let map_plain = h.compact_ids();
+        assert_eq!(map_strict, map_plain);
+        assert!(g.state_eq(&h));
+        assert_eq!(g.edge_weight(0, 1), Some(&1.5));
+        assert_eq!(g.edge_weight(1, 2), Some(&2.5));
     }
 }

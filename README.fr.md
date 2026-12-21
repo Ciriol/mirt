@@ -52,6 +52,12 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   qu'après succès de `validate_global()` (fail-closed, erreurs structurées
   avec index d'opération) ; `build_with_closure()` en opt-in reconstruit la
   fermeture transitive
+- Mutations atomiques : `Graph::transaction()` — transactions
+  multi-opérations sur un clone privé (MVP clone-on-write) : `commit()` /
+  `rollback()` / `commit_with(validateur)` laissent l'original strictement
+  inchangé en cas d'erreur, closure incrémentale comprise ;
+  `try_compact_ids()` refuse les graphes incohérents au lieu de dropper
+  silencieusement liens/poids
 - Validation/ops : `check_invariants`, `validate_global` (validation globale
   structurée, avec témoins), `has_back_edge`/`has_diamond`,
   `topological_order`, `transitive_reduction`, `canonical_hash` /

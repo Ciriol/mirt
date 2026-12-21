@@ -47,6 +47,11 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   (references before declaration allowed), get a graph only after
   `validate_global()` succeeds (fail-closed, structured errors with operation
   indices); `build_with_closure()` opt-in rebuilds the transitive closure
+- Atomic mutations: `Graph::transaction()` — multi-operation transactions on
+  a private clone (clone-on-write MVP): `commit()` / `rollback()` /
+  `commit_with(validator)` leave the original strictly unchanged on any
+  error, incremental closure included; `try_compact_ids()` refuses incoherent
+  input instead of silently dropping links/weights
 - Validation/ops: `check_invariants`, `validate_global` (structured
   whole-graph validation, with witnesses), `has_back_edge`/`has_diamond`,
   `topological_order`, `transitive_reduction`, `canonical_hash` /

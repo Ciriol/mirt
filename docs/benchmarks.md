@@ -231,3 +231,32 @@ Findings:
 - Functional benefits independent of raw speed: fail-closed (no invalid graph
   is ever returned), references before declaration, immediate duplicate-id
   refusal, structured errors carrying the offending operation index.
+
+## Transaction baseline (phase 3, 2026-12-21)
+
+Clone-on-write MVP overhead (`Graph::transaction`), chain n=1000, 100
+validated skip links. Benches: `cargo bench --bench bench -- transaction`
+(prefix `transaction:` in `benches/bench.rs`). Same noisy machine — small
+deltas are indicative only.
+
+| Benchmark (chain n=1000) | time |
+|---|---|
+| direct 100 links (pre-existing graph) | 9.4 ms |
+| transaction: 100 links + commit | 9.6 ms (+~2 %) |
+| transaction: commit only (pure clone cost) | 257 µs |
+
+Findings:
+
+- The MVP clone cost is ~257 µs at n=1000; over 100 validated links the
+  transaction adds ~2 % over direct execution — cost assumed and documented.
+  The optimized in-place journal stays **reported** (plan phase 3) until
+  measurements justify its complexity.
+- `meld` migrated to the transaction: behavior preserved (existing suite
+  green); no reliable perf delta on this noisy machine (runs swing
+  0.5–1.9 ms both before and after the migration).
+- `duplicate_subtree` migrated: a mid-write failure (graft link rejected by
+  `DateRooted` on a date-named copy) now leaves the graph strictly unchanged
+  — regression test added (it would have failed before the migration).
+- `try_compact_ids()` added: strict variant refusing incoherent input
+  (dangling references, weights with unknown endpoints) instead of silently
+  dropping them; `compact_ids` unchanged for compatibility.

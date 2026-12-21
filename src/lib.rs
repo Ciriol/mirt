@@ -44,6 +44,7 @@ pub mod petgraph_compat;
 pub mod random;
 pub mod shortest_path;
 pub mod sort;
+pub mod transaction;
 pub mod validation;
 
 pub use builder::{BuildError, BuildOp, GraphBuilder};
@@ -51,4 +52,5 @@ pub use constraints::{Constraints, Dag, DateRooted, GlobalConstraints, Multitree
 pub use index::IndexType;
 pub use model::{Graph, LinkError, Node, NodeData, NodeId, Status};
 pub use shortest_path::ShortestPaths;
+pub use transaction::{GraphTransaction, TxError};
 pub use validation::ValidationError;
