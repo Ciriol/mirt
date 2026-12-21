@@ -34,6 +34,13 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
   Documenté dans `docs/exemples.md` et les READMEs.
 
 ### Modifié
+- *(docs)* Ajout d'une section « Comparatif bibliothèques — lacunes
+  restantes » dans les roadmaps (FR/EN), audit 2026-12-21 : mirt master
+  croisé avec petgraph 0.8 (vérifié dans le registry cargo), networkx,
+  igraph et rustworkx — 11 mécanismes de l'audit désormais livrés, lacunes
+  restantes priorisées (centralité de betweenness, communautés Louvain,
+  doc de la surface petgraph-compat, k-core/clustering, readers, items
+  structurels).
 - *(binder)* Allègement de l'image Docker de démo (`binder/Dockerfile` +
   `binder/Dockerfile.base`) : pas de debuginfo en profil dev
   (`CARGO_PROFILE_DEV_DEBUG=0`), artefacts incrementaux et caches du
