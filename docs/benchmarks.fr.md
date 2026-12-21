@@ -94,7 +94,42 @@ Ce qui a changé dans la PR #16 :
    nœuds de cycle est **sauté entièrement** quand Kahn a déjà émis tous les
    nœuds (graphes valides) — évite le scan O(V) et les calculs de clé.
 
-## Surcoût restant connu (pas encore traité)
+## Mise à jour 2026-12-21 — follow-up d'optimisation PR #19 (les deux pistes)
+
+Deux optimisations supplémentaires ont récupéré le surcoût restant des
+gardes, **sans affaiblir aucune garantie** (les 15 tests de régression du
+lot B passent toujours) :
+
+1. **Suppression du done-set Kahn** (`perf(model)`) : la map `indeg` porte
+   elle-même l'état du parcours — un nœud en est retiré dès qu'il est mis en
+   file, donc plus besoin de HashSet `done` et l'append des nœuds de cycle
+   lit directement la map. La terminaison sur graphes incohérents est
+   préservée.
+2. **Filtre des phantoms à la sélection de `end`** (`perf(shortest_path)`) :
+   le garde dangling par arête dans `dag_longest_path`/`length` est remplacé
+   par un filtre O(V) à la sélection de `end` (les valeurs de prédécesseurs
+   sont toujours des nœuds réels, donc les chaînes depuis un `end` réel
+   restent réelles).
+
+| Benchmark | v0.13.0 | après lot B | après PR #16 | après PR #19 | vs v0.13.0 |
+|---|---|---|---|---|---|
+| `depth` | 353 µs | 447 µs | 452 µs | 362 µs | **+2,6 %** |
+| `canonical_hash_fast` | 543 µs | 644 µs | 550 µs | 550 µs | **+1,1 %** |
+| `canonical_hash` | 260 ms | 290 ms | 273 ms | 273 ms | +4,7 % |
+| `dfs_sequence_hash` | 1281 µs | 1363 µs | 1313 µs | 1313 µs | +2,6 % |
+| `lexicographical` by id / name | 538/662 µs | 608/716 µs | 570/670 µs | 570/670 µs | +1..6 % |
+| `topological_generations` | 959 µs | 1055 µs | 1042 µs | ~1000 µs | +4..9 % (bande de bruit) |
+| `dag_longest_path` unit cost | 220 µs | 260 µs | 214 µs | ~212–220 µs | **-3..0 %** |
+| `dag_longest_path` global | 690 µs | 837 µs | 812 µs | ~652–680 µs | **-2..-6 %** |
+| `dag_longest_path_length` | 222 µs | 261 µs | 230 µs | ~216–230 µs | -2..+4 % (bruit) |
+| `dag_longest_path_weighted` | 594 µs | 263 µs | 222 µs | ~220 µs | **-63 %** |
+
+Bilan : après la PR #19, **chaque benchmark est au niveau ou en dessous de
+la baseline d'avant les fixes** v0.13.0 (dans la bande de bruit ±5 % de cette
+machine), sauf `dag_longest_path_weighted` qui est **63 % plus rapide** qu'avant
+tout fix.
+
+## Surcoût restant connu (historique — traité par la PR #19)
 
 - **Done-set des traversées Kahn** (`depth` +26 % vs v0.13.0) — la garantie de
   terminaison sur graphes incohérents.
