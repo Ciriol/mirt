@@ -32,6 +32,7 @@
 //! assert!(g.is_ancestor(1, 2));
 //! ```
 
+pub mod builder;
 pub mod constraints;
 pub mod date;
 pub mod dominators;
@@ -45,6 +46,7 @@ pub mod shortest_path;
 pub mod sort;
 pub mod validation;
 
+pub use builder::{BuildError, BuildOp, GraphBuilder};
 pub use constraints::{Constraints, Dag, DateRooted, GlobalConstraints, Multitree, UniquePath};
 pub use index::IndexType;
 pub use model::{Graph, LinkError, Node, NodeData, NodeId, Status};
