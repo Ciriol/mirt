@@ -731,24 +731,22 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             return 0;
         }
         let mut depth: HashMap<Ix, usize> = HashMap::new();
+        // The indeg map itself carries the traversal state (see
+        // `topological_order`): a node is removed when queued, so each node
+        // is processed at most once and the loop always terminates.
         let mut indeg: HashMap<Ix, usize> = HashMap::new();
         for &n in self.nodes.keys() {
             indeg.insert(n, self.get(n).map(|x| x.parents().len()).unwrap_or(0));
         }
-        let mut queue: VecDeque<Ix> = self
-            .nodes
-            .keys()
-            .copied()
-            .filter(|n| indeg[n] == 0)
+        let mut queue: VecDeque<Ix> = indeg
+            .iter()
+            .filter(|(_, d)| **d == 0)
+            .map(|(&n, _)| n)
             .collect();
-        // `done` guarantees each node is processed at most once: on an
-        // incoherent graph (imported/deserialized without validation) the
-        // decrements below can re-queue a node forever without this guard.
-        let mut done: HashSet<Ix> = HashSet::new();
+        for &n in &queue {
+            indeg.remove(&n);
+        }
         while let Some(n) = queue.pop_front() {
-            if !done.insert(n) {
-                continue;
-            }
             let d = depth.get(&n).copied().unwrap_or(0);
             if let Some(node) = self.get(n) {
                 for &c in node.children() {
@@ -757,13 +755,19 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                         .entry(c)
                         .and_modify(|e| *e = (*e).max(nd))
                         .or_insert(nd);
-                    if let Some(e) = indeg.get_mut(&c) {
-                        // saturating: an incoherent graph may list more
-                        // child-edges than parent backlinks — never underflow
-                        *e = e.saturating_sub(1);
-                        if *e == 0 {
-                            queue.push_back(c);
+                    // None: already queued or processed — never re-queued
+                    let ready = match indeg.get_mut(&c) {
+                        Some(e) => {
+                            // saturating: an incoherent graph may list more
+                            // child-edges than parent backlinks — never underflow
+                            *e = e.saturating_sub(1);
+                            *e == 0
                         }
+                        None => false,
+                    };
+                    if ready {
+                        indeg.remove(&c);
+                        queue.push_back(c);
                     }
                 }
             }
@@ -934,51 +938,54 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// always contains every node exactly once and the traversal terminates.
     #[must_use]
     pub fn topological_order(&self) -> Vec<Ix> {
+        // The indeg map itself carries the traversal state: a node is
+        // removed from the map when it is queued (seed or indegree reaching
+        // 0), so each node is queued at most once and the loop always
+        // terminates — no separate `done` set is needed. Nodes still in
+        // the map at the end are exactly the cycle nodes Kahn cannot emit.
         let mut indeg: HashMap<Ix, usize> = HashMap::new();
         for &n in self.nodes.keys() {
             indeg.insert(n, self.get(n).map(|x| x.parents().len()).unwrap_or(0));
         }
-        let mut queue: Vec<Ix> = self
-            .nodes
-            .keys()
-            .copied()
-            .filter(|n| indeg[n] == 0)
+        let mut queue: Vec<Ix> = indeg
+            .iter()
+            .filter(|(_, d)| **d == 0)
+            .map(|(&n, _)| n)
             .collect();
+        for &n in &queue {
+            indeg.remove(&n);
+        }
         queue.sort_unstable();
         let mut out = Vec::with_capacity(self.nodes.len());
-        // `done` guarantees each node is emitted at most once: on an
-        // incoherent graph the saturating decrement below can hold an
-        // indegree at 0 and re-queue a node forever without this guard (OOM).
-        let mut done: HashSet<Ix> = HashSet::new();
         while let Some(n) = queue.pop() {
-            if !done.insert(n) {
-                continue;
-            }
             out.push(n);
             if let Some(node) = self.get(n) {
                 for &c in node.children() {
-                    if let Some(e) = indeg.get_mut(&c) {
-                        // saturating: an incoherent/imported graph may have a
-                        // child whose parents list does not backlink — never panic
-                        *e = e.saturating_sub(1);
-                        if *e == 0 {
-                            queue.push(c);
+                    // None: already queued or emitted — never re-queued, so
+                    // an incoherent graph cannot loop forever (OOM guard).
+                    let ready = match indeg.get_mut(&c) {
+                        Some(e) => {
+                            // saturating: an incoherent/imported graph may
+                            // have a child whose parents list does not
+                            // backlink — never panic
+                            *e = e.saturating_sub(1);
+                            *e == 0
                         }
+                        None => false,
+                    };
+                    if ready {
+                        indeg.remove(&c);
+                        queue.push(c);
                     }
                 }
             }
             queue.sort_unstable();
         }
-        // Nodes inside a cycle (unreached by Kahn): appended so that every
-        // node appears exactly once in the result. Skipped entirely on the
-        // common case where Kahn emitted every node (valid acyclic graph).
-        if out.len() < self.nodes.len() {
-            let mut rest: Vec<Ix> = self
-                .nodes
-                .keys()
-                .copied()
-                .filter(|n| !done.contains(n))
-                .collect();
+        // Nodes still in the map are inside a cycle (unreached by Kahn):
+        // appended so that every node appears exactly once in the result.
+        // Skipped entirely when the map is empty (valid acyclic graph).
+        if !indeg.is_empty() {
+            let mut rest: Vec<Ix> = indeg.keys().copied().collect();
             rest.sort_unstable();
             out.extend(rest);
         }
@@ -996,24 +1003,22 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     #[must_use]
     pub fn topological_generations(&self) -> Vec<Vec<Ix>> {
         let mut depth: HashMap<Ix, usize> = HashMap::new();
+        // The indeg map itself carries the traversal state (see
+        // `topological_order`): a node is removed when queued, so each node
+        // is processed at most once and the loop always terminates.
         let mut indeg: HashMap<Ix, usize> = HashMap::new();
         for &n in self.nodes.keys() {
             indeg.insert(n, self.get(n).map(|x| x.parents().len()).unwrap_or(0));
         }
-        let mut queue: VecDeque<Ix> = self
-            .nodes
-            .keys()
-            .copied()
-            .filter(|n| indeg[n] == 0)
+        let mut queue: VecDeque<Ix> = indeg
+            .iter()
+            .filter(|(_, d)| **d == 0)
+            .map(|(&n, _)| n)
             .collect();
-        // `done` guarantees each node is processed at most once (see
-        // `topological_order`): without it an incoherent graph re-queues
-        // nodes forever.
-        let mut done: HashSet<Ix> = HashSet::new();
+        for &n in &queue {
+            indeg.remove(&n);
+        }
         while let Some(n) = queue.pop_front() {
-            if !done.insert(n) {
-                continue;
-            }
             let d = depth.get(&n).copied().unwrap_or(0);
             if let Some(node) = self.get(n) {
                 for &c in node.children() {
@@ -1022,11 +1027,17 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                         .entry(c)
                         .and_modify(|e| *e = (*e).max(nd))
                         .or_insert(nd);
-                    if let Some(e) = indeg.get_mut(&c) {
-                        *e = e.saturating_sub(1);
-                        if *e == 0 {
-                            queue.push_back(c);
+                    // None: already queued or processed — never re-queued
+                    let ready = match indeg.get_mut(&c) {
+                        Some(e) => {
+                            *e = e.saturating_sub(1);
+                            *e == 0
                         }
+                        None => false,
+                    };
+                    if ready {
+                        indeg.remove(&c);
+                        queue.push_back(c);
                     }
                 }
             }
@@ -1069,6 +1080,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// exactly once. O((V + E) log V).
     #[must_use]
     pub fn lexicographical_topological_sort<K: Ord>(&self, key: impl Fn(&N) -> K) -> Vec<Ix> {
+        // The indeg map itself carries the traversal state (see
+        // `topological_order`): a node is removed when queued, so each node
+        // is emitted at most once and the loop always terminates.
         let mut indeg: HashMap<Ix, usize> = HashMap::new();
         for &n in self.nodes.keys() {
             indeg.insert(n, self.get(n).map(|x| x.parents().len()).unwrap_or(0));
@@ -1083,39 +1097,37 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 heap.push((std::cmp::Reverse(key(node)), n));
             }
         }
+        let seeds: Vec<Ix> = heap.iter().map(|(_, n)| *n).collect();
+        for &n in &seeds {
+            indeg.remove(&n);
+        }
         let mut out = Vec::with_capacity(self.nodes.len());
-        // `done` guarantees each node is emitted at most once (see
-        // `topological_order`): without it an incoherent graph re-queues
-        // nodes forever.
-        let mut done: HashSet<Ix> = HashSet::new();
         while let Some((_, n)) = heap.pop() {
-            if !done.insert(n) {
-                continue;
-            }
             out.push(n);
             if let Some(node) = self.get(n) {
                 for &c in node.children() {
-                    if let Some(e) = indeg.get_mut(&c) {
-                        *e = e.saturating_sub(1);
-                        if *e == 0
-                            && let Some(child) = self.get(c)
-                        {
+                    // None: already queued or emitted — never re-queued
+                    let ready = match indeg.get_mut(&c) {
+                        Some(e) => {
+                            *e = e.saturating_sub(1);
+                            *e == 0
+                        }
+                        None => false,
+                    };
+                    if ready {
+                        indeg.remove(&c);
+                        if let Some(child) = self.get(c) {
                             heap.push((std::cmp::Reverse(key(child)), c));
                         }
                     }
                 }
             }
         }
-        // Nodes inside a cycle (unreached by Kahn): appended at the end,
-        // sorted by (key, id), so every node appears exactly once. Skipped
-        // entirely on the common case where Kahn emitted every node.
-        if out.len() < self.nodes.len() {
-            let mut rest: Vec<Ix> = self
-                .nodes
-                .keys()
-                .copied()
-                .filter(|n| !done.contains(n))
-                .collect();
+        // Nodes still in the map are inside a cycle (unreached by Kahn):
+        // appended at the end, sorted by (key, id), so every node appears
+        // exactly once. Skipped entirely when the map is empty (valid graph).
+        if !indeg.is_empty() {
+            let mut rest: Vec<Ix> = indeg.keys().copied().collect();
             rest.sort_by_key(|&n| self.get(n).map(&key));
             out.extend(rest);
         }
