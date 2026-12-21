@@ -22,6 +22,7 @@ use std::marker::PhantomData;
 
 use crate::index::IndexType;
 use crate::model::{Graph, LinkError, NodeData};
+use crate::validation::ValidationError;
 
 /// A set of constraints checked when a link is about to be added.
 ///
@@ -47,6 +48,27 @@ pub trait Constraints: Sized + 'static {
 /// whose correctness relies on path uniqueness take a `where C: UniquePath`
 /// bound.
 pub trait UniquePath: Constraints {}
+
+/// Whole-graph constraints, checked by [`Graph::validate_global`] after the
+/// structural checks ([`crate::validation`]: node storage, adjacency,
+/// weights, acyclicity) have passed.
+///
+/// Separate from [`Constraints`] on purpose: existing external implementors
+/// of [`Constraints`] keep compiling unchanged — a constraint set opts in to
+/// global validation by implementing this trait. Initial implementations:
+/// [`Multitree`] (rejects diamonds, with witness), [`Dag`] (adds nothing)
+/// and [`DateRooted<C>`] (delegates to `C`, then checks its domain rule).
+pub trait GlobalConstraints: Constraints {
+    /// Validate the whole graph against this constraint set. Called only
+    /// after the structural checks passed (no dangling id, no asymmetric
+    /// link, acyclic graph). Generic over the graph's constraint parameter
+    /// `G` (like [`Constraints::check_link`]) so combinators like
+    /// [`DateRooted`] can delegate to the wrapped set on the *wrapper's*
+    /// graph.
+    fn check_global<G: GlobalConstraints, N: NodeData<Ix>, E, Ix: IndexType>(
+        g: &Graph<G, N, E, Ix>,
+    ) -> Result<(), ValidationError<Ix>>;
+}
 
 /// Strict multitree constraints (default): no self-loops, no cycles, no
 /// diamonds. Purely structural — date nodes are *not* special here.
@@ -75,6 +97,19 @@ impl Constraints for Multitree {
 
 impl UniquePath for Multitree {}
 
+impl GlobalConstraints for Multitree {
+    fn check_global<G: GlobalConstraints, N: NodeData<Ix>, E, Ix: IndexType>(
+        g: &Graph<G, N, E, Ix>,
+    ) -> Result<(), ValidationError<Ix>> {
+        // The graph is acyclic here (structural checks passed), so every
+        // component has a root and the root-anchored DFS finds any diamond.
+        if let Some((from, to)) = g.find_diamond() {
+            return Err(ValidationError::Diamond { from, to });
+        }
+        Ok(())
+    }
+}
+
 /// Relaxed DAG constraints: acyclicity only, diamonds are allowed. Suitable
 /// for general DAG histories (e.g. merge commits with multiple merge bases);
 /// path uniqueness and the singular LCA are not guaranteed under this set.
@@ -91,6 +126,16 @@ impl Constraints for Dag {
         if g.reaches(dest, origin) {
             return Err(LinkError::Cycle);
         }
+        Ok(())
+    }
+}
+
+impl GlobalConstraints for Dag {
+    fn check_global<G: GlobalConstraints, N: NodeData<Ix>, E, Ix: IndexType>(
+        _g: &Graph<G, N, E, Ix>,
+    ) -> Result<(), ValidationError<Ix>> {
+        // Acyclicity is already guaranteed by the structural checks;
+        // `Dag` allows diamonds, so there is nothing left to verify.
         Ok(())
     }
 }
@@ -157,3 +202,25 @@ impl<C: Constraints> Constraints for DateRooted<C> {
 }
 
 impl<C: UniquePath> UniquePath for DateRooted<C> {}
+
+impl<C: GlobalConstraints> GlobalConstraints for DateRooted<C> {
+    fn check_global<G: GlobalConstraints, N: NodeData<Ix>, E, Ix: IndexType>(
+        g: &Graph<G, N, E, Ix>,
+    ) -> Result<(), ValidationError<Ix>> {
+        C::check_global(g)?;
+        // Domain rule: a date node must stay a root (no parents) — the
+        // global counterpart of the per-link `CannotUnrootDateNode` check.
+        for &id in &g.all_ids() {
+            if let Some(n) = g.get(id)
+                && n.is_date_node()
+                && !n.parents().is_empty()
+            {
+                return Err(ValidationError::DomainRule {
+                    rule: "date node stays rooted (no parents)",
+                    node: id,
+                });
+            }
+        }
+        Ok(())
+    }
+}

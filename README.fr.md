@@ -47,7 +47,8 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   `diff_subtrees`, `meld`, `link_weighted`/`edge_weight`/`unlink`,
   `remove_node` (ids stables, trous conservés — comme le `StableGraph` de
   petgraph) / `compact_ids` (renumérotation dense optionnelle)
-- Validation/ops : `check_invariants`, `has_back_edge`/`has_diamond`,
+- Validation/ops : `check_invariants`, `validate_global` (validation globale
+  structurée, avec témoins), `has_back_edge`/`has_diamond`,
   `topological_order`, `transitive_reduction`, `canonical_hash` /
   `canonical_hash_fast` / `dfs_sequence_hash`, `random_multitree`,
   `rebuild_closure` (fermeture transitive incrémentale derrière les checks O(1))

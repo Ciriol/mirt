@@ -43,7 +43,8 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
 - Manipulation: `duplicate_subtree`, `induced_subtree`, `filter`, `diff_subtrees`, `meld`,
   `link_weighted`/`edge_weight`/`unlink`, `remove_node` (stable ids, holes kept —
   like petgraph's `StableGraph`) / `compact_ids` (optional dense renumbering)
-- Validation/ops: `check_invariants`, `has_back_edge`/`has_diamond`,
+- Validation/ops: `check_invariants`, `validate_global` (structured
+  whole-graph validation, with witnesses), `has_back_edge`/`has_diamond`,
   `topological_order`, `transitive_reduction`, `canonical_hash` /
   `canonical_hash_fast` / `dfs_sequence_hash`, `random_multitree`,
   `rebuild_closure` (incremental transitive closure behind the O(1) link checks)
