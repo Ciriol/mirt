@@ -80,6 +80,102 @@ impl Prefix {
     pub fn contains_prefix(&self, other: &Prefix) -> bool {
         self.len <= other.len && self.contains(other.network)
     }
+
+    /// Broadcast address — the last address of the prefix.
+    pub fn broadcast(&self) -> u32 {
+        self.network | !self.mask()
+    }
+
+    /// Wildcard mask (inverse mask), as used in Cisco-style ACLs.
+    pub fn wildcard(&self) -> u32 {
+        !self.mask()
+    }
+
+    /// Number of usable host addresses.
+    ///
+    /// Convention: for `len <= 30` the network and broadcast addresses are
+    /// reserved (`2^(32-len) - 2` usable); a `/31` is a point-to-point link
+    /// where both addresses are usable (RFC 3021); a `/32` is a single host
+    /// route (1 usable address).
+    pub fn host_count(&self) -> u64 {
+        match self.len {
+            32 => 1,
+            31 => 2,
+            _ => (1u64 << (32 - self.len)) - 2,
+        }
+    }
+
+    /// First usable host address (the network address itself for `/31`
+    /// and `/32`, see [`Prefix::host_count`]).
+    pub fn first_host(&self) -> u32 {
+        match self.len {
+            31 | 32 => self.network,
+            _ => self.network + 1,
+        }
+    }
+
+    /// Last usable host address (the broadcast address itself for `/31`
+    /// and `/32`, see [`Prefix::host_count`]).
+    pub fn last_host(&self) -> u32 {
+        match self.len {
+            31 | 32 => self.broadcast(),
+            _ => self.broadcast() - 1,
+        }
+    }
+
+    /// Lazy iterator over the usable host addresses. A `/0` yields ~4
+    /// billion addresses — take only what you need.
+    pub fn hosts(&self) -> std::ops::RangeInclusive<u32> {
+        self.first_host()..=self.last_host()
+    }
+
+    /// Split this prefix into sub-prefixes of mask length `new_len`
+    /// (lazy iterator). Returns `None` if `new_len < self.len` or
+    /// `new_len > 32`; `subnets(self.len)` yields the prefix itself.
+    ///
+    /// ```text
+    /// "10.1.2.0/24" → subnets(26) → 10.1.2.0/26, 10.1.2.64/26,
+    ///                  10.1.2.128/26, 10.1.2.192/26
+    /// ```
+    pub fn subnets(&self, new_len: u8) -> Option<Subnets> {
+        if new_len < self.len || new_len > 32 {
+            return None;
+        }
+        let count = 1u64 << (new_len - self.len);
+        let step = 1u64 << (32 - new_len);
+        let start = u64::from(self.network);
+        Some(Subnets {
+            next: start,
+            end: start + count * step,
+            step,
+            len: new_len,
+        })
+    }
+}
+
+/// Lazy iterator over the sub-prefixes of a prefix — see
+/// [`Prefix::subnets`].
+pub struct Subnets {
+    next: u64,
+    end: u64,
+    step: u64,
+    len: u8,
+}
+
+impl Iterator for Subnets {
+    type Item = Prefix;
+
+    fn next(&mut self) -> Option<Prefix> {
+        if self.next >= self.end {
+            return None;
+        }
+        let prefix = Prefix {
+            network: self.next as u32,
+            len: self.len,
+        };
+        self.next += self.step;
+        Some(prefix)
+    }
 }
 
 impl fmt::Display for Prefix {
@@ -483,6 +579,71 @@ mod tests {
 
     fn p(addr: [u8; 4], len: u8) -> Prefix {
         Prefix::new(u32::from_be_bytes(addr), len).expect("valid prefix length")
+    }
+
+    #[test]
+    fn subnet_anatomy() {
+        let p24 = p([10, 1, 2, 0], 24);
+        assert_eq!(p24.broadcast(), u32::from_be_bytes([10, 1, 2, 255]));
+        assert_eq!(p24.wildcard(), u32::from_be_bytes([0, 0, 0, 255]));
+        assert_eq!(p24.first_host(), u32::from_be_bytes([10, 1, 2, 1]));
+        assert_eq!(p24.last_host(), u32::from_be_bytes([10, 1, 2, 254]));
+        assert_eq!(p24.host_count(), 254);
+        let first_three: Vec<u32> = p24.hosts().take(3).collect();
+        assert_eq!(
+            first_three,
+            vec![
+                u32::from_be_bytes([10, 1, 2, 1]),
+                u32::from_be_bytes([10, 1, 2, 2]),
+                u32::from_be_bytes([10, 1, 2, 3]),
+            ]
+        );
+        // /31 point-to-point (RFC 3021): both addresses are usable
+        let p31 = p([10, 1, 2, 0], 31);
+        assert_eq!(p31.host_count(), 2);
+        assert_eq!(p31.first_host(), p31.network);
+        assert_eq!(p31.last_host(), p31.broadcast());
+        // /32 host route: a single address
+        let p32 = p([10, 1, 2, 7], 32);
+        assert_eq!(p32.host_count(), 1);
+        assert_eq!(p32.first_host(), p32.network);
+        assert_eq!(p32.last_host(), p32.network);
+        assert_eq!(p32.broadcast(), p32.network);
+        // /0 default route
+        assert_eq!(Prefix::default_route().host_count(), (1u64 << 32) - 2);
+    }
+
+    #[test]
+    fn subnets_split_and_cover_parent() {
+        let p24: Prefix = "10.1.2.0/24".parse().expect("valid CIDR literal");
+        let parts: Vec<Prefix> = p24.subnets(26).expect("26 >= 24").collect();
+        assert_eq!(parts.len(), 4);
+        assert_eq!(parts[0], p([10, 1, 2, 0], 26));
+        assert_eq!(parts[3], p([10, 1, 2, 192], 26));
+        // every part is contained in the parent, at the requested length
+        for part in &parts {
+            assert!(p24.contains_prefix(part));
+            assert_eq!(part.len, 26);
+        }
+        // same length → the prefix itself; out of range → None
+        assert_eq!(
+            p24.subnets(24).expect("equal len").collect::<Vec<_>>(),
+            vec![p24]
+        );
+        assert!(p24.subnets(23).is_none());
+        assert!(p24.subnets(33).is_none());
+        // /32 → itself
+        let h = Prefix::host(u32::from_be_bytes([10, 1, 2, 7]));
+        assert_eq!(
+            h.subnets(32).expect("equal len").collect::<Vec<_>>(),
+            vec![h]
+        );
+        // larger split: /16 → 256 /24s, first and last
+        let p16 = p([10, 1, 0, 0], 16);
+        let parts: Vec<Prefix> = p16.subnets(24).expect("24 >= 16").collect();
+        assert_eq!(parts.len(), 256);
+        assert_eq!(parts[0], p([10, 1, 0, 0], 24));
+        assert_eq!(parts[255], p([10, 1, 255, 0], 24));
     }
 
     #[test]

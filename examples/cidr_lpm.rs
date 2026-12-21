@@ -59,6 +59,28 @@ fn print_tree(table: &PrefixTable) {
     println!();
 }
 
+fn print_subnet_helpers() {
+    println!("== Subnet helpers (anatomy + splitting) ==");
+    let dmz: Prefix = "10.1.2.0/24".parse().expect("valid CIDR literal");
+    println!(
+        "{} : network {} · broadcast {} · usable hosts {}-{} ({}) · wildcard {}",
+        dmz,
+        Ipv4Addr::from(dmz.network),
+        Ipv4Addr::from(dmz.broadcast()),
+        Ipv4Addr::from(dmz.first_host()),
+        Ipv4Addr::from(dmz.last_host()),
+        dmz.host_count(),
+        Ipv4Addr::from(dmz.wildcard())
+    );
+    let parts: Vec<String> = dmz
+        .subnets(26)
+        .expect("26 >= 24")
+        .map(|p| p.to_string())
+        .collect();
+    println!("split {} into /26 : {}", dmz, parts.join(", "));
+    println!();
+}
+
 fn print_lookups(table: &PrefixTable) {
     println!("== Longest prefix match (tree descent) ==");
     for ip in [
@@ -189,6 +211,7 @@ fn main() {
 
     let table = synthetic_table();
     print_tree(&table);
+    print_subnet_helpers();
     print_lookups(&table);
     print_common_cover(&table);
     let big = check_correctness();
