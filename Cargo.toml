@@ -13,9 +13,13 @@ categories = ["data-structures", "algorithms"]
 
 [features]
 default = []
-# Implement petgraph's `visit` traits for `&Graph<C, N, E>`: every petgraph
-# algorithm (shortest paths, SCC, dominators, max flow, DOT export, …) then
-# runs directly on a constrained multitree.
+# Implement petgraph's `visit` traits for `&Graph<C, N, E>`: the petgraph
+# algorithms whose trait bounds are satisfied (toposort, SCC, reachability,
+# dominators, bridges, greedy matching, DOT export, …) then run directly on
+# a constrained multitree. Algorithms needing `IntoEdges`/`NodeCount`/
+# `NodeCompactIndexable`/`GetAdjacencyMatrix` (weighted shortest paths,
+# max flow, page_rank…) do not compile on `&Graph` yet — see
+# docs/petgraph-compat.md for the verified surface.
 petgraph-compat = ["dep:petgraph"]
 # Skip constraint validation (cycle/diamond checks) in `link()`/`link_weighted()`.
 # Basic sanity checks (node existence, self-loop, duplicate) are preserved.

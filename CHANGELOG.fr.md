@@ -7,6 +7,32 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 🇬🇧 [English version](CHANGELOG.md)
 
+## [Unreleased]
+
+### Documentation
+- *(docs)* Ajout de `docs/petgraph-compat.fr.md` (+ EN) — surface **vérifiée**
+  de la feature `petgraph-compat` : algorithmes vérifiés par compilation
+  **et exécution** sur `&Graph` contre petgraph 0.8.3 (2026-12-22) : tri
+  topologique, SCC (tarjan/kosaraju), accessibilité, `is_cyclic_*`,
+  `is_bipartite_undirected`, `dominators::simple_fast`, `bridges`,
+  `greedy_matching`, export DOT. Documente les algorithmes **non**
+  disponibles sur `&Graph` aujourd'hui et pourquoi (impls manquantes
+  `IntoEdges`/`NodeCount`/`NodeCompactIndexable`/`GetAdjacencyMatrix` ;
+  algorithmes bornés par `GraphIndex` bloqués par design). Corrige la
+  sur-affirmation précédente « tous les algorithmes petgraph tournent
+  directement » dans le rustdoc du module, le commentaire de feature du
+  `Cargo.toml` et les READMEs (docs uniquement, aucun changement de
+  comportement).
+- *(docs)* Roadmaps FR/EN : item documentation petgraph-compat marqué
+  fait, référence des milestones du plan d'intégration v0.17.0–v0.21.0
+  (issues #37–#42) sur les items de lacunes restantes, et ajout de
+  **jgrapht-rs** (port Rust officiel de JGraphT, crate `jgrapht` 1.0.2)
+  au comparatif bibliothèques — couvre la plupart des lacunes
+  algorithmiques mais pas les différenciateurs cœur de mirt (multitree
+  strict, `Graph<C: Constraints>`, `DateRooted`, modules date/entropie,
+  transactions) ; licence EPL-2.0/LGPL-2.1 et adoption jeune en font un
+  complément, pas une dépendance. Closes #37.
+
 ## [0.16.0] — 2026-12-21
 
 ### Ajouté

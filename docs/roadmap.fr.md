@@ -86,19 +86,43 @@ Lacunes restantes, par priorité :
 - [ ] **Détection de communautés** (Louvain) — flagship networkx/igraph ;
       prospectives KM Phase 2. *Partie 1 faite : score `modularity`
       (module `community`, projection non orientée) ; Louvain lui-même
-      prévu*
-- [ ] **Documenter la surface `petgraph-compat`** — zéro code :
-      `page_rank`, all-pairs (`floyd_warshall`/`johnson`), `bellman_ford`,
-      `k_shortest_path`, `all_simple_paths`, isomorphisme VF2, coloring,
-      cliques maximales, SCC/condensation, MST, matching, max flow,
-      arbre de Steiner, points d'articulation… déjà exécutables sur
-      `&Graph` via la feature, mais invisibles dans les docs aujourd'hui
-- [ ] k-core / degeneracy + coefficient de clustering — petits, classiques
+      prévu* — issue #40, milestone v0.19.0
+- [x] **Documenter la surface `petgraph-compat`** — *fait le 2026-12-22 :
+      [docs/petgraph-compat.fr.md](petgraph-compat.fr.md) (+ EN), vérifié
+      par compilation **et exécution** contre petgraph 0.8.3. Constat
+      honnête : seuls les algorithmes dont les bounds de traits visiteur
+      sont implémentés tournent sur `&Graph` aujourd'hui (tri topologique,
+      SCC, accessibilité, dominateurs, bridges, matching glouton, export
+      DOT…) ; plus courts chemins pondérés, max flow, `page_rank`,
+      isomorphisme VF2 etc. nécessitent des impls de traits supplémentaires
+      (`IntoEdges`, `NodeCount`, `NodeCompactIndexable`,
+      `GetAdjacencyMatrix`) — l'ancienne affirmation « tous les
+      algorithmes petgraph » était inexacte et a été corrigée (rustdoc du
+      module, Cargo.toml, READMEs)*
+- [ ] **Centralités de closeness / harmonique** — complètent la betweenness
+      livrée ; issue #38, milestone v0.17.0
+- [ ] k-core / degeneracy + coefficient de clustering — petits, classiques —
+      issue #39, milestone v0.18.0
+- [ ] Énumération & transformations (`count_paths`, `all_topological_sorts`
+      à limite configurable, antichaînes, `contract_nodes`, union
+      ensembliste) — issue #41, milestone v0.20.0
 - [ ] Readers (import GraphML / node-link JSON) — pour l'import de
-      données réelles
+      données réelles — issue #42, milestone v0.21.0
 - [ ] Structurel, seulement sur besoin réel : multi-arêtes (petgraph
       `Graph` les supporte, mirt non), no_std/rayon, GraphMap à clé
       payload, layouts
+
+**jgrapht-rs** (ajouté le 2026-12-22) : le port Rust officiel de JGraphT
+(crate `jgrapht` 1.0.2 + `jgrapht-io`, par d-michail, créé en 2026-10)
+couvre la plupart des lacunes algorithmiques ci-dessus (centralités,
+k-core, clustering, label propagation, modularité, LCA, closure
+transitive, readers) mais aucun des différenciateurs cœur de mirt
+(contrainte multitree strict anti-diamant, `Graph<C: Constraints>`,
+`DateRooted`, modules date/entropie, transactions). Licence
+EPL-2.0/LGPL-2.1 (vs MIT) et adoption jeune (~300 téléchargements, 2
+étoiles) en font un complément et une source d'inspiration pour les
+priorités de roadmap — pas une dépendance. Le plan d'intégration est
+suivi via les milestones v0.17.0–v0.21.0 (issues #37–#42).
 
 Hors périmètre par design (routeur d'import → petgraph pour le cyclique) :
 SCC/condensation/feedback-arc-set sur graphes cycliques.

@@ -32,6 +32,7 @@ lacunes comblées du comparatif bibliothèques du 2026-12-21 (roadmaps).
 - [Guide de démarrage](guide-demarrage.md) — installation, premier multitree, contraintes
 - [Architecture et contraintes](architecture.md) — `Graph<C, N, E>`, `Multitree` vs `Dag` vs `DateRooted`, `UniquePath`
 - [Catalogue des algorithmes](algorithmes.md) — requêtes, LCA, dominateurs, plus courts chemins, hashs canoniques
+- [petgraph-compat](petgraph-compat.fr.md) — surface **vérifiée** des algorithmes petgraph exécutables sur `&Graph` (aussi [EN](petgraph-compat.md))
 - [Exemples](exemples.md) — arbre généalogique, payload personnalisé, poids, petgraph-compat
 - [Benchmarks](benchmarks.fr.md) — impact perfs des correctifs de sécurité (lots A+B) et follow-up d'optimisation (aussi [EN](benchmarks.md)) ; historique cross-bibliothèques sur le [wiki](https://github.com/Ciriol/mirt/wiki/Benchmarks)
 - [Feuille de route](roadmap.md) — versions livrées et chantiers

@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 🇫🇷 [Version française](CHANGELOG.fr.md)
 
+## [Unreleased]
+
+### Documentation
+- *(docs)* Add `docs/petgraph-compat.md` (+ FR) — verified surface of the
+  `petgraph-compat` feature: algorithms compile- and run-checked on `&Graph`
+  against petgraph 0.8.3 (2026-12-22): toposort, SCC (tarjan/kosaraju),
+  reachability, `is_cyclic_*`, `is_bipartite_undirected`,
+  `dominators::simple_fast`, `bridges`, `greedy_matching`, DOT export.
+  Documents the algorithms **not** available on `&Graph` today and why
+  (missing `IntoEdges`/`NodeCount`/`NodeCompactIndexable`/
+  `GetAdjacencyMatrix` impls; `GraphIndex`-bound algorithms blocked by
+  design). Corrects the previous « every petgraph algorithm runs directly »
+  overclaim in the module rustdoc, `Cargo.toml` feature comment and
+  READMEs (docs only, no behavior change).
+- *(docs)* Roadmaps EN/FR: mark the petgraph-compat documentation item
+  done, reference the integration-plan milestones v0.17.0–v0.21.0
+  (issues #37–#42) on the remaining gap items, and add **jgrapht-rs**
+  (official Rust port of JGraphT, crate `jgrapht` 1.0.2) to the library
+  comparison — covers most algorithmic gaps but not mirt's core
+  differentiators (strict multitree, `Graph<C: Constraints>`, `DateRooted`,
+  date/entropy modules, transactions); EPL-2.0/LGPL-2.1 license and young
+  adoption make it a complement, not a dependency. Closes #37.
+
 ## [0.16.0] — 2026-12-21
 
 ### Added
