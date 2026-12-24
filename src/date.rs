@@ -1,8 +1,13 @@
 //! Date/time helpers (wraps the `time` crate, replacing the unmaintained
 //! `chrono` — issue #31 / RUSTSEC-2026-0543).
 //!
-//! All dates here are calendar dates `YYYY-MM-DD` in **local time**, matching
-//! the upstream Go behaviour.
+//! All dates here are calendar dates `YYYY-MM-DD`, matching the upstream Go
+//! behaviour. **Local-time anchoring is opt-in** (PoC, branch
+//! `agent/poc-local-tz-feature`): without the `local-tz` feature, the
+//! local-time helpers fall back to **UTC** and the pure-local helpers
+//! (`local_offset`, `ts_to_local`, `format_ts_local`) are `#[deprecated]`
+//! stubs — enabling `local-tz` restores the OS local offset at the cost of
+//! `libc` + `num_threads` in the dependency tree (and re-blocks no_std).
 
 pub use time::{Date, Duration, Month, OffsetDateTime, UtcOffset, Weekday};
 
@@ -25,18 +30,45 @@ pub fn format_date(d: &Date) -> String {
     d.format(&DATE_FMT).unwrap_or_default()
 }
 
-/// Local UTC offset (falls back to UTC when the OS cannot provide it).
-pub fn local_offset() -> UtcOffset {
+/// Offset actually used for local-time anchoring: the OS local offset with
+/// the `local-tz` feature, `UtcOffset::UTC` without it. Private so internal
+/// callers never trigger the deprecation lint on the public stubs.
+#[cfg(feature = "local-tz")]
+fn local_offset_or_utc() -> UtcOffset {
     UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC)
 }
 
-/// Today's date as `YYYY-MM-DD` in local time.
-pub fn today() -> String {
-    format_date(
-        &OffsetDateTime::now_local()
-            .unwrap_or_else(|_| OffsetDateTime::now_utc())
-            .date(),
+/// Without `local-tz`: UTC fallback (see module docs).
+#[cfg(not(feature = "local-tz"))]
+fn local_offset_or_utc() -> UtcOffset {
+    UtcOffset::UTC
+}
+
+/// Local UTC offset (falls back to UTC when the OS cannot provide it).
+///
+/// **Deprecated without the `local-tz` feature**: returns `UtcOffset::UTC`.
+/// Enable `local-tz` to get the OS local offset (adds `libc` +
+/// `num_threads` to the dependency tree).
+#[cfg_attr(
+    not(feature = "local-tz"),
+    deprecated(
+        since = "0.17.0",
+        note = "local-time helpers are opt-in: enable the `local-tz` feature to get the OS local offset (adds libc/num_threads); without it this returns UTC"
     )
+)]
+pub fn local_offset() -> UtcOffset {
+    local_offset_or_utc()
+}
+
+/// Today's date as `YYYY-MM-DD` in local time (UTC without the `local-tz`
+/// feature — documented fallback, not deprecated: the function keeps a
+/// sane meaning in both configurations).
+pub fn today() -> String {
+    #[cfg(feature = "local-tz")]
+    let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
+    #[cfg(not(feature = "local-tz"))]
+    let now = OffsetDateTime::now_utc();
+    format_date(&now.date())
 }
 
 /// Current Unix timestamp (seconds).
@@ -44,24 +76,52 @@ pub fn now_timestamp() -> i64 {
     OffsetDateTime::now_utc().unix_timestamp()
 }
 
-/// Convert a Unix timestamp to a local date-time.
-pub fn ts_to_local(ts: i64) -> OffsetDateTime {
+/// Timestamp anchored at the local offset (UTC without `local-tz`).
+fn ts_to_offset(ts: i64) -> OffsetDateTime {
     OffsetDateTime::from_unix_timestamp(ts)
         .unwrap_or_else(|_| OffsetDateTime::now_utc())
-        .to_offset(local_offset())
+        .to_offset(local_offset_or_utc())
+}
+
+/// Convert a Unix timestamp to a local date-time.
+///
+/// **Deprecated without the `local-tz` feature**: converts to UTC instead.
+/// Enable `local-tz` to restore the OS local offset.
+#[cfg_attr(
+    not(feature = "local-tz"),
+    deprecated(
+        since = "0.17.0",
+        note = "local-time helpers are opt-in: enable the `local-tz` feature; without it this converts to UTC"
+    )
+)]
+pub fn ts_to_local(ts: i64) -> OffsetDateTime {
+    ts_to_offset(ts)
 }
 
 /// Format a Unix timestamp as local `YYYY-MM-DD HH:MM:SS`.
+///
+/// **Deprecated without the `local-tz` feature**: formats in UTC instead.
+/// Enable `local-tz` to restore the OS local offset.
+#[cfg_attr(
+    not(feature = "local-tz"),
+    deprecated(
+        since = "0.17.0",
+        note = "local-time helpers are opt-in: enable the `local-tz` feature; without it this formats in UTC"
+    )
+)]
 pub fn format_ts_local(ts: i64) -> String {
-    ts_to_local(ts).format(&TS_FMT).unwrap_or_default()
+    ts_to_offset(ts).format(&TS_FMT).unwrap_or_default()
 }
 
-/// Start/end Unix timestamps of the local day containing `date`, where the
-/// "day" starts at `offset_hours` A.M. (upstream convention: 4 A.M.).
+/// Start/end Unix timestamps of the day containing `date`, where the "day"
+/// starts at `offset_hours` A.M. (upstream convention: 4 A.M.). Anchored at
+/// the OS local offset with the `local-tz` feature, at **UTC** without it
+/// (documented fallback — affects `Node::is_completed_on_date` for users
+/// outside UTC who do not enable `local-tz`).
 pub fn day_bounds(date: &Date, offset_hours: i64) -> (i64, i64) {
     let midnight = date
         .with_time(time::Time::MIDNIGHT)
-        .assume_offset(local_offset());
+        .assume_offset(local_offset_or_utc());
     let start = midnight + Duration::hours(offset_hours);
     let end = start + Duration::hours(24);
     (start.unix_timestamp(), end.unix_timestamp())
@@ -247,5 +307,28 @@ mod range_tests {
         assert!(!bet.overlaps(&later));
         assert_eq!(format!("{}", bet), "1900-01-01..1910-12-31");
         assert_eq!(format!("{}", abt), "~1905-01-01");
+    }
+
+    #[cfg(not(feature = "local-tz"))]
+    #[test]
+    #[allow(deprecated)]
+    fn local_helpers_fall_back_to_utc_without_feature() {
+        assert_eq!(local_offset(), UtcOffset::UTC);
+        let ts = 0; // 1970-01-01T00:00:00Z
+        assert_eq!(ts_to_local(ts).offset(), UtcOffset::UTC);
+        assert_eq!(format_ts_local(ts), "1970-01-01 00:00:00");
+        // day_bounds anchors at UTC midnight without the feature
+        let (start, end) = day_bounds(&ymd(1970, 1, 1).unwrap(), 0);
+        assert_eq!((start, end), (0, 86_400));
+    }
+
+    #[cfg(feature = "local-tz")]
+    #[test]
+    fn local_helpers_use_os_offset_with_feature() {
+        let off = local_offset();
+        assert_eq!(ts_to_local(0).offset(), off);
+        let (start, end) = day_bounds(&ymd(1970, 1, 1).unwrap(), 0);
+        assert_eq!(end - start, 86_400);
+        let _ = start; // value depends on the host timezone
     }
 }

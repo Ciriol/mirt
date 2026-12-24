@@ -9,6 +9,25 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ## [Unreleased]
 
+### Changed
+- *(date)* **PoC — en attente d'arbitrage mainteneur** (branche
+  `agent/poc-local-tz-feature`) : l'ancrage heure locale est désormais
+  **opt-in** derrière la feature `local-tz`
+  (`local-tz = ["time/local-offset"]`). Sans elle, `today()` et
+  `day_bounds()` s'ancrent sur **UTC** au lieu de l'offset local de l'OS
+  (affecte `Node::is_completed_on_date` pour les utilisateurs hors UTC),
+  et la feature `local-offset` de `time` reste désactivée — ce qui retire
+  `libc` et `num_threads` de l'arbre de dépendances par défaut
+  (21 → 19 crates) et débloque no_std. Avec `local-tz`, comportement
+  inchangé.
+
+### Deprecated
+- *(date)* **PoC** : sans la feature `local-tz`, `local_offset()`,
+  `ts_to_local()` et `format_ts_local()` sont des stubs deprecated avec
+  fallback UTC (`#[deprecated(since = "0.17.0")]`) ; activer `local-tz`
+  restaure l'offset local de l'OS et lève la dépréciation. Ces helpers ne
+  sont utilisés nulle part dans le crate, les exemples et les tests.
+
 ### Added
 - *(io)* Nouveau module `io` (feature `node-link-json`) :
   `from_node_link_json(json, make_payload)` — reader node-link JSON

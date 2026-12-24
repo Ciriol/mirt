@@ -36,12 +36,20 @@ node-link-json = ["dep:serde_json"]
 # diamonds) if links are added carelessly. Only use when building from
 # trusted, pre-validated data. ~100x faster build time.
 unchecked = []
+# OS local-timezone helpers (`date::local_offset`, `date::ts_to_local`,
+# `date::format_ts_local`, and the local-time anchoring of `date::today` /
+# `date::day_bounds`). OFF by default: without it these fall back to UTC
+# (the pure-local helpers are `#[deprecated]` stubs) and the `time` crate's
+# `local-offset` feature stays disabled — which removes `libc` and
+# `num_threads` from the dependency tree and unblocks no_std. PoC branch
+# `agent/poc-local-tz-feature` — see CHANGELOG [Unreleased].
+local-tz = ["time/local-offset"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true }
 thiserror = "2"
-time = { version = "0.3", default-features = false, features = ["std", "macros", "parsing", "formatting", "local-offset"] }
+time = { version = "0.3", default-features = false, features = ["std", "macros", "parsing", "formatting"] }
 petgraph = { version = "0.8", optional = true }
 
 [dev-dependencies]
