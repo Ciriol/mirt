@@ -30,51 +30,69 @@ let order = toposort(&g, None).unwrap();
 
 On `Graph` (owned): `GraphBase`, `Data`, `GraphProp` (directed), `Visitable`,
 `NodeIndexable` (`node_bound()` = max id + 1, so stable ids and the holes left
-by `remove_node` are respected).
+by `remove_node` are respected), `NodeCount`.
 
 On `&Graph`: `IntoNeighbors`, `IntoNeighborsDirected`, `IntoNodeIdentifiers`,
-`IntoNodeReferences`, `IntoEdgeReferences` (requires `E: Copy`).
+`IntoNodeReferences`, `IntoEdgeReferences`, `IntoEdges`, `IntoEdgesDirected`
+(edge traits require `E: Copy`).
 
 Node ids are mirt's `Ix` (default `i64`), **not** petgraph's `NodeIndex`.
 
-## Verified working algorithms (petgraph 0.8.3)
+## Verified working on any mirt graph (petgraph 0.8.3)
 
-Verified on 2026-12-22 by compiling **and running** each algorithm on a
-`Graph<Dag>` (compile + runtime check, not just trait inspection):
+Verified on 2026-12-22 by compiling **and running** each algorithm on
+`Graph<Dag>` with **holed, 1-based ids** (the mirt convention — stable ids,
+holes allowed), with correctness assertions. Executable counterpart:
+`tests/petgraph_compat.rs`.
 
 | Algorithm | Notes |
 |---|---|
 | `toposort` | parent-before-child order |
 | `is_cyclic_directed` / `is_cyclic_undirected` | always `false` directed (acyclic by construction); the *undirected projection* may contain cycles |
 | `has_path_connecting` | reachability |
-| `tarjan_scc`, `kosaraju_scc`, `scc` | trivially one SCC per node on acyclic graphs |
+| `tarjan_scc`, `kosaraju_scc` | trivially one SCC per node on acyclic graphs |
 | `is_bipartite_undirected` | undirected semantics |
 | `dominators::simple_fast` | mirt also has its own `dominators` module |
 | `bridges` | undirected semantics; requires `E: Copy` |
-| `greedy_matching` | undirected semantics |
+| `greedy_matching`, `maximum_matching` | undirected semantics |
+| `dsatur_coloring` | undirected semantics |
+| `all_simple_paths` | needs `NodeCount` (added 2026-12-22) |
+| `dijkstra`, `bidirectional_dijkstra`, `astar` | hash-map based, safe with holes |
+| `bellman_ford`, `find_negative_cycle` | `node_bound`-indexed, safe with holes; `bellman_ford` requires `E: FloatMeasure` (e.g. `f64` weights) |
+| `spfa` | `node_bound`-indexed, safe with holes |
+| `johnson` | **all-pairs shortest paths**, `node_bound`-indexed, safe with holes |
+| `min_spanning_tree`, `min_spanning_tree_prim` | undirected semantics |
 | `petgraph::dot::Dot` | DOT export (see also mirt's own `to_dot()`) |
 
-## Not available on `&Graph` today
+## Requires compact ids (0..n) — sharp edge
 
-Checked against petgraph 0.8.3 sources and by compile tests — these algorithms
-require visitor traits mirt does not implement yet:
+These algorithms allocate by `node_count()` and index by `to_index()`: they
+are only correct when ids are exactly `0..n` (e.g. after
+[`compact_ids()`](../src/model.rs)), and **may panic otherwise** (index out of
+bounds). This is the same sharp edge petgraph has with its own `StableGraph`.
+Verified working on a compact graph (`tests/petgraph_compat.rs`):
 
-| Missing trait | Algorithms blocked | Effort to unblock |
+| Algorithm | Notes |
+|---|---|
+| `page_rank` | ranks vector indexed by `to_index` |
+| `k_shortest_path` | counter vector indexed by `to_index` |
+| `articulation_points` | discovery/low arrays indexed by `to_index` |
+
+## Not available on `&Graph` (deliberate or out of scope)
+
+| Reason | Algorithms | Decision |
 |---|---|---|
-| `IntoEdges` / `IntoEdgesDirected` | `dijkstra`, `bidirectional_dijkstra`, `astar`, `bellman_ford`, `find_negative_cycle`, `spfa`, `floyd_warshall`, `johnson`, `k_shortest_path`, `ford_fulkerson`, `dinics`, `min_spanning_tree` (+ `_prim`), `maximum_matching`, `dsatur_coloring`, `articulation_points`, `page_rank` | moderate: edge-iterator types to write |
-| `NodeCount` | `all_simple_paths`, `page_rank`, `bellman_ford`, `k_shortest_path`… | trivial (`all_ids().len()`) |
-| `NodeCompactIndexable` | `floyd_warshall`, `connected_components`… | trivial (`is_compact()` + existing `NodeIndexable`) |
-| `GetAdjacencyMatrix` | `maximal_cliques` | moderate |
-| `NodeId: GraphIndex` | `is_isomorphic` (VF2 family), `greedy_feedback_arc_set` | blocked by design: petgraph's `GraphIndex` is only implemented for its own `NodeIndex`/`EdgeIndex` |
+| `NodeCompactIndexable` marker | `connected_components`, `floyd_warshall` | **Deliberately not implemented**: mirt ids are stable with holes, and petgraph itself excludes its hole-y `StableGraph` from this marker — implementing it would make `floyd_warshall` panic on non-compact graphs. Use `johnson` for all-pairs shortest paths. |
+| `NodeId: GraphIndex` | `is_isomorphic` (VF2 family), `greedy_feedback_arc_set` | Blocked by design: petgraph's `GraphIndex` only exists for its own `NodeIndex`/`EdgeIndex`. |
+| `GetAdjacencyMatrix` | `maximal_cliques` | Out of scope unless a real need emerges. |
+| `EdgeCount` / `EdgeIndexable` / `DataMap` | `ford_fulkerson`, `dinics` (max flow) | Edge-index machinery mirt does not have; out of scope unless a real need emerges. |
+| petgraph feature gates | `parallel_johnson`, `parallel_page_rank` (`rayon`), `steiner_tree` (`stable_graph`) | petgraph features mirt does not enable (no dependency without justification, per AGENTS.md). |
+| by-value API | `condensation` | Takes a petgraph `Graph` **by value** (not visit-trait based) — build a petgraph copy if needed. |
 
-Also gated behind petgraph features mirt does not enable: `parallel_johnson`
-and `parallel_page_rank` (petgraph `rayon` feature), `steiner_tree`
-(`stable_graph` feature). `condensation` takes a petgraph `Graph` **by value**
-(not visit-trait based) — build a petgraph copy if needed.
-
-For weighted shortest paths on mirt graphs, use mirt's own `shortest_path`
-module (`dijkstra`, `astar`, `dag_longest_path*`), which works directly on
-`Graph` without the compat feature.
+For weighted shortest paths on mirt graphs, mirt's own `shortest_path`
+module (`dijkstra`, `astar`, `dag_longest_path*`) also works directly on
+`Graph` without the compat feature — the petgraph-compat variants and the
+native ones overlap by design; pick either.
 
 ## Caveats
 

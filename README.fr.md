@@ -48,9 +48,11 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   networkx) ; brique de base de la détection de communautés Louvain prévue
 - Fonctionnalité `petgraph-compat` : `&Graph` implémente les traits `visit` de
   petgraph, donc les algorithmes dont les bounds sont satisfaits (tri
-  topologique, SCC, accessibilité, dominateurs, bridges, matching glouton,
-  export DOT…) tournent directement sur un multitree contraint —
-  [surface vérifiée](docs/petgraph-compat.fr.md)
+  topologique, SCC, accessibilité, dominateurs, bridges, matchings, coloring,
+  export DOT, plus courts chemins : dijkstra/astar/bellman-ford/spfa/johnson…)
+  tournent directement sur un multitree contraint —
+  [surface vérifiée](docs/petgraph-compat.fr.md) (certains algorithmes
+  requièrent des ids compacts 0..n, cf. `compact_ids()`)
 - Manipulation : `duplicate_subtree`, `induced_subtree`, `filter`,
   `diff_subtrees`, `meld`, `link_weighted`/`edge_weight`/`unlink`,
   `remove_node` (ids stables, trous conservés — comme le `StableGraph` de

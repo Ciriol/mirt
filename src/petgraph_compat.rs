@@ -2,21 +2,30 @@
 //! (feature `petgraph-compat`).
 //!
 //! `&Graph<C, N, E>` implements petgraph's `visit` traits (`GraphBase`, `Data`,
-//! `GraphProp`, `Visitable`, `IntoNeighbors`, `IntoNeighborsDirected`,
-//! `IntoNodeIdentifiers`, `IntoEdgeReferences`), so the petgraph algorithms
-//! whose trait bounds these satisfy — toposort, SCC, reachability,
-//! dominators, bridges, greedy matching, DOT export, … — run directly on a
-//! constrained multitree, while the `Constraints` type still guarantees the
-//! structural invariants at construction time.
+//! `GraphProp`, `Visitable`, `NodeIndexable`, `NodeCount`, `IntoNeighbors`,
+//! `IntoNeighborsDirected`, `IntoNodeIdentifiers`, `IntoNodeReferences`,
+//! `IntoEdgeReferences`, `IntoEdges`, `IntoEdgesDirected`), so the petgraph
+//! algorithms whose trait bounds these satisfy — toposort, SCC, reachability,
+//! dominators, bridges, matchings, coloring, DOT export, and shortest paths
+//! (`dijkstra`, `astar`, `bellman_ford`, `spfa`, `johnson` all-pairs, …) — run
+//! directly on a constrained multitree, while the `Constraints` type still
+//! guarantees the structural invariants at construction time.
 //!
-//! Algorithms requiring `IntoEdges`/`IntoEdgesDirected`, `NodeCount`,
-//! `NodeCompactIndexable` or `GetAdjacencyMatrix` (weighted shortest paths,
-//! max flow, `page_rank`, `maximal_cliques`…) do **not** compile on `&Graph`
-//! yet; algorithms bounded on `NodeId: GraphIndex` (VF2 isomorphism,
-//! `greedy_feedback_arc_set`) are blocked by design (petgraph's `GraphIndex`
-//! only exists for its own index types). See `docs/petgraph-compat.md` for
-//! the verified surface (compile + run checked against petgraph 0.8.3 on
-//! 2026-12-22).
+//! Caveats (verified by compile + run against petgraph 0.8.3 on 2026-12-22,
+//! see `tests/petgraph_compat.rs` and `docs/petgraph-compat.md`):
+//! - `page_rank`, `k_shortest_path`, `articulation_points` allocate by
+//!   `node_count()` and index by `to_index()`: they require **compact ids**
+//!   (0..n, e.g. after [`Graph::compact_ids`]) and may panic otherwise —
+//!   the same sharp edge as petgraph's own `StableGraph`.
+//! - `NodeCompactIndexable` is deliberately **not** implemented (mirt ids
+//!   are stable with holes, like `StableGraph` which petgraph also excludes):
+//!   `connected_components` and `floyd_warshall` stay unavailable — use
+//!   `johnson` for all-pairs shortest paths.
+//! - Algorithms bounded on `NodeId: GraphIndex` (VF2 isomorphism,
+//!   `greedy_feedback_arc_set`) are blocked by design (petgraph's
+//!   `GraphIndex` only exists for its own index types); `maximal_cliques`
+//!   needs `GetAdjacencyMatrix`; max flow (`ford_fulkerson`, `dinics`)
+//!   needs `EdgeCount`/`EdgeIndexable`/`DataMap`.
 //!
 //! ```rust
 //! use mirt_core::model::{Graph, Node};
@@ -32,9 +41,11 @@
 use std::collections::HashSet;
 
 use petgraph::Directed;
+use petgraph::Direction;
 use petgraph::visit::{
-    Data, EdgeRef, GraphBase, GraphProp, IntoEdgeReferences, IntoNeighbors, IntoNeighborsDirected,
-    IntoNodeIdentifiers, IntoNodeReferences, NodeIndexable, NodeRef, Visitable,
+    Data, EdgeRef, GraphBase, GraphProp, IntoEdgeReferences, IntoEdges, IntoEdgesDirected,
+    IntoNeighbors, IntoNeighborsDirected, IntoNodeIdentifiers, IntoNodeReferences, NodeCount,
+    NodeIndexable, NodeRef, Visitable,
 };
 
 use crate::constraints::Constraints;
@@ -215,6 +226,70 @@ impl<'a, C: Constraints, N: NodeData<Ix>, E: Copy, Ix: IndexType> IntoEdgeRefere
     }
 }
 
+impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> NodeCount for Graph<C, N, E, Ix> {
+    /// Number of nodes currently in the graph. Holes left by `remove_node`
+    /// are not counted (stable ids are kept); petgraph's blanket impl
+    /// delegates `&Graph` to this.
+    fn node_count(&self) -> usize {
+        self.nodes().len()
+    }
+}
+
+impl<C: Constraints, N: NodeData<Ix>, E: Copy, Ix: IndexType> IntoEdges for &Graph<C, N, E, Ix> {
+    type Edges = std::vec::IntoIter<MirtEdgeRef<E, Ix>>;
+    /// Outgoing edges of `a`. Best-effort, mirroring [`IntoNeighbors`]:
+    /// unknown nodes yield an empty iterator and children without a weight
+    /// entry (incoherent graphs) are skipped — no panic.
+    fn edges(self, a: Ix) -> Self::Edges {
+        self.get(a)
+            .map(|n| {
+                n.children()
+                    .iter()
+                    .filter_map(|&c| {
+                        self.weights().get(&(a, c)).map(|w| MirtEdgeRef {
+                            id: (a, c),
+                            source: a,
+                            target: c,
+                            weight: *w,
+                        })
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+            .into_iter()
+    }
+}
+
+impl<C: Constraints, N: NodeData<Ix>, E: Copy, Ix: IndexType> IntoEdgesDirected
+    for &Graph<C, N, E, Ix>
+{
+    type EdgesDirected = std::vec::IntoIter<MirtEdgeRef<E, Ix>>;
+    /// Edges of `a` in the given direction: outgoing (children) or incoming
+    /// (parents). Same best-effort semantics as [`IntoEdges::edges`].
+    fn edges_directed(self, a: Ix, dir: Direction) -> Self::EdgesDirected {
+        match dir {
+            Direction::Outgoing => self.edges(a),
+            Direction::Incoming => self
+                .get(a)
+                .map(|n| {
+                    n.parents()
+                        .iter()
+                        .filter_map(|&p| {
+                            self.weights().get(&(p, a)).map(|w| MirtEdgeRef {
+                                id: (p, a),
+                                source: p,
+                                target: a,
+                                weight: *w,
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+                .into_iter(),
+        }
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -277,5 +352,49 @@ mod tests {
         // A petgraph algo allocating by node_bound must not panic.
         let sccs = petgraph::algo::tarjan_scc(&g);
         assert_eq!(sccs.len(), 2);
+    }
+
+    #[test]
+    fn node_count_edges_and_holes() {
+        use super::*;
+        use crate::constraints::Dag;
+        use crate::model::Node;
+
+        // Ids {1, 3}: hole at 2 from the start (no remove_node needed).
+        let mut g: Graph<Dag, Node, f64> = Graph::new();
+        for id in [1, 3] {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link_weighted(1, 3, 7.0).unwrap();
+
+        assert_eq!(g.node_count(), 2);
+        assert_eq!(g.node_bound(), 4); // max id 3 + 1, holes included
+
+        // Outgoing edges of 1: the single weighted edge (1, 3).
+        let out: Vec<_> = (&g).edges(1).collect();
+        assert_eq!(out.len(), 1);
+        assert_eq!((out[0].source(), out[0].target()), (1, 3));
+        assert_eq!(*out[0].weight(), 7.0);
+
+        // Incoming edges of 3 via edges_directed.
+        let inc: Vec<_> = (&g).edges_directed(3, Direction::Incoming).collect();
+        assert_eq!(inc.len(), 1);
+        assert_eq!((inc[0].source(), inc[0].target()), (1, 3));
+        assert!((&g).edges_directed(1, Direction::Incoming).count() == 0);
+        assert!((&g).edges(3).count() == 0);
+
+        // Best-effort: unknown nodes yield empty iterators, no panic.
+        assert!((&g).edges(99).count() == 0);
+        assert!((&g).edges_directed(99, Direction::Outgoing).count() == 0);
+
+        // A node_count-indexed petgraph algo (all_simple_paths) runs on a
+        // holed graph: it only uses node_count() as a length bound.
+        let paths: Vec<Vec<i64>> = petgraph::algo::all_simple_paths::<
+            Vec<i64>,
+            _,
+            std::collections::hash_map::RandomState,
+        >(&g, 1, 3, 0, None)
+        .collect();
+        assert_eq!(paths, vec![vec![1, 3]]);
     }
 }

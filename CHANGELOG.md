@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- *(petgraph-compat)* Implement `NodeCount` (on `Graph`), `IntoEdges` and
+  `IntoEdgesDirected` (on `&Graph`, best-effort: unknown nodes yield empty
+  iterators, no panic) — closes #44. Newly verified by compile **and run**
+  on holed/1-based ids (petgraph 0.8.3, `tests/petgraph_compat.rs`):
+  `all_simple_paths`, `dijkstra`, `bidirectional_dijkstra`, `astar`,
+  `bellman_ford` (+ `find_negative_cycle`), `spfa`, `johnson` (all-pairs),
+  `min_spanning_tree` (+ `_prim`), `dsatur_coloring`, `maximum_matching`.
+  `page_rank`, `k_shortest_path`, `articulation_points` also unlock but
+  require **compact ids** (0..n, cf. `compact_ids()`) — they allocate by
+  `node_count()` and index by `to_index()`, same sharp edge as petgraph's
+  `StableGraph`. `NodeCompactIndexable` is deliberately **not** implemented
+  (stable ids with holes; petgraph excludes its own `StableGraph` too), so
+  `connected_components`/`floyd_warshall` stay unavailable — use `johnson`
+  for all-pairs. Max flow (`ford_fulkerson`/`dinics`) needs
+  `EdgeCount`/`EdgeIndexable`/`DataMap` (out of scope).
+- *(tests)* Add `tests/petgraph_compat.rs` — permanent executable
+  counterpart of `docs/petgraph-compat.md`: the verified algorithm surface
+  on holed and compact graphs, so the documented surface cannot drift.
+
 ### Documentation
 - *(docs)* Add `docs/petgraph-compat.md` (+ FR) — verified surface of the
   `petgraph-compat` feature: algorithms compile- and run-checked on `&Graph`

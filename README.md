@@ -45,8 +45,10 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   building block for the planned Louvain community detection
 - `petgraph-compat` feature: `&Graph` implements petgraph's `visit` traits, so
   the algorithms whose bounds are satisfied (toposort, SCC, reachability,
-  dominators, bridges, greedy matching, DOT export…) run directly on a
-  constrained multitree — [verified surface](docs/petgraph-compat.md)
+  dominators, bridges, matchings, coloring, DOT export, shortest paths:
+  dijkstra/astar/bellman-ford/spfa/johnson…) run directly on a constrained
+  multitree — [verified surface](docs/petgraph-compat.md) (some algorithms
+  require compact ids 0..n, cf. `compact_ids()`)
 - Manipulation: `duplicate_subtree`, `induced_subtree`, `filter`, `diff_subtrees`, `meld`,
   `link_weighted`/`edge_weight`/`unlink`, `remove_node` (stable ids, holes kept —
   like petgraph's `StableGraph`) / `compact_ids` (optional dense renumbering)
