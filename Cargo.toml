@@ -13,6 +13,15 @@ categories = ["data-structures", "algorithms"]
 
 [features]
 default = []
+# Date helpers (module `date`: `parse_date`, `DateRange`, `day_bounds`,
+# `today`, `ts_to_local`, ...) and `Node::is_completed_on_date` — the
+# time-dependent perimeter inherited from the grit-rs task manager.
+# Pulls the `time` crate. NOT needed for the pure graph core: constraints
+# (including the `DateRooted` combinator), algorithms, centralities,
+# community detection, etc. work without it. `is_date_name` /
+# `validate_node_name` (the "date format names are reserved" rule) are
+# implemented without `time` and stay available in all configurations.
+dates = ["dep:time"]
 # Implement petgraph's `visit` traits for `&Graph<C, N, E>`: the petgraph
 # algorithms whose trait bounds are satisfied (toposort, SCC, reachability,
 # dominators, bridges, matchings, coloring, DOT export, shortest paths:
@@ -41,7 +50,7 @@ unchecked = []
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true }
 thiserror = "2"
-time = { version = "0.3", default-features = false, features = ["std", "macros", "parsing", "formatting", "local-offset"] }
+time = { version = "0.3", optional = true, default-features = false, features = ["std", "macros", "parsing", "formatting", "local-offset"] }
 petgraph = { version = "0.8", optional = true }
 
 [dev-dependencies]

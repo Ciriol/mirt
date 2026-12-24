@@ -6,6 +6,7 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use crate::constraints::{Constraints, GlobalConstraints, Multitree, UniquePath};
+#[cfg(feature = "dates")]
 use crate::date::{self, parse_date};
 use crate::index::IndexType;
 use crate::validation::ValidationError;
@@ -74,6 +75,10 @@ impl<Ix: IndexType> Node<Ix> {
 
     /// True if the node was completed on the given `YYYY-MM-DD` date, where
     /// the day starts at `DAY_START_OFFSET_HOURS` A.M. local time.
+    ///
+    /// Only available with the `dates` feature (needs the `time` crate for
+    /// day-bound computation).
+    #[cfg(feature = "dates")]
     pub fn is_completed_on_date(&self, date: &str, offset_hours: i64) -> bool {
         let Some(completed) = self.completed else {
             return false;
@@ -2552,11 +2557,38 @@ fn escape_xml_attr(s: &str) -> String {
 }
 
 /// Strict `YYYY-MM-DD` calendar date check (date node names).
+///
+/// Deliberately implemented **without** the `time` crate so that the
+/// "date format names are reserved" rule (`validate_node_name`) and the
+/// `DateRooted` combinator behave identically in every feature
+/// configuration: exact 10-byte `YYYY-MM-DD` shape, month 1-12, day valid
+/// for the month (proleptic Gregorian leap years, year 0 included).
+/// Parity with the `time`-based `date::parse_date` is verified by a
+/// dedicated test when the `dates` feature is enabled.
 pub fn is_date_name(name: &str) -> bool {
-    if name.len() != 10 {
+    let b = name.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
         return false;
     }
-    parse_date(name).is_some()
+    let digits = |r: &[u8]| r.iter().all(|c| c.is_ascii_digit());
+    if !digits(&b[0..4]) || !digits(&b[5..7]) || !digits(&b[8..10]) {
+        return false;
+    }
+    let number = |r: &[u8]| r.iter().fold(0u32, |acc, c| acc * 10 + u32::from(c - b'0'));
+    let year = number(&b[0..4]);
+    let month = number(&b[5..7]);
+    let day = number(&b[8..10]);
+    if !(1..=12).contains(&month) || day == 0 {
+        return false;
+    }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    day <= days_in_month
 }
 
 /// Validate a `YYYY-MM-DD` date name.
@@ -2596,6 +2628,9 @@ pub fn validate_node_alias(alias: &str) -> Result<(), String> {
 }
 
 /// Today's date as `YYYY-MM-DD` in local time.
+///
+/// Only available with the `dates` feature (needs the `time` crate).
+#[cfg(feature = "dates")]
 pub fn today() -> String {
     date::today()
 }
