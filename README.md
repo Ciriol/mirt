@@ -40,6 +40,10 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
 - **Betweenness centrality** (`betweenness_centrality`,
   `betweenness_centrality_normalized`) — Brandes O(V·E), unweighted directed:
   highlights bottlenecks / hubs (networkx/igraph semantics; petgraph lacks it)
+- **Closeness, harmonic and degree centralities** (`closeness_centrality`,
+  `harmonic_centrality`, `degree_centrality` + `in_`/`out_degree_centrality`)
+  — incoming semantics (networkx directed default), Wasserman–Faust improved
+  scaling for closeness, harmonic robust to disconnected graphs
 - **Modularity score** (`modularity`, module `community`) — Newman-Girvan Q of
   a user partition on the undirected projection (networkx semantics);
   building block for the planned Louvain community detection

@@ -93,8 +93,12 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
       `NodeCount`, `NodeCompactIndexable`, `GetAdjacencyMatrix`) — the
       previous « every petgraph algorithm » claim was inaccurate and has
       been corrected (module rustdoc, Cargo.toml, READMEs)*
-- [ ] **Closeness / harmonic centrality** — complements the delivered
-      betweenness; issue #38, milestone v0.17.0
+- [x] **Closeness / harmonic centrality** — complements the delivered
+      betweenness; issue #38, milestone v0.17.0. *Done: `closeness_centrality`
+      (Wasserman–Faust improved scaling), `harmonic_centrality`,
+      `degree_centrality` + `in_`/`out_degree_centrality`, incoming
+      semantics, property-tested vs naive all-pairs; eigenvector
+      deliberately skipped (nilpotent DAG adjacency)*
 - [ ] k-core / degeneracy + clustering coefficient — small, classic —
       issue #39, milestone v0.18.0
 - [ ] Enumeration & transformations (`count_paths`, `all_topological_sorts`

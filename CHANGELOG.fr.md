@@ -10,6 +10,20 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Added
+- *(centrality)* Ajout de `closeness_centrality`, `harmonic_centrality`,
+  `degree_centrality` + `in_degree_centrality`/`out_degree_centrality`
+  (module `centrality`) — clos #38 (phase 1 du plan inspiré de jgrapht-rs,
+  milestone v0.17.0). Sémantique entrante pour les graphes orientés
+  (défaut networkx) : closeness avec la formule de Wasserman–Faust
+  « improved » `((r-1)/s) * ((r-1)/(n-1))` (pénalise les nœuds que seule
+  une fraction du graphe atteint), harmonique = somme des `1/d(u→v)` sur
+  les ancêtres atteignables (robuste aux graphes déconnectés), degrés
+  normalisés par `n-1`. O(V·(V+E)) via un BFS sur les parents par nœud ;
+  best-effort sur graphes incohérents. Property-testées contre une
+  référence naïve all-pairs (BFS) et contre la map de poids (degrés) sur
+  DAG aléatoires seedés. Eigenvector volontairement écartée : la matrice
+  d'adjacence d'un DAG est nilpotente, l'itération de puissance est
+  dégénérée.
 - *(petgraph-compat)* Implémentation de `NodeCount` (sur `Graph`), `IntoEdges`
   et `IntoEdgesDirected` (sur `&Graph`, best-effort : nœud inconnu → itérateur
   vide, pas de panic) — clos #44. Nouvellement vérifiés par compilation

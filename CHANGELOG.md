@@ -10,6 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- *(centrality)* Add `closeness_centrality`, `harmonic_centrality`,
+  `degree_centrality` + `in_degree_centrality`/`out_degree_centrality`
+  (module `centrality`) — closes #38 (phase 1 of the jgrapht-rs-inspired
+  plan, milestone v0.17.0). Incoming semantics for directed graphs
+  (networkx default): closeness uses the Wasserman–Faust improved formula
+  `((r-1)/s) * ((r-1)/(n-1))` (scales down nodes only a fraction of the
+  graph reaches), harmonic sums `1/d(u→v)` over reachable ancestors
+  (robust to disconnected graphs), degrees normalized by `n-1`.
+  O(V·(V+E)) via one BFS over parents per node; best-effort on incoherent
+  graphs. Property-tested against a naive all-pairs BFS reference and
+  against the weights map (degrees) on seeded random DAGs. Eigenvector
+  centrality deliberately skipped: a DAG adjacency matrix is nilpotent,
+  power iteration is degenerate.
 - *(petgraph-compat)* Implement `NodeCount` (on `Graph`), `IntoEdges` and
   `IntoEdgesDirected` (on `&Graph`, best-effort: unknown nodes yield empty
   iterators, no panic) — closes #44. Newly verified by compile **and run**

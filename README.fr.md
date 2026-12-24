@@ -43,6 +43,10 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
 - **Centralité de betweenness** (`betweenness_centrality`,
   `betweenness_centrality_normalized`) — Brandes O(V·E), non pondéré orienté :
   révèle goulots et hubs (sémantique networkx/igraph ; petgraph ne l'a pas)
+- **Centralités de closeness, harmonique et degré** (`closeness_centrality`,
+  `harmonic_centrality`, `degree_centrality` + `in_`/`out_degree_centrality`)
+  — sémantique entrante (défaut networkx orienté), scaling Wasserman–Faust
+  « improved » pour la closeness, harmonique robuste aux graphes déconnectés
 - **Score de modularité** (`modularity`, module `community`) — Q de
   Newman-Girvan d'une partition sur la projection non orientée (sémantique
   networkx) ; brique de base de la détection de communautés Louvain prévue
