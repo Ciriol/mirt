@@ -53,7 +53,12 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   clustering (Watts–Strogatz), sémantique networkx
 - **Score de modularité** (`modularity`, module `community`) — Q de
   Newman-Girvan d'une partition sur la projection non orientée (sémantique
-  networkx) ; brique de base de la détection de communautés Louvain prévue
+  networkx) ; objectif maximisé par les détecteurs ci-dessous
+- **Détection de communautés** (`label_propagation_communities`,
+  `louvain_communities`, module `community`) — propagation d'étiquettes
+  (Raghavan 2007) et Louvain (Blondel 2008, déplacements locaux +
+  agrégation) sur la projection non orientée, déterministes pour une graine
+  donnée, partitions compatibles avec `modularity`
 - Fonctionnalité `petgraph-compat` : `&Graph` implémente les traits `visit` de
   petgraph, donc les algorithmes dont les bounds sont satisfaits (tri
   topologique, SCC, accessibilité, dominateurs, bridges, matchings, coloring,

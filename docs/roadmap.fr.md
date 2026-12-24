@@ -83,10 +83,16 @@ Lacunes restantes, par priorité :
       Sert le KM (hubs) et les réseaux IP (goulots). *Fait : module
       `centrality` (`betweenness_centrality` + `_normalized`, property-testé
       vs implémentation naïve)*
-- [ ] **Détection de communautés** (Louvain) — flagship networkx/igraph ;
+- [x] **Détection de communautés** (Louvain) — flagship networkx/igraph ;
       prospectives KM Phase 2. *Partie 1 faite : score `modularity`
       (module `community`, projection non orientée) ; Louvain lui-même
-      prévu* — issue #40, milestone v0.19.0
+      prévu* — issue #40, milestone v0.19.0. *Fait :
+      `label_propagation_communities` (Raghavan 2007) +
+      `louvain_communities` (Blondel 2008, déplacements locaux +
+      agrégation sur la projection non orientée partagée), déterministes
+      pour une graine donnée, partitions compatibles avec `modularity` ;
+      vérifiés sur l'optimum « deux triangles » (Q = 5/14) et
+      property-testés*
 - [x] **Documenter la surface `petgraph-compat`** — *fait le 2026-12-22 :
       [docs/petgraph-compat.fr.md](petgraph-compat.fr.md) (+ EN), vérifié
       par compilation **et exécution** contre petgraph 0.8.3. Constat

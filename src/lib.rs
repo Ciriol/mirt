@@ -10,7 +10,8 @@
 //! manipulation / validation algorithms, weighted shortest paths
 //! ([`shortest_path`]: Dijkstra / A*), dominators ([`dominators`]), centrality
 //! measures ([`centrality`]: betweenness, closeness, harmonic, degree),
-//! modularity scoring ([`community`]), structural measures on the undirected
+//! modularity scoring and community detection ([`community`]: modularity,
+//! label propagation, Louvain), structural measures on the undirected
 //! projection ([`structure`]: k-core, clustering, transitivity), a random
 //! multitree generator ([`random`]) and date helpers ([`date`]). It is a
 //! general-purpose library: `Graph<C = Multitree, N = Node, E = ()>` is generic
