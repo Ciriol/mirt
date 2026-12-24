@@ -89,10 +89,11 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
 - Robust import: algorithms never panic on an incoherent deserialized graph
   (dangling links are reported by `check_invariants`)
 - Domain helpers on the default `Node`: `status`/`backprop`, `sort_children`,
-  `date` module (parsing/formatting). The grit-rs rule "date nodes stay
-  rooted" is **opt-in**: wrap your constraints in `DateRooted`
-  (`Graph<DateRooted<Multitree>>`) — the default `Multitree`/`Dag` are purely
-  structural
+  `date` module (parsing/formatting, behind the opt-in `dates` feature —
+  without it the `time` dependency is gone entirely). The grit-rs rule
+  "date nodes stay rooted" is **opt-in**: wrap your constraints in
+  `DateRooted` (`Graph<DateRooted<Multitree>>`) — available in all
+  configurations — the default `Multitree`/`Dag` are purely structural
 - Scientific grounding: every algorithm cites its source in its doc-comment;
   full, link-checked bibliography in [docs/references.md](docs/references.md)
 

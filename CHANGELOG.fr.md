@@ -9,6 +9,33 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ## [Unreleased]
 
+### Modifié
+- *(date)* **BREAKING** — la dépendance `time` est désormais **opt-in**
+  derrière la nouvelle feature `dates` (`dates = ["dep:time"]`), alignant
+  le modèle de dépendances sur celui de petgraph (cœur minimal runtime
+  pur, tout le reste derrière des features). Sans `dates`, l'arbre de
+  dépendances par défaut passe de 21 à 17 crates : `time` (et sa chaîne
+  `libc`/`num_threads`/`deranged`/`powerfmt`/`time-macros`) a totalement
+  disparu.
+  - Derrière `dates` : tout le module `date` (`parse_date`,
+    `format_date`, `DateRange`, `parse_date_flexible`, `day_bounds`,
+    `today`, `now_timestamp`, `ts_to_local`, `format_ts_local`,
+    `local_offset`, `ymd`…), `Node::is_completed_on_date` et
+    `model::today()`. Les utilisateurs de ces items doivent ajouter
+    `features = ["dates"]`.
+  - **Inchangé dans toutes les configurations** : `is_date_name`,
+    `validate_node_name` (règle « les noms format date sont réservés »),
+    `Node::is_date_node` et le combinator `DateRooted` ne dépendent plus
+    de `time` — `is_date_name` est ré-implémenté en validation calendaire
+    stricte `YYYY-MM-DD` maison (années bissextiles grégoriennes
+    proleptiques), avec un test de parité contre le parser de `time`
+    (toutes les années 0000-9999 pour février, toutes les formes
+    mois/jour pour des années représentatives, cas limites de format)
+    qui tourne quand `dates` est activé. Un même graphe est validé
+    identique que `dates` soit activé ou non.
+  - Débloque aussi un futur cœur `no_std` (`time` était le blocant
+    connu).
+
 ### Added
 - *(io)* Nouveau module `io` (feature `node-link-json`) :
   `from_node_link_json(json, make_payload)` — reader node-link JSON

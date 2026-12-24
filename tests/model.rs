@@ -12,10 +12,12 @@ use std::collections::HashMap;
 
 use mirt_core::constraints::{Dag, DateRooted, Multitree};
 
+#[cfg(feature = "dates")]
 use mirt_core::date::{self, parse_date};
+#[cfg(feature = "dates")]
+use mirt_core::model::DAY_START_OFFSET_HOURS;
 use mirt_core::model::{
-    DAY_START_OFFSET_HOURS, Graph, LinkError, Node, NodeData, NodeId, Status, is_date_name,
-    validate_node_name,
+    Graph, LinkError, Node, NodeData, NodeId, Status, is_date_name, validate_node_name,
 };
 
 fn node(id: NodeId, name: &str) -> Node {
@@ -49,6 +51,55 @@ fn date_names() {
     assert!(validate_node_name("").is_err());
     assert!(validate_node_name(&"x".repeat(101)).is_err());
     assert!(validate_node_name(&"x".repeat(100)).is_ok());
+}
+
+/// Parity between the hand-rolled `is_date_name` (no `time` dependency)
+/// and the `time`-based `date::parse_date`: both must agree on every
+/// input. Covers all years for February (leap-year rule), all
+/// month/day shapes for representative years, and format edge cases.
+#[cfg(feature = "dates")]
+#[test]
+fn is_date_name_parity_with_time() {
+    let check = |s: &str| {
+        assert_eq!(
+            is_date_name(s),
+            parse_date(s).is_some(),
+            "parity mismatch on {s:?}"
+        );
+    };
+    // Every year 0000-9999: February 28/29/30 (leap-year rule, incl.
+    // year 0 and century years).
+    for year in 0..=9999 {
+        for day in [28, 29, 30] {
+            check(&format!("{year:04}-02-{day:02}"));
+        }
+    }
+    // Representative years: every month 00-19 x day 00-39 shape.
+    for year in [0, 1, 4, 100, 400, 1600, 1900, 2000, 2024, 2026, 9999] {
+        for month in 0..=19 {
+            for day in 0..=39 {
+                check(&format!("{year:04}-{month:02}-{day:02}"));
+            }
+        }
+    }
+    // Format edge cases.
+    for s in [
+        "-001-01-01",
+        "+001-01-01",
+        "2026-1-01",
+        "2026-01-1",
+        "2026-01-01\n",
+        " 026-01-01",
+        "2026-01-01 ",
+        "２０２６-01-01",
+        "2026/01/01",
+        "2026-01-010",
+        "02026-01-01",
+        "",
+        "hello",
+    ] {
+        check(s);
+    }
 }
 
 #[test]
@@ -222,6 +273,7 @@ fn descendants_and_leaves() {
     assert_eq!(g.root_ids(), vec![1, 5]);
 }
 
+#[cfg(feature = "dates")]
 #[test]
 fn completed_on_date() {
     // 2020-11-10 12:00 local completed on 2020-11-10 (day starts 4AM)

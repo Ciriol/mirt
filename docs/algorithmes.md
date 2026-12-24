@@ -227,14 +227,17 @@ Mesures de Shannon H(X) = −Σ p·log2 p (Shannon 1948 — voir
 ## Domaine (payload `Node` par défaut)
 
 - `status` / `backprop` (propagation de complétion), `sort_children`
-- module `date` (v0.8.0) : parsing/formatage strict `YYYY-MM-DD`
+- module `date` (v0.8.0, derrière la feature optionnelle `dates` depuis
+  v0.17.0 — sans elle la dépendance `time` est absente) : parsing/formatage
+  strict `YYYY-MM-DD`
   (`parse_date` / `format_date`), dates floues façon GEDCOM/Gramps
   (`DateRange` + `parse_date_flexible` : ABT/BEF/AFT/BET..AND/FROM..TO),
   bornes de journée (`day_bounds` — convention grit : le jour commence à 4 h
   du matin), horodatage local (`today`, `now_timestamp`, `ts_to_local`,
   `format_ts_local`). Helper opt-in, sans contrainte structurelle ; la règle
   « un nœud date ne peut pas recevoir de parent » vit dans le combinateur
-  `DateRooted<C>` (v0.5.0)
+  `DateRooted<C>` (v0.5.0), disponible dans toutes les configurations
+  (`is_date_name` est implémenté sans `time`)
 
 ## Performances connues (historique v0.3.0/0.4.0, session 2026-12-18)
 

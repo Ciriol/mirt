@@ -132,7 +132,9 @@ at CPU (verified by hyperfine benchmarks, see `docs/benchmarks.md`).
 - *date* module: engineering, no scientific reference — GEDCOM/Gramps-style
   fuzzy dates (`DateRange`, `parse_date_flexible`: ABT/BEF/AFT/BET..AND/
   FROM..TO) inherited from the grit-rs project ; strict `YYYY-MM-DD` parsing
-  (`parse_date`/`format_date`) and grit day bounds (the day starts at 4 a.m.)
+  (`parse_date`/`format_date`) and grit day bounds (the day starts at 4 a.m.).
+  Since v0.17.0 the whole module lives behind the opt-in `dates` feature
+  (the `time` crate is otherwise absent from the dependency tree)
 
 ## v0.9.0 — topological generations, DOT export (2026-12-20)
 

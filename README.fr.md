@@ -98,9 +98,12 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
 - Import robuste : aucun panic sur un graphe désérialisé incohérent (liens
   dangling rapportés par `check_invariants`)
 - Helpers de domaine sur le `Node` par défaut : `status`/`backprop`,
-  `sort_children`, module `date` (parsing/formatage). La règle de grit-rs
+  `sort_children`, module `date` (parsing/formatage, derrière la feature
+  optionnelle `dates` — sans elle la dépendance `time` disparaît
+  totalement). La règle de grit-rs
   « les nœuds de date restent des racines » est **optionnelle** : enveloppez
-  vos contraintes dans `DateRooted` (`Graph<DateRooted<Multitree>>`) — les
+  vos contraintes dans `DateRooted` (`Graph<DateRooted<Multitree>>`),
+  disponible dans toutes les configurations — les
   contraintes par défaut `Multitree`/`Dag` sont purement structurelles
 - Fondement scientifique : chaque algorithme cite sa source dans son
   commentaire de doc ; bibliographie complète et vérifiée (liens) dans
