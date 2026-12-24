@@ -1082,3 +1082,162 @@ fn union_of_multitrees_stays_valid() {
     assert_eq!(u.count_paths(1, 3), 1);
     assert_eq!(u.count_paths(1, 5), 0); // no path spans both graphs
 }
+
+// ─── Dilworth (issue #41 follow-up): max antichain & min chain cover ────────
+
+#[test]
+fn max_antichain_total_chain() {
+    let g = dag_with(&[(1, 2), (2, 3), (3, 4)], 4);
+    let a = g.max_antichain();
+    assert_eq!(a.len(), 1, "total order: largest antichain is a singleton");
+    assert!(g.is_antichain(&a));
+    // Dilworth dual: one single chain covers everything
+    let cover = g.min_chain_cover();
+    assert_eq!(cover.len(), 1);
+    assert_eq!(cover[0], vec![1, 2, 3, 4]);
+}
+
+#[test]
+fn max_antichain_independent_nodes() {
+    let g = dag_with(&[], 4);
+    let mut a = g.max_antichain();
+    a.sort_unstable();
+    assert_eq!(
+        a,
+        vec![1, 2, 3, 4],
+        "no relations: everything is an antichain"
+    );
+    let cover = g.min_chain_cover();
+    assert_eq!(cover.len(), 4, "4 singleton chains");
+    assert!(cover.iter().all(|c| c.len() == 1));
+}
+
+#[test]
+fn max_antichain_diamond() {
+    // 1 -> {2,3} -> 4: {2,3} is the unique maximum antichain
+    let g = dag_with(&[(1, 2), (1, 3), (2, 4), (3, 4)], 4);
+    let mut a = g.max_antichain();
+    a.sort_unstable();
+    assert_eq!(a, vec![2, 3]);
+    assert!(g.is_antichain(&a));
+    let cover = g.min_chain_cover();
+    assert_eq!(cover.len(), 2, "Dilworth: 2 chains = antichain size 2");
+}
+
+#[test]
+fn max_antichain_binary_tree() {
+    //       1
+    //      / \
+    //     2   3
+    //    / \ / \
+    //   4  5 6  7
+    let g = dag_with(&[(1, 2), (1, 3), (2, 4), (2, 5), (3, 6), (3, 7)], 7);
+    let mut a = g.max_antichain();
+    a.sort_unstable();
+    assert_eq!(
+        a,
+        vec![4, 5, 6, 7],
+        "the 4 leaves form the maximum antichain"
+    );
+    let cover = g.min_chain_cover();
+    assert_eq!(cover.len(), 4, "Dilworth: 4 chains");
+    // every chain is a valid root-to-leaf path
+    for chain in &cover {
+        for w in chain.windows(2) {
+            assert!(g.is_ancestor(w[0], w[1]), "chain step {} -> {}", w[0], w[1]);
+        }
+    }
+}
+
+#[test]
+fn max_antichain_empty_and_singleton() {
+    let empty: Graph<Dag> = Graph::new();
+    assert_eq!(empty.max_antichain(), Vec::<NodeId>::new());
+    assert_eq!(empty.min_chain_cover(), Vec::<Vec<NodeId>>::new());
+
+    let single = dag_with(&[], 1);
+    assert_eq!(single.max_antichain(), vec![1]);
+    assert_eq!(single.min_chain_cover(), vec![vec![1]]);
+}
+
+#[test]
+fn max_antichain_deterministic() {
+    let g = dag_with(&[(1, 2), (1, 3), (2, 4), (3, 4), (1, 4)], 5);
+    // note: 1->4 plus 1->2->4 would be a diamond under Multitree, fine under Dag
+    assert_eq!(g.max_antichain(), g.max_antichain());
+    assert_eq!(g.min_chain_cover(), g.min_chain_cover());
+}
+
+/// Brute-force maximum antichain size by subset enumeration (n <= 8).
+fn brute_force_max_antichain_size(g: &Graph<Dag>) -> usize {
+    let ids = g.all_ids();
+    let n = ids.len();
+    let mut best = 0;
+    for mask in 0..(1u32 << n) {
+        let subset: Vec<NodeId> = ids
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| mask & (1 << i) != 0)
+            .map(|(_, &id)| id)
+            .collect();
+        if subset.len() > best && g.is_antichain(&subset) {
+            best = subset.len();
+        }
+    }
+    best
+}
+
+#[test]
+fn max_antichain_matches_brute_force_on_random_dags() {
+    for seed in 1..=40u64 {
+        for n in 1..=8usize {
+            for p in [0.2, 0.5, 0.8] {
+                let g = random_dag::<i64>(n, p, seed * 1000 + n as u64);
+                let expected = brute_force_max_antichain_size(&g);
+                let a = g.max_antichain();
+                assert_eq!(
+                    a.len(),
+                    expected,
+                    "seed={seed} n={n} p={p}: max_antichain size {}",
+                    a.len()
+                );
+                assert!(g.is_antichain(&a), "result must be an antichain");
+                // Dilworth's theorem: min chain cover count == max antichain size
+                let cover = g.min_chain_cover();
+                assert_eq!(
+                    cover.len(),
+                    expected,
+                    "seed={seed} n={n} p={p}: Dilworth duality broken"
+                );
+                // the cover is a partition of all nodes into valid chains
+                let mut all: Vec<NodeId> = cover.iter().flatten().copied().collect();
+                all.sort_unstable();
+                assert_eq!(all, g.all_ids(), "cover must partition the nodes");
+                for chain in &cover {
+                    for w in chain.windows(2) {
+                        assert!(
+                            g.is_ancestor(w[0], w[1]),
+                            "chain step {} -> {} must be a reachability step",
+                            w[0],
+                            w[1]
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn max_antichain_on_random_multitrees() {
+    for seed in 1..=20u64 {
+        let g = mirt_core::random::random_multitree::<i64>(12, 0.3, seed);
+        let a = g.max_antichain();
+        assert!(g.is_antichain(&a));
+        let cover = g.min_chain_cover();
+        assert_eq!(cover.len(), a.len(), "Dilworth duality on multitrees");
+        let mut all: Vec<NodeId> = cover.iter().flatten().copied().collect();
+        all.sort_unstable();
+        assert_eq!(all, g.all_ids());
+    }
+}

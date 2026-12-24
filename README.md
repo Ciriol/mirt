@@ -49,9 +49,11 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   — k-core decomposition (Batagelj–Zaversnik) and clustering coefficients
   (Watts–Strogatz), networkx semantics
 - **Enumeration & transformations** (`count_paths`, `all_topological_sorts`
-  with mandatory limit guard, `is_antichain`, `contract_nodes` atomic +
-  constraint-checked, `union` disjoint fail-closed) — path counting DP,
-  topological-order enumeration, poset queries and graph surgery
+  with mandatory limit guard, `is_antichain`, **`max_antichain` /
+  `min_chain_cover`** (Dilworth's theorem via maximum bipartite matching),
+  `contract_nodes` atomic + constraint-checked, `union` disjoint
+  fail-closed) — path counting DP, topological-order enumeration, poset
+  queries and graph surgery
 - **Node-link JSON reader** (`from_node_link_json`, module `io`, feature
   `node-link-json`) — fail-closed import (duplicate ids, cycles, diamonds
   and unknown endpoints rejected), networkx-compatible, payload

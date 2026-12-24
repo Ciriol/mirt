@@ -37,6 +37,16 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
     connu).
 
 ### Added
+- *(model)* `max_antichain()` + `min_chain_cover()` — la paire de Dilworth
+  reportée de #41 : plus grande antichaîne du poset d'accessibilité et
+  partition en chaînes minimum, toutes deux calculées depuis un couplage
+  biparti maximum sur le graphe de comparabilité (fermeture transitive
+  stricte, chemins augmentants de Kuhn déterministes) avec reconstruction
+  par atteignabilité alternée de König. Les deux comptes valent `n − m`
+  (dualité de Dilworth). Déterministe (ordre d'ids croissant).
+  Property-testé contre l'énumération par force brute sur 960 DAGs
+  aléatoires seedés (n ≤ 8) plus vérifications de dualité et de validité
+  de partition sur multitrees aléatoires. Aucune nouvelle dépendance.
 - *(io)* Nouveau module `io` (feature `node-link-json`) :
   `from_node_link_json(json, make_payload)` — reader node-link JSON
   fail-closed, symétrique de `to_node_link_json` et compatible avec les

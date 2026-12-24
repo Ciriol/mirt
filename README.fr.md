@@ -52,7 +52,9 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   — décomposition en k-cores (Batagelj–Zaversnik) et coefficients de
   clustering (Watts–Strogatz), sémantique networkx
 - **Énumération & transformations** (`count_paths`, `all_topological_sorts`
-  avec garde `limit` obligatoire, `is_antichain`, `contract_nodes` atomique
+  avec garde `limit` obligatoire, `is_antichain`, **`max_antichain` /
+  `min_chain_cover`** (théorème de Dilworth via couplage biparti
+  maximum), `contract_nodes` atomique
   + validé par contraintes, `union` disjointe fail-closed) — comptage de
   chemins par DP, énumération d'ordres topologiques, requêtes de poset et
   chirurgie de graphe
