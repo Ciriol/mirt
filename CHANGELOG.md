@@ -10,6 +10,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- *(community)* Add `label_propagation_communities(seed)` (Raghavan et al.
+  2007) and `louvain_communities(seed)` (Blondel et al. 2008) — closes #40
+  (phase 3 of the jgrapht-rs-inspired plan, milestone v0.19.0). Both detect
+  communities on the shared undirected projection and return partitions
+  compatible with `modularity`, deterministically relabeled 0..K and
+  **deterministic given the seed**. Label propagation: asynchronous updates
+  in seeded shuffled order, most frequent neighbor label (ties → smallest
+  label), stop at stability or 100 rounds. Louvain: local moving with the
+  exact incremental modularity gain (never decreases Q) + aggregation into
+  weighted super-nodes with self-loops, until no further reduction.
+  Verified on the two-triangles graph (known optimum Q = 5/14 recovered for
+  seeds 1..=5 by both), determinism tests, and property test
+  Q(louvain) ≥ Q(singletons) on seeded random DAGs. `Rng` (xorshift64*)
+  made `pub(crate)` with a `shuffle` helper for the seeded orderings.
 - *(structure)* New module `structure` — closes #39 (phase 2 of the
   jgrapht-rs-inspired plan, milestone v0.18.0): `core_number` (k-core
   decomposition on the undirected projection, min-degree elimination with

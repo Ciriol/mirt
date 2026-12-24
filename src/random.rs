@@ -9,9 +9,17 @@ use crate::index::IndexType;
 use crate::model::{Graph, Node};
 
 /// xorshift64* PRNG (deterministic, no external dependency).
-struct Rng(u64);
+/// Shared with the community-detection algorithms (seeded shuffles).
+pub(crate) struct Rng(u64);
 
 impl Rng {
+    /// Build a generator from `seed` (0 is remapped to avoid the xorshift
+    /// fixed point). Same remapping as the historical `Rng(seed | 1)` call
+    /// sites, so existing generators are unchanged.
+    pub(crate) fn new(seed: u64) -> Self {
+        Self(seed | 1)
+    }
+
     fn next(&mut self) -> u64 {
         let mut x = self.0;
         x ^= x >> 12;
@@ -24,6 +32,14 @@ impl Rng {
     /// Uniform float in [0, 1).
     fn f64(&mut self) -> f64 {
         (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    /// In-place Fisher–Yates shuffle (deterministic given the seed).
+    pub(crate) fn shuffle<T>(&mut self, v: &mut [T]) {
+        for i in (1..v.len()).rev() {
+            let j = (self.next() % (i as u64 + 1)) as usize;
+            v.swap(i, j);
+        }
     }
 }
 
@@ -39,7 +55,7 @@ pub fn random_multitree<Ix: IndexType>(
     for i in 1..=n {
         g.add_node(Node::new(Ix::from_usize(i), format!("n{i}")));
     }
-    let mut rng = Rng(seed | 1);
+    let mut rng = Rng::new(seed);
     for i in 1..=n {
         for j in (i + 1)..=n {
             if rng.f64() < p {
@@ -59,7 +75,7 @@ pub fn random_dag<Ix: IndexType>(n: usize, p: f64, seed: u64) -> Graph<Dag, Node
     for i in 1..=n {
         g.add_node(Node::new(Ix::from_usize(i), format!("n{i}")));
     }
-    let mut rng = Rng(seed | 1);
+    let mut rng = Rng::new(seed);
     for i in 1..=n {
         for j in (i + 1)..=n {
             if rng.f64() < p {

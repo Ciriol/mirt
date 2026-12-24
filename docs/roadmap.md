@@ -79,10 +79,14 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
       igraph; petgraph lacks it too → differentiating. Serves KM (hubs) and
       IP networks (bottlenecks). *Done: module `centrality`
       (`betweenness_centrality` + `_normalized`, property-tested vs naive)*
-- [ ] **Community detection** (Louvain) — networkx/igraph flagship; KM
+- [x] **Community detection** (Louvain) — networkx/igraph flagship; KM
       Phase 2 prospectives. *Part 1 done: `modularity` score (module
       `community`, undirected projection); Louvain itself planned* —
-      issue #40, milestone v0.19.0
+      issue #40, milestone v0.19.0. *Done: `label_propagation_communities`
+      (Raghavan 2007) + `louvain_communities` (Blondel 2008, local moving +
+      aggregation on the shared undirected projection), deterministic given
+      a seed, partitions compatible with `modularity`; verified on the
+      two-triangles optimum (Q = 5/14) and property-tested*
 - [x] **Document the `petgraph-compat` surface** — *done 2026-12-22:
       [docs/petgraph-compat.md](petgraph-compat.md) (+ FR), verified by
       compile **and run** against petgraph 0.8.3. Honest finding: only the

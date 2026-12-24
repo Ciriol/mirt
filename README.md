@@ -50,7 +50,11 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   (Watts–Strogatz), networkx semantics
 - **Modularity score** (`modularity`, module `community`) — Newman-Girvan Q of
   a user partition on the undirected projection (networkx semantics);
-  building block for the planned Louvain community detection
+  the objective maximized by the detectors below
+- **Community detection** (`label_propagation_communities`, `louvain_communities`,
+  module `community`) — Raghavan 2007 label propagation and Blondel 2008
+  Louvain (local moving + aggregation) on the undirected projection,
+  deterministic given a seed, partitions compatible with `modularity`
 - `petgraph-compat` feature: `&Graph` implements petgraph's `visit` traits, so
   the algorithms whose bounds are satisfied (toposort, SCC, reachability,
   dominators, bridges, matchings, coloring, DOT export, shortest paths:

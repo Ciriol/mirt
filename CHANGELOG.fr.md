@@ -10,6 +10,22 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Added
+- *(community)* Ajout de `label_propagation_communities(seed)` (Raghavan et
+  al. 2007) et `louvain_communities(seed)` (Blondel et al. 2008) — clos #40
+  (phase 3 du plan inspiré de jgrapht-rs, milestone v0.19.0). Les deux
+  détectent des communautés sur la projection non orientée partagée et
+  retournent des partitions compatibles avec `modularity`, réétiquetées
+  déterministement 0..K et **déterministes pour une graine donnée**.
+  Propagation d'étiquettes : mises à jour asynchrones en ordre mélangé
+  seedé, étiquette la plus fréquente parmi les voisins (départage → plus
+  petite étiquette), arrêt à stabilité ou 100 tours. Louvain : déplacements
+  locaux avec gain de modularité incrémental exact (ne diminue jamais Q) +
+  agrégation en super-nœuds pondérés avec boucles, jusqu'à absence de
+  réduction. Vérifiés sur le graphe « deux triangles » (optimum connu
+  Q = 5/14 retrouvé pour les graines 1..=5 par les deux), tests de
+  déterminisme, et property test Q(Louvain) ≥ Q(singletons) sur DAG
+  aléatoires seedés. `Rng` (xorshift64*) passé `pub(crate)` avec helper
+  `shuffle` pour les ordonnancements seedés.
 - *(structure)* Nouveau module `structure` — clos #39 (phase 2 du plan
   inspiré de jgrapht-rs, milestone v0.18.0) : `core_number` (décomposition
   en k-cores sur la projection non orientée, élimination par degré minimum

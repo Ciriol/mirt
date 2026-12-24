@@ -122,8 +122,23 @@ Toutes ignorent la direction des arêtes (projection non orientée partagée,
   des nœuds ; graphe sans arêtes → 0.0. Propriétés testées :
   Q(tout-en-un) = 0, Q(singletons) ≤ 0, et property test contre la formule
   en double somme sur des DAG aléatoires seedés.
-- Détection de communautés (Louvain) : **prévue** — c'est l'objectif que
-  la modularité maximise ; le score ci-dessus en est la brique de base.
+- `label_propagation_communities(seed)` : détection par propagation
+  d'étiquettes (Raghavan et al. 2007) — chaque nœud adopte l'étiquette la
+  plus fréquente parmi ses voisins, ordre mélangé seedé, départage par plus
+  petite étiquette, arrêt à stabilité ou 100 tours. Déterministe pour une
+  graine donnée.
+- `louvain_communities(seed)` : détection de Louvain (Blondel et al. 2008) —
+  passes de déplacement local maximisant le gain de modularité (formule
+  incrémentale exacte), puis agrégation des communautés en super-nœuds
+  (graphe pondéré, boucles pour les arêtes internes), jusqu'à ce que
+  l'agrégation ne réduise plus le nombre de nœuds. Déterministe pour une
+  graine donnée ; ne descend jamais sous le Q des singletons (déplacements
+  à gain non négatif).
+- Les deux retournent une partition (nœud → communauté) compatible avec
+  `modularity`, réétiquetée déterministement 0..K par plus petit membre.
+  Validées sur le graphe « deux triangles pontés » (optimum connu
+  Q = 5/14 retrouvé pour les graines 1..=5), test de déterminisme, et
+  property test Q(Louvain) ≥ Q(singletons) sur DAG aléatoires seedés.
 
 ## Génération aléatoire
 
