@@ -39,6 +39,12 @@ petgraph-compat = ["dep:petgraph"]
 # serde_json is already a dev-dependency, so enabling this feature adds no
 # new crate to the tree. See docs/algorithmes.md and issue #42.
 node-link-json = ["dep:serde_json"]
+# GraphML reader (`Graph::from_graphml`, module `io`). Optional, per the
+# maintainer's dependency policy (same as `dates`): XML parsing needs the
+# `quick-xml` crate (MIT, MSRV 1.86, no default features), added only when
+# this feature is enabled. Justified per AGENTS.md by issue #42 (import of
+# real-world GraphML datasets). See docs/algorithmes.md.
+graphml = ["dep:quick-xml"]
 # Skip constraint validation (cycle/diamond checks) in `link()`/`link_weighted()`.
 # Basic sanity checks (node existence, self-loop, duplicate) are preserved.
 # WARNING: enabling this feature allows creating invalid graphs (cycles,
@@ -52,6 +58,7 @@ serde_json = { version = "1", optional = true }
 thiserror = "2"
 time = { version = "0.3", optional = true, default-features = false, features = ["std", "macros", "parsing", "formatting", "local-offset"] }
 petgraph = { version = "0.8", optional = true }
+quick-xml = { version = "0.43", optional = true }
 
 [dev-dependencies]
 criterion = "0.5"

@@ -49,6 +49,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   milestone v0.21.0); GraphML reader pending an XML-parser dependency
   decision. Also re-arbitrates issue #15 for the reader path: readers
   validate at import time.
+- *(io)* `from_graphml(xml, make_payload)` (feature `graphml`) — fail-closed
+  GraphML reader, symmetric of `to_graphml` and tolerant of real-world
+  dialects (yEd/Gephi/networkx: string ids, namespace prefixes, unknown
+  elements/attributes ignored, edges before nodes, expanded `<edge></edge>`
+  form). GraphML string ids are mapped to internal ids sequentially in
+  declaration order; `make_payload(internal_id, original_id, label)` receives
+  both. Only directed graphs are accepted (`edgedefault="undirected"` is
+  rejected, fail-closed); duplicate ids, missing attributes, undeclared
+  endpoints and constraint-violating links are rejected with structured
+  errors (`GraphMlError`) — no partial graph. XML entities (predefined +
+  numeric) are resolved in labels; unknown entities are rejected. The XML
+  parser (`quick-xml` 0.43, MIT, MSRV 1.86, no default features) is an
+  **optional dependency**, enabled only by the `graphml` feature — per the
+  maintainer's dependency policy (same as `dates`), keeping the default
+  tree at 17 crates. Closes the GraphML part of #42.
 - *(model)* Add `count_paths(from, to)` (DP path counting over a
   topological order, O(V+E), saturating at u64::MAX; `count_paths(a,a)=1`,
   unknown endpoints 0), `all_topological_sorts(limit)` (backtracking Kahn

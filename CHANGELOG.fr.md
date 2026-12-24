@@ -54,6 +54,23 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
   reader GraphML en attente d'une décision sur la dépendance parser XML.
   Ré-arbitre aussi l'issue #15 pour le chemin reader : les readers
   valident à l'import.
+- *(io)* `from_graphml(xml, make_payload)` (feature `graphml`) — reader
+  GraphML fail-closed, symétrique de `to_graphml` et tolérant aux
+  dialectes réels (yEd/Gephi/networkx : ids string, préfixes de
+  namespace, éléments/attributs inconnus ignorés, edges avant les nodes,
+  forme étendue `<edge></edge>`). Les ids string GraphML sont mappés vers
+  des ids internes séquentiels dans l'ordre de déclaration ;
+  `make_payload(internal_id, original_id, label)` reçoit les deux. Seuls
+  les graphes dirigés sont acceptés (`edgedefault="undirected"` est
+  rejeté, fail-closed) ; ids dupliqués, attributs manquants, extrémités
+  non déclarées et liens violant les contraintes sont rejetés avec des
+  erreurs structurées (`GraphMlError`) — aucun graphe partiel. Les
+  entités XML (prédéfinies + numériques) sont résolues dans les labels ;
+  les entités inconnues sont rejetées. Le parser XML (`quick-xml` 0.43,
+  MIT, MSRV 1.86, sans features par défaut) est une dépendance
+  **optionnelle**, activée uniquement par la feature `graphml` — selon la
+  politique de dépendances du mainteneur (comme `dates`), l'arbre par
+  défaut reste à 17 crates. Clôt le volet GraphML de #42.
 - *(model)* Ajout de `count_paths(from, to)` (comptage de chemins par DP
   sur ordre topologique, O(V+E), saturant à u64::MAX ;
   `count_paths(a,a)=1`, extrémités inconnues → 0),
