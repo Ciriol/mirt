@@ -750,3 +750,283 @@ fn random_op_sequences_keep_invariants_and_consistent_validation() {
         }
     }
 }
+
+// ─── Phase 4 (issue #41): enumeration & transformations ────────────────────
+
+use mirt_core::random::random_dag;
+use mirt_core::{ContractError, TopologicalSortsError, UnionError};
+
+fn dag_with(links: &[(NodeId, NodeId)], n: NodeId) -> Graph<Dag> {
+    let mut g: Graph<Dag> = Graph::new();
+    for id in 1..=n {
+        g.add_node(node(id, &format!("n{id}")));
+    }
+    for &(a, b) in links {
+        g.link(a, b).unwrap();
+    }
+    g
+}
+
+#[test]
+fn count_paths_known_values() {
+    let g = dag_with(&[(1, 2), (2, 3), (3, 4)], 4);
+    assert_eq!(g.count_paths(1, 4), 1);
+    assert_eq!(g.count_paths(1, 1), 1); // length-0 path
+    assert_eq!(g.count_paths(4, 1), 0); // unreachable
+    assert_eq!(g.count_paths(2, 4), 1);
+    assert_eq!(g.count_paths(99, 1), 0); // unknown endpoint
+    assert_eq!(g.count_paths(1, 99), 0);
+
+    // diamond DAG: two paths 1→4
+    let g = dag_with(&[(1, 2), (1, 3), (2, 4), (3, 4)], 4);
+    assert_eq!(g.count_paths(1, 4), 2);
+    assert_eq!(g.count_paths(1, 4) as usize, g.paths_between(1, 4).len());
+
+    // stacked diamonds: 4 paths 1→6
+    let g = dag_with(
+        &[
+            (1, 2),
+            (1, 3),
+            (2, 4),
+            (3, 4),
+            (2, 5),
+            (3, 5),
+            (4, 6),
+            (5, 6),
+        ],
+        6,
+    );
+    assert_eq!(g.count_paths(1, 6), 4);
+}
+
+#[test]
+fn count_paths_matches_enumeration_on_random_dags() {
+    for seed in 1..=5u64 {
+        let g = random_dag::<i64>(8, 0.3, seed);
+        let ids = g.all_ids();
+        for &a in &ids {
+            for &b in &ids {
+                assert_eq!(
+                    g.count_paths(a, b) as usize,
+                    g.paths_between(a, b).len(),
+                    "seed {seed} pair {a}->{b}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn all_topological_sorts_known_values() {
+    // chain: exactly one order
+    let g = dag_with(&[(1, 2), (2, 3)], 3);
+    let sorts = g.all_topological_sorts(10).expect("under limit");
+    assert_eq!(sorts, vec![vec![1, 2, 3]]);
+
+    // diamond DAG: two orders
+    let g = dag_with(&[(1, 2), (1, 3), (2, 4), (3, 4)], 4);
+    let sorts = g.all_topological_sorts(10).expect("under limit");
+    assert_eq!(sorts.len(), 2);
+    assert!(sorts.contains(&vec![1, 2, 3, 4]));
+    assert!(sorts.contains(&vec![1, 3, 2, 4]));
+
+    // antichain of 3: 3! = 6 orders, deterministic ascending-id enumeration
+    let g = dag_with(&[], 3);
+    let sorts = g.all_topological_sorts(6).expect("exactly at limit");
+    assert_eq!(sorts.len(), 6);
+    assert_eq!(sorts[0], vec![1, 2, 3]); // lexicographically first
+
+    // empty graph: exactly one (empty) sort
+    let g: Graph<Dag> = Graph::new();
+    assert_eq!(
+        g.all_topological_sorts(1).expect("under limit"),
+        vec![Vec::<i64>::new()]
+    );
+}
+
+#[test]
+fn all_topological_sorts_limit_guard() {
+    let g = dag_with(&[], 3); // 6 sorts
+    assert_eq!(
+        g.all_topological_sorts(5),
+        Err(TopologicalSortsError::LimitExceeded { limit: 5 })
+    );
+    assert_eq!(
+        g.all_topological_sorts(0),
+        Err(TopologicalSortsError::LimitExceeded { limit: 0 })
+    );
+    // empty graph with limit 0 also fails (one empty sort exists)
+    let g: Graph<Dag> = Graph::new();
+    assert_eq!(
+        g.all_topological_sorts(0),
+        Err(TopologicalSortsError::LimitExceeded { limit: 0 })
+    );
+}
+
+#[test]
+fn all_topological_sorts_valid_on_random_dags() {
+    for seed in 1..=5u64 {
+        let g = random_dag::<i64>(7, 0.3, seed);
+        let sorts = g.all_topological_sorts(10_000).expect("under limit");
+        assert!(!sorts.is_empty());
+        // distinct + each respects every edge
+        let mut seen = std::collections::HashSet::new();
+        for s in &sorts {
+            assert!(seen.insert(s.clone()), "duplicate sort {s:?}");
+            let pos: std::collections::HashMap<i64, usize> =
+                s.iter().enumerate().map(|(i, &v)| (v, i)).collect();
+            assert_eq!(pos.len(), g.all_ids().len());
+            for &(a, b) in g.weights().keys() {
+                assert!(pos[&a] < pos[&b], "seed {seed}: edge {a}->{b} violated");
+            }
+        }
+    }
+}
+
+#[test]
+fn is_antichain_known_values() {
+    let g = dag_with(&[(1, 2), (2, 3), (3, 4)], 4);
+    assert!(g.is_antichain(&[]));
+    assert!(g.is_antichain(&[2]));
+    assert!(!g.is_antichain(&[1, 3])); // comparable
+    assert!(!g.is_antichain(&[4, 1])); // comparable, order-independent
+    assert!(!g.is_antichain(&[99])); // unknown id
+
+    let g = dag_with(&[(1, 2), (1, 3), (2, 4), (3, 4)], 4);
+    assert!(g.is_antichain(&[2, 3])); // incomparable
+    assert!(g.is_antichain(&[2, 2, 3])); // duplicates ignored
+    assert!(!g.is_antichain(&[2, 4]));
+    assert!(!g.is_antichain(&[1, 4]));
+}
+
+#[test]
+fn contract_nodes_basic_and_self_loop_drop() {
+    let mut g = dag_with(&[(1, 2), (2, 3), (1, 4)], 4);
+    g.contract_nodes(1, 2).expect("valid contraction");
+    assert_eq!(g.all_ids().len(), 3);
+    assert!(!g.all_ids().contains(&2));
+    assert!(g.has_child(1, 3)); // redirected 2→3
+    assert!(g.has_child(1, 4)); // untouched
+    assert_eq!(g.weights().len(), 2);
+
+    // edge between keep and merge becomes a self-loop and is dropped
+    let mut g = dag_with(&[(1, 2), (2, 3)], 3);
+    g.contract_nodes(1, 2).expect("valid contraction");
+    assert_eq!(g.all_ids().len(), 2);
+    assert!(g.has_child(1, 3));
+    assert_eq!(g.weights().len(), 1); // 1→2 dropped, 2→3 became 1→3
+}
+
+#[test]
+fn contract_nodes_duplicate_edge_skipped() {
+    // 1→3 and 2→3: contracting 2 into 1 redirects 2→3 onto an existing 1→3
+    let mut g = dag_with(&[(1, 3), (2, 3)], 3);
+    g.contract_nodes(1, 2).expect("duplicate skipped");
+    assert_eq!(g.weights().len(), 1);
+    assert!(g.has_child(1, 3));
+}
+
+#[test]
+fn contract_nodes_cycle_creation_is_atomic_error() {
+    // 2→3 and 3→1: contracting 2 into 1 would create 1→3→1
+    let mut g = dag_with(&[(2, 3), (3, 1)], 3);
+    let before = g.weights().len();
+    let err = g.contract_nodes(1, 2).unwrap_err();
+    assert_eq!(err, ContractError::InvalidLink(LinkError::Cycle));
+    assert_eq!(g.weights().len(), before); // unchanged
+    assert_eq!(g.all_ids().len(), 3);
+}
+
+#[test]
+fn contract_nodes_diamond_creation_rejected_under_multitree() {
+    // valid multitree: 1→2→3 and 1→4→5 (unique paths); contracting 5 into 3
+    // would create two paths 1→3 (via 2 and via 4) → diamond
+    let mut g = graph_with(
+        &[(1, 2), (2, 3), (1, 4), (4, 5)],
+        &[(1, "a"), (2, "b"), (3, "c"), (4, "d"), (5, "e")],
+    );
+    let before = g.weights().len();
+    let err = g.contract_nodes(3, 5).unwrap_err();
+    assert_eq!(err, ContractError::InvalidLink(LinkError::Diamond));
+    assert_eq!(g.weights().len(), before); // atomic: unchanged
+}
+
+#[test]
+fn contract_nodes_error_cases_and_weights() {
+    let mut g = dag_with(&[(1, 2)], 2);
+    assert_eq!(g.contract_nodes(1, 1), Err(ContractError::SameNode(1)));
+    assert_eq!(
+        g.contract_nodes(1, 99),
+        Err(ContractError::NodeNotFound(99))
+    );
+    assert_eq!(
+        g.contract_nodes(99, 1),
+        Err(ContractError::NodeNotFound(99))
+    );
+
+    // weights are preserved on redirected edges
+    let mut g: Graph<Dag, Node, f64> = Graph::new();
+    for id in 1..=3 {
+        g.add_node(node(id, &format!("n{id}")));
+    }
+    g.link_weighted(1, 2, 1.5).unwrap();
+    g.link_weighted(2, 3, 2.5).unwrap();
+    g.contract_nodes(1, 2).expect("valid contraction");
+    assert_eq!(g.edge_weight(1, 3), Some(&2.5));
+}
+
+#[test]
+fn union_disjoint_graphs() {
+    let g1 = dag_with(&[(1, 2)], 2);
+    let mut g2: Graph<Dag> = Graph::new();
+    g2.add_node(node(3, "n3"));
+    g2.add_node(node(4, "n4"));
+    g2.link(3, 4).unwrap();
+    let u = g1.union(&g2).expect("disjoint union");
+    assert_eq!(u.all_ids().len(), 4);
+    assert_eq!(u.weights().len(), 2);
+    assert!(u.has_child(1, 2));
+    assert!(u.has_child(3, 4));
+    // payloads carried over
+    assert_eq!(u.get(3).map(|n| n.name.as_str()), Some("n3"));
+    // originals unchanged
+    assert_eq!(g1.all_ids().len(), 2);
+    assert_eq!(g2.all_ids().len(), 2);
+    // the union of two valid multitrees... here Dag graphs; check acyclicity
+    assert!(u.topological_order().len() == 4);
+}
+
+#[test]
+fn union_conflict_and_weights() {
+    let g1 = dag_with(&[(1, 2)], 2);
+    // shares exactly node 2 with g1 (deterministic conflict)
+    let mut g2: Graph<Dag> = Graph::new();
+    g2.add_node(node(2, "n2"));
+    g2.add_node(node(3, "n3"));
+    g2.link(2, 3).unwrap();
+    assert_eq!(g1.union(&g2), Err(UnionError::NodeIdConflict(2)));
+
+    // weights preserved
+    let mut a: Graph<Dag, Node, f64> = Graph::new();
+    a.add_node(node(1, "a"));
+    a.add_node(node(2, "b"));
+    a.link_weighted(1, 2, 3.5).unwrap();
+    let mut b: Graph<Dag, Node, f64> = Graph::new();
+    b.add_node(node(3, "c"));
+    b.add_node(node(4, "d"));
+    b.link_weighted(3, 4, 1.5).unwrap();
+    let u = a.union(&b).expect("disjoint union");
+    assert_eq!(u.edge_weight(1, 2), Some(&3.5));
+    assert_eq!(u.edge_weight(3, 4), Some(&1.5));
+}
+
+#[test]
+fn union_of_multitrees_stays_valid() {
+    let g1 = graph_with(&[(1, 2), (2, 3)], &[(1, "a"), (2, "b"), (3, "c")]);
+    let g2 = graph_with(&[(4, 5)], &[(4, "d"), (5, "e")]);
+    let u = g1.union(&g2).expect("disjoint union of multitrees");
+    // strict multitree invariants still hold on the combined graph
+    u.validate_global().expect("union stays a valid multitree");
+    assert_eq!(u.count_paths(1, 3), 1);
+    assert_eq!(u.count_paths(1, 5), 0); // no path spans both graphs
+}

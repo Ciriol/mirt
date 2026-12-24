@@ -233,6 +233,49 @@ pub enum LinkError<Ix: IndexType = i64> {
     NodeNotFound(Ix),
 }
 
+/// Error returned by [`Graph::all_topological_sorts`] when the enumeration
+/// would exceed the caller's `limit` guard.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TopologicalSortsError {
+    /// More than `limit` topological sorts exist; enumeration stopped.
+    #[error("{}", format!("more than {limit} topological sorts exist"))]
+    LimitExceeded {
+        /// The caller-provided guard that was exceeded.
+        limit: usize,
+    },
+}
+
+/// Error returned by [`Graph::contract_nodes`].
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ContractError<Ix: IndexType = i64> {
+    /// `keep` and `merge` are the same node.
+    #[error("{}", format!("cannot contract node {:?} into itself", .0))]
+    SameNode(Ix),
+    /// A referenced node id does not exist in the graph.
+    #[error("{}", format!("node not found: {:?}", .0))]
+    NodeNotFound(Ix),
+    /// The contraction would violate the graph's constraints (cycle,
+    /// diamond, …) — the graph is left unchanged (atomic).
+    #[error("{}", format!("contraction violates constraints: {}", .0))]
+    InvalidLink(#[from] LinkError<Ix>),
+}
+
+/// Error returned by [`Graph::union`].
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum UnionError<Ix: IndexType = i64> {
+    /// A node id is present in both graphs — `union` requires disjoint id
+    /// sets (use [`Graph::meld`] for conflict-renaming merges).
+    #[error("{}", format!("node id present in both graphs: {:?}", .0))]
+    NodeIdConflict(Ix),
+    /// A link of `other` violates the constraints once combined — the
+    /// union is fail-closed (no partial result).
+    #[error("{}", format!("union link violates constraints: {}", .0))]
+    InvalidLink(#[from] LinkError<Ix>),
+}
+
 /// A constrained DAG of nodes with directed parent -> child links.
 ///
 /// The type parameter `C` selects the link constraints (see
@@ -622,6 +665,33 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         a != b && self.reachable(a, b)
     }
 
+    /// Whether `nodes` forms an **antichain**: no two distinct nodes of the
+    /// subset are comparable (neither is an ancestor of the other).
+    ///
+    /// Duplicate ids in the input are ignored. Returns `false` if any id is
+    /// not present in the graph (the subset cannot be verified). Empty and
+    /// singleton subsets are antichains. O(k²) reachability queries for a
+    /// subset of size k. Best-effort on incoherent graphs, no panic.
+    ///
+    /// Ref: Dilworth's theorem (poset width); networkx `is_antichain`.
+    #[must_use]
+    pub fn is_antichain(&self, nodes: &[Ix]) -> bool {
+        let mut ids: Vec<Ix> = nodes.to_vec();
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.iter().any(|id| !self.nodes.contains_key(id)) {
+            return false;
+        }
+        for (i, &a) in ids.iter().enumerate() {
+            for &b in &ids[i + 1..] {
+                if self.is_ancestor(a, b) || self.is_ancestor(b, a) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
     /// All directed paths from `a` to `b` (each path is a list of node ids
     /// starting at `a` and ending at `b`). DFS enumeration, O(V + E).
     ///
@@ -640,6 +710,41 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let mut on_path = HashSet::from([a]);
         self.dfs_paths(a, b, &mut path, &mut on_path, &mut paths);
         paths
+    }
+
+    /// Number of distinct directed paths from `from` to `to`, counted by
+    /// dynamic programming over a topological order: `c[v] = Σ c[u]` over
+    /// the parents `u` of `v`, with `c[from] = 1`. O(V + E).
+    ///
+    /// Conventions: `count_paths(a, a) = 1` (the length-0 path, consistent
+    /// with [`Graph::paths_between`]); unknown endpoints score 0. Counts
+    /// **saturate** at `u64::MAX` rather than panicking (stacked diamonds
+    /// can produce astronomically many paths). On incoherent graphs with
+    /// cycles the count is ill-defined but terminates (best-effort, no
+    /// panic) — prefer this over [`Graph::paths_between`] whenever only the
+    /// count matters, since enumeration can be exponential.
+    #[must_use]
+    pub fn count_paths(&self, from: Ix, to: Ix) -> u64 {
+        if !self.nodes.contains_key(&from) || !self.nodes.contains_key(&to) {
+            return 0;
+        }
+        let mut c: HashMap<Ix, u64> = HashMap::new();
+        c.insert(from, 1);
+        for v in self.topological_order() {
+            if v == from {
+                continue; // paths start here; do not accumulate into `from`
+            }
+            let mut total: u64 = 0;
+            if let Some(node) = self.get(v) {
+                for &p in node.parents() {
+                    total = total.saturating_add(c.get(&p).copied().unwrap_or(0));
+                }
+            }
+            if total > 0 {
+                c.insert(v, total);
+            }
+        }
+        c.get(&to).copied().unwrap_or(0)
     }
 
     fn dfs_paths(
@@ -1016,6 +1121,108 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             out.extend(rest);
         }
         out
+    }
+
+    /// All topological orders of the graph, enumerated by backtracking over
+    /// Kahn's algorithm (at each step, any in-degree-0 node may come next).
+    ///
+    /// **The number of topological sorts can be exponential** (an
+    /// antichain of k nodes has k! orders) — `limit` is a mandatory guard:
+    /// the function returns at most `limit` sorts and fails with
+    /// [`TopologicalSortsError::LimitExceeded`] as soon as a
+    /// (limit + 1)-th sort would be produced. `limit = 0` therefore always
+    /// fails on any graph (even empty, which has exactly one — empty —
+    /// sort). Enumeration order is deterministic (ascending node id at each
+    /// choice).
+    ///
+    /// On incoherent graphs with cycles, branches that dead-end (no
+    /// available node before completion) are abandoned; the result may be
+    /// incomplete but the traversal always terminates (best-effort, no
+    /// panic). Recursion depth equals the node count, like
+    /// [`Graph::paths_between`].
+    pub fn all_topological_sorts(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<Vec<Ix>>, TopologicalSortsError> {
+        // in-degree over existing parents only (dangling parents ignored —
+        // best effort on incoherent graphs)
+        let mut indeg: HashMap<Ix, usize> = HashMap::new();
+        let mut available: std::collections::BTreeSet<Ix> = std::collections::BTreeSet::new();
+        for &v in self.nodes.keys() {
+            let d = self
+                .get(v)
+                .map(|n| {
+                    n.parents()
+                        .iter()
+                        .filter(|&&p| self.nodes.contains_key(&p))
+                        .count()
+                })
+                .unwrap_or(0);
+            indeg.insert(v, d);
+            if d == 0 {
+                available.insert(v);
+            }
+        }
+        let mut out = Vec::new();
+        let mut current = Vec::new();
+        self.enum_sorts(&mut indeg, &mut available, &mut current, &mut out, limit)?;
+        Ok(out)
+    }
+
+    /// Backtracking enumeration core of [`Graph::all_topological_sorts`].
+    fn enum_sorts(
+        &self,
+        indeg: &mut HashMap<Ix, usize>,
+        available: &mut std::collections::BTreeSet<Ix>,
+        current: &mut Vec<Ix>,
+        out: &mut Vec<Vec<Ix>>,
+        limit: usize,
+    ) -> Result<(), TopologicalSortsError> {
+        if current.len() == self.nodes.len() {
+            if out.len() >= limit {
+                return Err(TopologicalSortsError::LimitExceeded { limit });
+            }
+            out.push(current.clone());
+            return Ok(());
+        }
+        // BTreeSet iterates in ascending id order — deterministic enumeration
+        let candidates: Vec<Ix> = available.iter().copied().collect();
+        for v in candidates {
+            available.remove(&v);
+            current.push(v);
+            let mut decremented: Vec<Ix> = Vec::new();
+            let mut newly: Vec<Ix> = Vec::new();
+            if let Some(node) = self.get(v) {
+                for &c in node.children() {
+                    if c == v {
+                        continue; // self-loop guard (incoherent graphs)
+                    }
+                    if let Some(e) = indeg.get_mut(&c)
+                        && *e > 0
+                    {
+                        *e -= 1;
+                        decremented.push(c);
+                        if *e == 0 {
+                            available.insert(c);
+                            newly.push(c);
+                        }
+                    }
+                }
+            }
+            self.enum_sorts(indeg, available, current, out, limit)?;
+            // undo the choice
+            for &c in &newly {
+                available.remove(&c);
+            }
+            for &c in &decremented {
+                if let Some(e) = indeg.get_mut(&c) {
+                    *e += 1;
+                }
+            }
+            current.pop();
+            available.insert(v);
+        }
+        Ok(())
     }
 
     /// Topological generations (layers): nodes grouped by their depth in the
@@ -1731,6 +1938,132 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         self.anc.remove(&id);
         self.closure_valid = false; // closure now stale; checks fall back
         Ok(node)
+    }
+
+    /// Contracts node `merge` into node `keep`: `merge` is removed and all
+    /// its incident edges are redirected to `keep` (parents `p→merge` become
+    /// `p→keep`, children `merge→c` become `keep→c`, weights preserved).
+    ///
+    /// Semantics (networkx `contracted_nodes` with `self_loops=False`):
+    /// - edges **between** `keep` and `merge` (either direction) become
+    ///   self-loops and are **dropped**;
+    /// - a redirected edge that **already exists** (same endpoints) is
+    ///   skipped — the existing edge is kept, weights are not summed;
+    /// - the payload of `keep` is kept as-is (payload-level merging is
+    ///   domain-specific and out of scope).
+    ///
+    /// **Atomic and constraint-checked**: the contraction runs on a clone
+    /// and every redirected link is validated with the graph's `Constraints`
+    /// (a contraction can create a cycle or a diamond); on any violation
+    /// [`ContractError::InvalidLink`] is returned and `self` is left
+    /// **unchanged**. O(V + E) plus the validation cost of the redirected
+    /// links.
+    pub fn contract_nodes(&mut self, keep: Ix, merge: Ix) -> Result<(), ContractError<Ix>>
+    where
+        N: Clone,
+        E: Clone,
+    {
+        if keep == merge {
+            return Err(ContractError::SameNode(keep));
+        }
+        if !self.nodes.contains_key(&keep) {
+            return Err(ContractError::NodeNotFound(keep));
+        }
+        if !self.nodes.contains_key(&merge) {
+            return Err(ContractError::NodeNotFound(merge));
+        }
+        // capture merge's incident edges (sorted for determinism) before
+        // removal, weights included
+        let Some(mnode) = self.get(merge) else {
+            return Err(ContractError::NodeNotFound(merge));
+        };
+        let mut parents: Vec<Ix> = mnode.parents().to_vec();
+        let mut children: Vec<Ix> = mnode.children().to_vec();
+        parents.sort_unstable();
+        children.sort_unstable();
+        let parent_weights: Vec<(Ix, E)> = parents
+            .iter()
+            .filter_map(|&p| self.weights.get(&(p, merge)).map(|w| (p, w.clone())))
+            .collect();
+        let child_weights: Vec<(Ix, E)> = children
+            .iter()
+            .filter_map(|&c| self.weights.get(&(merge, c)).map(|w| (c, w.clone())))
+            .collect();
+
+        // clone-on-write: any validation failure leaves self unchanged
+        let mut g = self.clone();
+        g.remove_node(merge).map_err(ContractError::InvalidLink)?;
+        for (p, w) in parent_weights {
+            if p == keep {
+                continue; // keep↔merge edge: self-loop, dropped
+            }
+            match g.link_weighted(p, keep, w) {
+                Ok(()) => {}
+                Err(LinkError::AlreadyExists) => {} // duplicate: keep existing
+                Err(e) => return Err(ContractError::InvalidLink(e)),
+            }
+        }
+        for (c, w) in child_weights {
+            if c == keep {
+                continue; // self-loop, dropped
+            }
+            match g.link_weighted(keep, c, w) {
+                Ok(()) => {}
+                Err(LinkError::AlreadyExists) => {} // duplicate: keep existing
+                Err(e) => return Err(ContractError::InvalidLink(e)),
+            }
+        }
+        *self = g;
+        Ok(())
+    }
+
+    /// Disjoint union of `self` and `other`: a new graph containing every
+    /// node and link of both, with payloads and weights cloned.
+    ///
+    /// **Id sets must be disjoint** ([`UnionError::NodeIdConflict`]
+    /// otherwise, reporting the smallest conflicting id for determinism) — for conflict-renaming merges see [`Graph::meld`]
+    /// (specialized to `Node` payloads under `UniquePath`). Every link of
+    /// `other` is re-applied through the usual validation on the combined
+    /// graph: the union is **fail-closed** ([`UnionError::InvalidLink`], no
+    /// partial result). With disjoint id sets and individually valid inputs
+    /// the combined graph is always valid (no path can span both graphs),
+    /// so the validation mainly protects against incoherent (e.g.
+    /// unvalidated-import) inputs.
+    ///
+    /// Ref: networkx `disjoint_union`.
+    pub fn union(&self, other: &Graph<C, N, E, Ix>) -> Result<Graph<C, N, E, Ix>, UnionError<Ix>>
+    where
+        N: Clone,
+        E: Clone,
+    {
+        // smallest conflicting id, for a deterministic error
+        let mut conflict: Option<Ix> = None;
+        for &id in other.nodes().keys() {
+            if self.nodes.contains_key(&id) && conflict.is_none_or(|c| id < c) {
+                conflict = Some(id);
+            }
+        }
+        if let Some(id) = conflict {
+            return Err(UnionError::NodeIdConflict(id));
+        }
+        let mut g = self.clone();
+        for (&id, n) in other.nodes() {
+            let mut n2 = n.clone();
+            n2.clear_links(); // adjacency is rebuilt by link_weighted below
+            n2.set_id(id);
+            g.add_node(n2);
+        }
+        // deterministic link order (ascending endpoints)
+        let mut links: Vec<(Ix, Ix, E)> = other
+            .weights()
+            .iter()
+            .map(|(&(a, b), w)| (a, b, w.clone()))
+            .collect();
+        links.sort_unstable_by_key(|&(a, b, _)| (a, b));
+        for (a, b, w) in links {
+            g.link_weighted(a, b, w).map_err(UnionError::InvalidLink)?;
+        }
+        Ok(g)
     }
 
     /// Renumbers all node ids densely to `0..n` (in ascending order of the

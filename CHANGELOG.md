@@ -10,6 +10,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- *(model)* Add `count_paths(from, to)` (DP path counting over a
+  topological order, O(V+E), saturating at u64::MAX; `count_paths(a,a)=1`,
+  unknown endpoints 0), `all_topological_sorts(limit)` (backtracking Kahn
+  enumeration with a **mandatory limit guard** — `TopologicalSortsError::LimitExceeded`
+  as soon as a (limit+1)-th sort would exist; deterministic ascending-id
+  order), `is_antichain(nodes)` (pairwise incomparability, O(k²);
+  unknown ids → false), `contract_nodes(keep, merge)` (atomic
+  clone-on-write contraction, every redirected link validated against the
+  graph's `Constraints` — cycle/diamond creation fails with
+  `ContractError::InvalidLink` and leaves the graph unchanged; keep↔merge
+  edges dropped as self-loops, duplicate redirected edges skipped, weights
+  preserved), and `union(other)` (disjoint union, `UnionError::NodeIdConflict`
+  on shared ids, fail-closed link re-validation) — closes #41 (phase 4 of
+  the jgrapht-rs-inspired plan, milestone v0.20.0). Max-antichain
+  (Dilworth/matching on the transitive closure) deferred, see issue #41.
+  Tests: known values + property tests vs `paths_between` enumeration
+  (count_paths) and edge-respect validation (topological sorts) on seeded
+  random DAGs; atomicity tests for failed contractions.
 - *(community)* Add `label_propagation_communities(seed)` (Raghavan et al.
   2007) and `louvain_communities(seed)` (Blondel et al. 2008) — closes #40
   (phase 3 of the jgrapht-rs-inspired plan, milestone v0.19.0). Both detect

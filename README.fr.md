@@ -51,6 +51,11 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   `degeneracy`, `clustering_coefficient`, `transitivity`, module `structure`)
   — décomposition en k-cores (Batagelj–Zaversnik) et coefficients de
   clustering (Watts–Strogatz), sémantique networkx
+- **Énumération & transformations** (`count_paths`, `all_topological_sorts`
+  avec garde `limit` obligatoire, `is_antichain`, `contract_nodes` atomique
+  + validé par contraintes, `union` disjointe fail-closed) — comptage de
+  chemins par DP, énumération d'ordres topologiques, requêtes de poset et
+  chirurgie de graphe
 - **Score de modularité** (`modularity`, module `community`) — Q de
   Newman-Girvan d'une partition sur la projection non orientée (sémantique
   networkx) ; objectif maximisé par les détecteurs ci-dessous
