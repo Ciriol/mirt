@@ -22,6 +22,7 @@ use std::collections::{HashMap, HashSet};
 use crate::constraints::Constraints;
 use crate::index::IndexType;
 use crate::model::{Graph, NodeData};
+use crate::projection::UndirectedProjection;
 
 /// Error returned by [`Graph::modularity`] when the partition does not
 /// match the graph's node set exactly.
@@ -73,39 +74,32 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             return Err(ModularityError::UnknownNodes(unknown));
         }
 
-        // One pass over the directed edges gives the whole undirected
-        // projection (each edge is seen once, from its origin).
-        let mut deg: HashMap<Ix, u64> = ids.iter().map(|&id| (id, 0)).collect();
-        let mut internal: HashMap<usize, u64> = HashMap::new(); // l_c
-        let mut m: u64 = 0;
-        for &v in &ids {
-            let Some(node) = self.get(v) else { continue };
-            for &w in node.children() {
-                if !id_set.contains(&w) {
-                    continue; // dangling child: best effort, no panic
-                }
-                m += 1;
-                if let Some(e) = deg.get_mut(&v) {
-                    *e += 1;
-                }
-                if let Some(e) = deg.get_mut(&w) {
-                    *e += 1;
-                }
-                let cv = partition[&v];
-                let cw = partition[&w];
-                if cv == cw {
-                    *internal.entry(cv).or_insert(0) += 1;
-                }
-            }
-        }
+        // Undirected projection via the shared helper: each directed edge
+        // becomes one undirected edge (a DAG projection is simple).
+        let proj = UndirectedProjection::of(self);
+        let m = proj.edge_count() as u64;
         if m == 0 {
             return Ok(0.0);
         }
 
+        // l_c: internal edges per community, each undirected edge counted
+        // once (v < w).
+        let mut internal: HashMap<usize, u64> = HashMap::new();
+        for &v in proj.nodes() {
+            let Some(nb) = proj.neighbors(&v) else {
+                continue;
+            };
+            for &w in nb {
+                if v < w && partition[&v] == partition[&w] {
+                    *internal.entry(partition[&v]).or_insert(0) += 1;
+                }
+            }
+        }
+
         // d_c: sum of undirected degrees per community
         let mut d: HashMap<usize, u64> = HashMap::new();
-        for &id in &ids {
-            *d.entry(partition[&id]).or_insert(0) += deg[&id];
+        for &id in proj.nodes() {
+            *d.entry(partition[&id]).or_insert(0) += proj.degree(&id) as u64;
         }
 
         let m_f = m as f64;

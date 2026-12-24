@@ -10,6 +10,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- *(structure)* New module `structure` — closes #39 (phase 2 of the
+  jgrapht-rs-inspired plan, milestone v0.18.0): `core_number` (k-core
+  decomposition on the undirected projection, min-degree elimination with
+  a lazy heap + max-with-removed-neighbors correction, Batagelj–Zaversnik),
+  `degeneracy`, `clustering_coefficient` (local, Watts–Strogatz) and
+  `transitivity` (global). All on the undirected projection, networkx
+  semantics, best-effort on incoherent graphs. Property-tested against
+  naive iterative pruning (cores) and triple enumeration (triangles) on
+  seeded random DAGs.
+- *(refactor)* Extract the undirected projection into a shared internal
+  helper `src/projection.rs` (`UndirectedProjection`), now used by
+  `community::modularity` (behavior unchanged, tests green) and the new
+  `structure` module — single semantics for all undirected-projection
+  measures.
 - *(centrality)* Add `closeness_centrality`, `harmonic_centrality`,
   `degree_centrality` + `in_degree_centrality`/`out_degree_centrality`
   (module `centrality`) — closes #38 (phase 1 of the jgrapht-rs-inspired

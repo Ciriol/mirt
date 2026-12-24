@@ -10,6 +10,20 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Added
+- *(structure)* Nouveau module `structure` — clos #39 (phase 2 du plan
+  inspiré de jgrapht-rs, milestone v0.18.0) : `core_number` (décomposition
+  en k-cores sur la projection non orientée, élimination par degré minimum
+  avec tas paresseux + correction « max avec voisins retirés »,
+  Batagelj–Zaversnik), `degeneracy`, `clustering_coefficient` (local,
+  Watts–Strogatz) et `transitivity` (globale). Tous sur la projection non
+  orientée, sémantique networkx, best-effort sur graphes incohérents.
+  Property-testés contre pruning itératif naïf (cores) et énumération de
+  triplets (triangles) sur DAG aléatoires seedés.
+- *(refactor)* Extraction de la projection non orientée dans un helper
+  interne partagé `src/projection.rs` (`UndirectedProjection`), désormais
+  utilisé par `community::modularity` (comportement inchangé, tests verts)
+  et par le nouveau module `structure` — sémantique unique pour toutes les
+  mesures sur projection non orientée.
 - *(centrality)* Ajout de `closeness_centrality`, `harmonic_centrality`,
   `degree_centrality` + `in_degree_centrality`/`out_degree_centrality`
   (module `centrality`) — clos #38 (phase 1 du plan inspiré de jgrapht-rs,

@@ -105,8 +105,13 @@ Lacunes restantes, par priorité :
       `degree_centrality` + `in_`/`out_degree_centrality`, sémantique
       entrante, property-testées vs référence naïve all-pairs ; eigenvector
       volontairement écartée (adjacence de DAG nilpotente)*
-- [ ] k-core / degeneracy + coefficient de clustering — petits, classiques —
-      issue #39, milestone v0.18.0
+- [x] k-core / degeneracy + coefficient de clustering — petits, classiques —
+      issue #39, milestone v0.18.0. *Fait : helper de projection non
+      orientée partagé (`src/projection.rs`, refactor de
+      `community::modularity` inclus), nouveau module `structure` avec
+      `core_number` (élimination par degré min + tas paresseux),
+      `degeneracy`, `clustering_coefficient`, `transitivity` ;
+      property-testés vs pruning naïf / énumération de triplets*
 - [ ] Énumération & transformations (`count_paths`, `all_topological_sorts`
       à limite configurable, antichaînes, `contract_nodes`, union
       ensembliste) — issue #41, milestone v0.20.0
