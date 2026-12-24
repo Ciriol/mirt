@@ -59,7 +59,10 @@ pub use builder::{BuildError, BuildOp, GraphBuilder};
 pub use community::ModularityError;
 pub use constraints::{Constraints, Dag, DateRooted, GlobalConstraints, Multitree, UniquePath};
 pub use index::IndexType;
-pub use model::{Graph, LinkError, Node, NodeData, NodeId, Status};
+pub use model::{
+    ContractError, Graph, LinkError, Node, NodeData, NodeId, Status, TopologicalSortsError,
+    UnionError,
+};
 pub use shortest_path::ShortestPaths;
 pub use transaction::{GraphTransaction, TxError};
 pub use validation::ValidationError;

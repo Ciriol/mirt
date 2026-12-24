@@ -48,6 +48,10 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   `degeneracy`, `clustering_coefficient`, `transitivity`, module `structure`)
   — k-core decomposition (Batagelj–Zaversnik) and clustering coefficients
   (Watts–Strogatz), networkx semantics
+- **Enumeration & transformations** (`count_paths`, `all_topological_sorts`
+  with mandatory limit guard, `is_antichain`, `contract_nodes` atomic +
+  constraint-checked, `union` disjoint fail-closed) — path counting DP,
+  topological-order enumeration, poset queries and graph surgery
 - **Modularity score** (`modularity`, module `community`) — Newman-Girvan Q of
   a user partition on the undirected projection (networkx semantics);
   the objective maximized by the detectors below

@@ -118,9 +118,15 @@ Lacunes restantes, par priorité :
       `core_number` (élimination par degré min + tas paresseux),
       `degeneracy`, `clustering_coefficient`, `transitivity` ;
       property-testés vs pruning naïf / énumération de triplets*
-- [ ] Énumération & transformations (`count_paths`, `all_topological_sorts`
+- [x] Énumération & transformations (`count_paths`, `all_topological_sorts`
       à limite configurable, antichaînes, `contract_nodes`, union
-      ensembliste) — issue #41, milestone v0.20.0
+      ensembliste) — issue #41, milestone v0.20.0. *Fait : `count_paths`
+      (DP O(V+E), saturant), `all_topological_sorts(limit)` (backtracking
+      Kahn + garde `LimitExceeded` obligatoire), `is_antichain`
+      (plus grande antichaîne via Dilworth/matching reportée — voir
+      commentaire issue #41), `contract_nodes` (atomique clone-on-write,
+      validé par contraintes, self-loops droppés, doublons ignorés),
+      `union` (disjointe, fail-closed)*
 - [ ] Readers (import GraphML / node-link JSON) — pour l'import de
       données réelles — issue #42, milestone v0.21.0
 - [ ] Structurel, seulement sur besoin réel : multi-arêtes (petgraph

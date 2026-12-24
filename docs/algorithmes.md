@@ -93,6 +93,37 @@ autres nœuds *vers* le nœud — défaut networkx pour les graphes orientés) :
   itération de puissance dégénérée, networkx ne converge pas non plus sur
   les DAG.
 
+## Énumération & transformations (module `model`)
+
+- `count_paths(from, to)` : nombre de chemins dirigés distincts, comptage
+  par programmation dynamique sur ordre topologique, O(V+E), saturant à
+  u64::MAX (les diamants empilés peuvent produire un nombre astronomique de
+  chemins). `count_paths(a, a) = 1` (chemin de longueur 0) ; extrémités
+  inconnues → 0. À préférer à `paths_between` (énumération potentiellement
+  exponentielle) quand seul le compte importe. Property test : égal à
+  `paths_between(...).len()` sur toutes les paires de DAG aléatoires.
+- `all_topological_sorts(limit)` : tous les ordres topologiques par
+  backtracking sur l'algorithme de Kahn, **garde `limit` obligatoire**
+  (`TopologicalSortsError::LimitExceeded` dès qu'un (limit+1)-ème ordre
+  existerait — le nombre d'ordres peut être exponentiel, k! pour une
+  antichaîne de k nœuds). Énumération déterministe (id croissant). Graphe
+  vide = exactement un ordre (vide).
+- `is_antichain(nodes)` : vérifie qu'aucun couple de nœuds du sous-ensemble
+  n'est comparable (O(k²) requêtes d'accessibilité) ; ids inconnus → false,
+  doublons ignorés. La **plus grande antichaîne** (Dilworth / matching sur
+  la fermeture transitive) est reportée — voir le commentaire de l'issue
+  #41.
+- `contract_nodes(keep, merge)` : contraction de `merge` dans `keep` —
+  arêtes redirigées (poids préservés), arêtes keep↔merge droppées
+  (self-loops), doublons ignorés (poids non sommés), payload de `keep`
+  conservé. **Atomique** (clone-on-write) et **validé par les contraintes**
+  du graphe : une contraction qui créerait un cycle ou un diamant échoue
+  avec `ContractError::InvalidLink` et laisse le graphe inchangé.
+- `union(other)` : union **disjointe** (ids disjoints requis, sinon
+  `UnionError::NodeIdConflict` — pour les fusions avec renommage voir
+  `meld`), liens ré-appliqués avec validation fail-closed
+  (`UnionError::InvalidLink`). Complément de `meld`.
+
 ## Mesures structurelles sur la projection non orientée (module `structure`)
 
 Toutes ignorent la direction des arêtes (projection non orientée partagée,

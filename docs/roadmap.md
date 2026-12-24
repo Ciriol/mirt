@@ -109,9 +109,14 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
       new module `structure` with `core_number` (min-degree elimination +
       lazy heap), `degeneracy`, `clustering_coefficient`, `transitivity`;
       property-tested vs naive pruning / triple enumeration*
-- [ ] Enumeration & transformations (`count_paths`, `all_topological_sorts`
+- [x] Enumeration & transformations (`count_paths`, `all_topological_sorts`
       with configurable limit, antichains, `contract_nodes`, set union) —
-      issue #41, milestone v0.20.0
+      issue #41, milestone v0.20.0. *Done: `count_paths` (DP O(V+E),
+      saturating), `all_topological_sorts(limit)` (backtracking Kahn +
+      mandatory `LimitExceeded` guard), `is_antichain` (max-antichain via
+      Dilworth/matching deferred — see issue #41 comment), `contract_nodes`
+      (atomic clone-on-write, constraint-validated, self-loops dropped,
+      duplicates skipped), `union` (disjoint, fail-closed)*
 - [ ] Readers (GraphML / node-link JSON import) — for real-data import —
       issue #42, milestone v0.21.0
 - [ ] Structural, only on real need: multi-edges (petgraph `Graph` supports
