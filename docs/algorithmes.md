@@ -93,7 +93,7 @@ autres nœuds *vers* le nœud — défaut networkx pour les graphes orientés) :
   itération de puissance dégénérée, networkx ne converge pas non plus sur
   les DAG.
 
-## Readers (import) — module `io` (feature `node-link-json`)
+## Readers (import) — module `io` (features `node-link-json` / `graphml`)
 
 - `from_node_link_json(json, make_payload)` : lecteur du format node-link
   JSON (symétrique de `to_node_link_json`, compatible avec les exports
@@ -114,8 +114,21 @@ autres nœuds *vers* le nœud — défaut networkx pour les graphes orientés) :
 - Sous la feature `unchecked`, la validation des contraintes est sautée
   (hérité de `link_weighted`) — ne pas utiliser cette feature pour lire des
   entrées non fiables.
-- **GraphML** : reader prévu (issue #42) mais nécessite un parser XML —
-  dépendance à justifier explicitement selon AGENTS.md avant ajout.
+- **GraphML** : `from_graphml(xml, make_payload)` (feature `graphml`) —
+  reader fail-closed symétrique de `to_graphml`, tolérant aux dialectes
+  réels (yEd/Gephi/networkx : ids string mappés vers des ids internes
+  séquentiels dans l'ordre de déclaration, préfixes de namespace ignorés,
+  éléments/attributs inconnus ignorés, edges avant les nodes, forme
+  étendue `<edge></edge>`). `make_payload(internal_id, original_id,
+  label)` reçoit l'id original et le label (`<data key="label">`,
+  entités XML résolues). Seuls les graphes **dirigés** sont acceptés
+  (`edgedefault="undirected"` rejeté — fail-closed, pas d'orientation
+  inventée) ; ids dupliqués, attributs manquants, extrémités non
+  déclarées et liens violant les contraintes rejetés (`GraphMlError`),
+  aucun graphe partiel. Le parser XML (`quick-xml` 0.43, MIT, MSRV 1.86,
+  sans features par défaut) est une **dépendance optionnelle** activée
+  uniquement par la feature `graphml` — politique de dépendances du
+  mainteneur (comme `dates`), justifiée par AGENTS.md via l'issue #42.
 - Ré-arbitrage de l'issue #15 pour le chemin reader : les readers valident
   à l'import ; le derive `Deserialize` brut reste non validé pour
   compatibilité (note de sécurité sur `Graph`).

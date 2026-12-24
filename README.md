@@ -56,6 +56,11 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   `node-link-json`) — fail-closed import (duplicate ids, cycles, diamonds
   and unknown endpoints rejected), networkx-compatible, payload
   construction delegated to a closure
+- **GraphML reader** (`from_graphml`, module `io`, feature `graphml`) —
+  fail-closed import symmetric of `to_graphml`, tolerant of real-world
+  dialects (string ids, namespaces, edges before nodes); directed graphs
+  only; the `quick-xml` parser is an optional dependency, enabled only by
+  this feature
 - **Modularity score** (`modularity`, module `community`) — Newman-Girvan Q of
   a user partition on the undirected projection (networkx semantics);
   the objective maximized by the detectors below

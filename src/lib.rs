@@ -47,7 +47,7 @@ pub mod date;
 pub mod dominators;
 pub mod entropy;
 pub mod index;
-#[cfg(feature = "node-link-json")]
+#[cfg(any(feature = "node-link-json", feature = "graphml"))]
 pub mod io;
 pub mod model;
 #[cfg(feature = "petgraph-compat")]
@@ -64,6 +64,8 @@ pub use builder::{BuildError, BuildOp, GraphBuilder};
 pub use community::ModularityError;
 pub use constraints::{Constraints, Dag, DateRooted, GlobalConstraints, Multitree, UniquePath};
 pub use index::IndexType;
+#[cfg(feature = "graphml")]
+pub use io::GraphMlError;
 #[cfg(feature = "node-link-json")]
 pub use io::NodeLinkError;
 pub use model::{

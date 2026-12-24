@@ -1,11 +1,11 @@
-//! Readers (import) for external graph formats. Available with the
-//! `node-link-json` feature (optional, to keep the default build
-//! dependency-free).
+//! Readers (import) for external graph formats. Available behind optional
+//! features, to keep the default build dependency-free:
 //!
-//! Currently: node-link JSON ([`Graph::from_node_link_json`]), the symmetric
-//! counterpart of [`Graph::to_node_link_json`]. A GraphML reader is planned
-//! (issue #42) — it requires an XML parser dependency, to be justified
-//! explicitly per AGENTS.md before being added.
+//! - `node-link-json`: node-link JSON (`Graph::from_node_link_json`),
+//!   the symmetric counterpart of [`Graph::to_node_link_json`];
+//! - `graphml`: GraphML (`Graph::from_graphml`), the symmetric
+//!   counterpart of [`Graph::to_graphml`] (uses the optional `quick-xml`
+//!   dependency, justified per AGENTS.md by issue #42).
 //!
 //! All readers are **fail-closed**: every imported link goes through the
 //! usual validation ([`Graph::link_weighted`]), so an input that violates
@@ -19,7 +19,10 @@ use crate::constraints::Constraints;
 use crate::index::IndexType;
 use crate::model::{Graph, LinkError, NodeData};
 
+// --- node-link JSON reader (feature `node-link-json`) ---
+
 /// Error returned by [`Graph::from_node_link_json`].
+#[cfg(feature = "node-link-json")]
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum NodeLinkError<Ix: IndexType = i64> {
@@ -39,24 +42,28 @@ pub enum NodeLinkError<Ix: IndexType = i64> {
 /// [`Graph::to_node_link_json`]: `{"nodes":[{"id":..,"label":..}],"links":[{"source":..,"target":..}]}`.
 /// Unknown fields are ignored (serde default), so networkx-style exports
 /// with extra attributes are accepted.
+#[cfg(feature = "node-link-json")]
 #[derive(serde::Deserialize)]
 struct NodeLinkDoc {
     nodes: Vec<NodeLinkNode>,
     links: Vec<NodeLinkLink>,
 }
 
+#[cfg(feature = "node-link-json")]
 #[derive(serde::Deserialize)]
 struct NodeLinkNode {
     id: usize,
     label: Option<String>,
 }
 
+#[cfg(feature = "node-link-json")]
 #[derive(serde::Deserialize)]
 struct NodeLinkLink {
     source: usize,
     target: usize,
 }
 
+#[cfg(feature = "node-link-json")]
 impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Reads a graph from node-link JSON (the format written by
     /// [`Graph::to_node_link_json`], also accepted from networkx
@@ -109,6 +116,276 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             let target = Ix::from_usize(link.target);
             g.link_weighted(source, target, E::default())
                 .map_err(NodeLinkError::InvalidLink)?;
+        }
+        Ok(g)
+    }
+}
+
+// --- GraphML reader (feature `graphml`) ---
+
+/// Error returned by [`Graph::from_graphml`].
+#[cfg(feature = "graphml")]
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum GraphMlError<Ix: IndexType = i64> {
+    /// Malformed XML (parser or attribute error).
+    #[error("invalid GraphML XML: {0}")]
+    Xml(String),
+    /// A `<node>` is missing its required `id` attribute, or an `<edge>`
+    /// is missing `source`/`target`.
+    #[error("GraphML <{element}> is missing the required `{attribute}` attribute")]
+    MissingAttribute {
+        /// Element name (`node` or `edge`).
+        element: &'static str,
+        /// Attribute name (`id`, `source` or `target`).
+        attribute: &'static str,
+    },
+    /// The same node id appears twice in the document.
+    #[error("duplicate node id in GraphML: {0:?}")]
+    DuplicateNode(String),
+    /// An `<edge>` references a node id never declared by a `<node>`.
+    #[error("GraphML edge references undeclared node id: {0:?}")]
+    UnknownEndpoint(String),
+    /// The document declares `edgedefault="undirected"`: mirt graphs are
+    /// directed, so the import is rejected (fail-closed) rather than
+    /// silently inventing an orientation.
+    #[error("undirected GraphML is not supported (mirt graphs are directed)")]
+    UndirectedGraph,
+    /// An imported link violates the graph's constraints — the import is
+    /// rejected (fail-closed).
+    #[error("imported link rejected: {0}")]
+    InvalidLink(#[from] LinkError<Ix>),
+}
+
+/// Parsed GraphML document: nodes in declaration order (original string id
+/// + label) and edges as original string id pairs.
+#[cfg(feature = "graphml")]
+struct GraphMlDoc {
+    nodes: Vec<(String, String)>,
+    edges: Vec<(String, String)>,
+}
+
+/// Parse a GraphML document with quick-xml (event-based, no serde).
+///
+/// Tolerant reading: unknown elements/attributes are ignored, element
+/// names are matched on their local name (namespace prefixes accepted),
+/// `<data key="label">` carries the node label (other keys ignored), and
+/// edges may appear before their nodes. Only `edgedefault="directed"`
+/// (or absent) is accepted.
+#[cfg(feature = "graphml")]
+fn parse_graphml<Ix: IndexType>(xml: &str) -> Result<GraphMlDoc, GraphMlError<Ix>> {
+    use quick_xml::events::Event;
+
+    let mut reader = quick_xml::Reader::from_str(xml);
+    // Keep text as-is: entities arrive as separate `GeneralRef` events
+    // and trimming here would eat spaces around them. Labels are trimmed
+    // when the node is finalized instead.
+    reader.config_mut().trim_text(false);
+
+    let mut nodes: Vec<(String, String)> = Vec::new();
+    let mut edges: Vec<(String, String)> = Vec::new();
+    let mut seen_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    // Current node being read: (original id, label under construction).
+    let mut current_node: Option<(String, String)> = None;
+    // Whether we are inside a `<data key="label">` element.
+    let mut in_label = false;
+
+    /// Read a required attribute of an element, as a decoded string.
+    fn required_attr<Ix: IndexType>(
+        e: &quick_xml::events::BytesStart,
+        element: &'static str,
+        attribute: &'static str,
+    ) -> Result<String, GraphMlError<Ix>> {
+        for attr in e.attributes() {
+            let attr = attr.map_err(|err| GraphMlError::Xml(err.to_string()))?;
+            if attr.key.local_name().as_ref() == attribute {
+                return attr
+                    .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                    .map(|v| v.into_owned())
+                    .map_err(|err| GraphMlError::Xml(err.to_string()));
+            }
+        }
+        Err(GraphMlError::MissingAttribute { element, attribute })
+    }
+
+    /// Read an optional attribute of an element, as a decoded string.
+    fn optional_attr<Ix: IndexType>(
+        e: &quick_xml::events::BytesStart,
+        attribute: &str,
+    ) -> Result<Option<String>, GraphMlError<Ix>> {
+        for attr in e.attributes() {
+            let attr = attr.map_err(|err| GraphMlError::Xml(err.to_string()))?;
+            if attr.key.local_name().as_ref() == attribute {
+                return attr
+                    .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                    .map(|v| Some(v.into_owned()))
+                    .map_err(|err| GraphMlError::Xml(err.to_string()));
+            }
+        }
+        Ok(None)
+    }
+
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => match e.local_name().as_ref() {
+                "graph" => {
+                    if let Some(default) = optional_attr(&e, "edgedefault")?
+                        && default == "undirected"
+                    {
+                        return Err(GraphMlError::UndirectedGraph);
+                    }
+                }
+                "node" => {
+                    let id = required_attr(&e, "node", "id")?;
+                    if !seen_ids.insert(id.clone()) {
+                        return Err(GraphMlError::DuplicateNode(id));
+                    }
+                    current_node = Some((id, String::new()));
+                }
+                "data" => {
+                    let key = optional_attr(&e, "key")?;
+                    in_label = key.as_deref() == Some("label");
+                }
+                "edge" => {
+                    // Expanded form `<edge ...></edge>`: read the endpoints
+                    // right away; the matching `End` is ignored.
+                    let source = required_attr(&e, "edge", "source")?;
+                    let target = required_attr(&e, "edge", "target")?;
+                    edges.push((source, target));
+                }
+                _ => {}
+            },
+            Ok(Event::Empty(e)) => match e.local_name().as_ref() {
+                "node" => {
+                    let id = required_attr(&e, "node", "id")?;
+                    if !seen_ids.insert(id.clone()) {
+                        return Err(GraphMlError::DuplicateNode(id));
+                    }
+                    nodes.push((id, String::new()));
+                }
+                "edge" => {
+                    let source = required_attr(&e, "edge", "source")?;
+                    let target = required_attr(&e, "edge", "target")?;
+                    edges.push((source, target));
+                }
+                _ => {}
+            },
+            Ok(Event::Text(e)) => {
+                if in_label && let Some((_, label)) = current_node.as_mut() {
+                    label.push_str(&e.xml10_content());
+                }
+            }
+            Ok(Event::GeneralRef(e)) => {
+                if in_label && let Some((_, label)) = current_node.as_mut() {
+                    // Entity references arrive as separate events in
+                    // quick-xml 0.43: resolve the predefined and numeric
+                    // ones; anything else (custom DTD entities) is rejected
+                    // (fail-closed: no silent data loss).
+                    let name = e.xml10_content();
+                    let resolved: String = match name.as_ref() {
+                        "amp" => "&".to_string(),
+                        "lt" => "<".to_string(),
+                        "gt" => ">".to_string(),
+                        "quot" => "\"".to_string(),
+                        "apos" => "'".to_string(),
+                        _ => {
+                            let code = name
+                                .strip_prefix("#x")
+                                .map(|h| u32::from_str_radix(h, 16))
+                                .or_else(|| name.strip_prefix('#').map(|d| d.parse::<u32>()))
+                                .transpose()
+                                .map_err(|_| {
+                                    GraphMlError::Xml(format!("invalid numeric entity: &{name};"))
+                                })?;
+                            match code.and_then(char::from_u32) {
+                                Some(c) => c.to_string(),
+                                None => {
+                                    return Err(GraphMlError::Xml(format!(
+                                        "unsupported entity: &{name};"
+                                    )));
+                                }
+                            }
+                        }
+                    };
+                    label.push_str(&resolved);
+                }
+            }
+            Ok(Event::End(e)) => match e.local_name().as_ref() {
+                "node" => {
+                    if let Some(node) = current_node.take() {
+                        nodes.push(node);
+                    }
+                }
+                "data" => in_label = false,
+                _ => {}
+            },
+            Ok(Event::Eof) => break,
+            Err(err) => return Err(GraphMlError::Xml(err.to_string())),
+            _ => {}
+        }
+    }
+
+    Ok(GraphMlDoc { nodes, edges })
+}
+
+#[cfg(feature = "graphml")]
+impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
+    /// Reads a graph from GraphML (the format written by
+    /// [`Graph::to_graphml`]; also accepts standard GraphML exports from
+    /// yEd, Gephi, networkx `readwrite.graphml`, …: unknown elements and
+    /// attributes are ignored, namespace prefixes are accepted).
+    ///
+    /// GraphML node ids are **opaque strings**: they are mapped to internal
+    /// [`IndexType`] ids sequentially (`0, 1, 2, …`) in declaration order.
+    /// **Payload construction is delegated to `make_payload`**, called with
+    /// `(internal_id, original_id, label)` for each node — `original_id` is
+    /// the string id from the document, `label` the content of
+    /// `<data key="label">` (defaulting to `""`). Pass e.g.
+    /// `|ix, original, _label| Node::new(ix, original)` to keep the
+    /// original ids as node names, or map real-data attributes to your
+    /// domain payload.
+    ///
+    /// Only **directed** graphs are accepted: a document declaring
+    /// `edgedefault="undirected"` is rejected with
+    /// [`GraphMlError::UndirectedGraph`] (fail-closed — mirt will not
+    /// silently invent an orientation). Edge weights are not carried by
+    /// this reading (`E::default()`), like the node-link JSON reader.
+    ///
+    /// **Fail-closed**: duplicate node ids, missing required attributes,
+    /// edges referencing undeclared nodes, and every imported link going
+    /// through [`Graph::link_weighted`] (cycles, diamonds under strict
+    /// multitree constraints) are rejected with a structured error. No
+    /// partial graph is ever returned. Like `link_weighted`, constraint
+    /// validation is skipped under the `unchecked` feature — do not use
+    /// that feature when reading untrusted input.
+    ///
+    /// Ref: <http://graphml.graphdrawing.org/specification.html>.
+    pub fn from_graphml(
+        xml: &str,
+        make_payload: impl Fn(Ix, &str, &str) -> N,
+    ) -> Result<Graph<C, N, E, Ix>, GraphMlError<Ix>>
+    where
+        N: Clone,
+        E: Clone + Default,
+    {
+        let doc = parse_graphml(xml)?;
+        let mut g: Graph<C, N, E, Ix> = Graph::new();
+        let mut id_map: std::collections::HashMap<String, Ix> = std::collections::HashMap::new();
+        for (index, (original_id, label)) in doc.nodes.iter().enumerate() {
+            let ix = Ix::from_usize(index);
+            id_map.insert(original_id.clone(), ix);
+            g.add_node(make_payload(ix, original_id, label));
+        }
+        for (source, target) in &doc.edges {
+            let Some(&s) = id_map.get(source) else {
+                return Err(GraphMlError::UnknownEndpoint(source.clone()));
+            };
+            let Some(&t) = id_map.get(target) else {
+                return Err(GraphMlError::UnknownEndpoint(target.clone()));
+            };
+            g.link_weighted(s, t, E::default())
+                .map_err(GraphMlError::InvalidLink)?;
         }
         Ok(g)
     }
