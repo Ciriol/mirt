@@ -31,55 +31,72 @@ let order = toposort(&g, None).unwrap();
 
 Sur `Graph` (possédé) : `GraphBase`, `Data`, `GraphProp` (orienté),
 `Visitable`, `NodeIndexable` (`node_bound()` = id max + 1, donc les ids
-stables et les trous laissés par `remove_node` sont respectés).
+stables et les trous laissés par `remove_node` sont respectés), `NodeCount`.
 
 Sur `&Graph` : `IntoNeighbors`, `IntoNeighborsDirected`,
-`IntoNodeIdentifiers`, `IntoNodeReferences`, `IntoEdgeReferences`
-(requiert `E: Copy`).
+`IntoNodeIdentifiers`, `IntoNodeReferences`, `IntoEdgeReferences`,
+`IntoEdges`, `IntoEdgesDirected` (les traits d'arêtes requièrent `E: Copy`).
 
 Les ids de nœuds sont le `Ix` de mirt (défaut `i64`), **pas** le
 `NodeIndex` de petgraph.
 
-## Algorithmes vérifiés fonctionnels (petgraph 0.8.3)
+## Vérifiés fonctionnels sur tout graphe mirt (petgraph 0.8.3)
 
 Vérifiés le 2026-12-22 en compilant **et en exécutant** chaque algorithme
-sur un `Graph<Dag>` (check compilation + exécution, pas simple inspection
-des traits) :
+sur un `Graph<Dag>` avec des **ids 1-based à trous** (la convention mirt —
+ids stables, trous autorisés), avec assertions de correction. Contrepartie
+exécutable : `tests/petgraph_compat.rs`.
 
 | Algorithme | Notes |
 |---|---|
 | `toposort` | ordre parent-avant-enfant |
 | `is_cyclic_directed` / `is_cyclic_undirected` | toujours `false` en orienté (acyclique par construction) ; la *projection non orientée* peut contenir des cycles |
 | `has_path_connecting` | accessibilité |
-| `tarjan_scc`, `kosaraju_scc`, `scc` | trivialement une SCC par nœud sur graphe acyclique |
+| `tarjan_scc`, `kosaraju_scc` | trivialement une SCC par nœud sur graphe acyclique |
 | `is_bipartite_undirected` | sémantique non orientée |
 | `dominators::simple_fast` | mirt a aussi son propre module `dominators` |
 | `bridges` | sémantique non orientée ; requiert `E: Copy` |
-| `greedy_matching` | sémantique non orientée |
+| `greedy_matching`, `maximum_matching` | sémantique non orientée |
+| `dsatur_coloring` | sémantique non orientée |
+| `all_simple_paths` | requiert `NodeCount` (ajouté le 2026-12-22) |
+| `dijkstra`, `bidirectional_dijkstra`, `astar` | basés sur hash maps, sûrs avec trous |
+| `bellman_ford`, `find_negative_cycle` | indexés par `node_bound`, sûrs avec trous ; `bellman_ford` requiert `E: FloatMeasure` (poids `f64` par ex.) |
+| `spfa` | indexé par `node_bound`, sûr avec trous |
+| `johnson` | **plus courts chemins all-pairs**, indexé par `node_bound`, sûr avec trous |
+| `min_spanning_tree`, `min_spanning_tree_prim` | sémantique non orientée |
 | `petgraph::dot::Dot` | export DOT (voir aussi `to_dot()` de mirt) |
 
-## Non disponible sur `&Graph` aujourd'hui
+## Requiert des ids compacts (0..n) — piège documenté
 
-Vérifié contre les sources petgraph 0.8.3 et par tests de compilation — ces
-algorithmes requièrent des traits visiteur que mirt n'implémente pas encore :
+Ces algorithmes allouent par `node_count()` et indexent par `to_index()` :
+ils ne sont corrects que lorsque les ids sont exactement `0..n` (par ex.
+après [`compact_ids()`](../src/model.rs)), et **peuvent paniquer sinon**
+(index hors limites). C'est le même piège que petgraph a avec son propre
+`StableGraph`. Vérifiés fonctionnels sur graphe compact
+(`tests/petgraph_compat.rs`) :
 
-| Trait manquant | Algorithmes bloqués | Effort pour débloquer |
+| Algorithme | Notes |
+|---|---|
+| `page_rank` | vecteur de rangs indexé par `to_index` |
+| `k_shortest_path` | vecteur compteur indexé par `to_index` |
+| `articulation_points` | tableaux discovery/low indexés par `to_index` |
+
+## Non disponible sur `&Graph` (délibéré ou hors scope)
+
+| Raison | Algorithmes | Décision |
 |---|---|---|
-| `IntoEdges` / `IntoEdgesDirected` | `dijkstra`, `bidirectional_dijkstra`, `astar`, `bellman_ford`, `find_negative_cycle`, `spfa`, `floyd_warshall`, `johnson`, `k_shortest_path`, `ford_fulkerson`, `dinics`, `min_spanning_tree` (+ `_prim`), `maximum_matching`, `dsatur_coloring`, `articulation_points`, `page_rank` | moyen : types itérateurs d'arêtes à écrire |
-| `NodeCount` | `all_simple_paths`, `page_rank`, `bellman_ford`, `k_shortest_path`… | trivial (`all_ids().len()`) |
-| `NodeCompactIndexable` | `floyd_warshall`, `connected_components`… | trivial (`is_compact()` + `NodeIndexable` existant) |
-| `GetAdjacencyMatrix` | `maximal_cliques` | moyen |
-| `NodeId: GraphIndex` | `is_isomorphic` (famille VF2), `greedy_feedback_arc_set` | bloqué par design : `GraphIndex` de petgraph n'est implémenté que pour ses propres `NodeIndex`/`EdgeIndex` |
+| Marker `NodeCompactIndexable` | `connected_components`, `floyd_warshall` | **Délibérément non implémenté** : les ids mirt sont stables avec trous, et petgraph exclut lui-même son `StableGraph` à trous de ce marker — l'implémenter ferait paniquer `floyd_warshall` sur graphes non compacts. Utiliser `johnson` pour les plus courts chemins all-pairs. |
+| `NodeId: GraphIndex` | `is_isomorphic` (famille VF2), `greedy_feedback_arc_set` | Bloqué par design : `GraphIndex` de petgraph n'existe que pour ses propres `NodeIndex`/`EdgeIndex`. |
+| `GetAdjacencyMatrix` | `maximal_cliques` | Hors scope sauf besoin réel émergent. |
+| `EdgeCount` / `EdgeIndexable` / `DataMap` | `ford_fulkerson`, `dinics` (flot max) | Machinerie d'index d'arêtes absente de mirt ; hors scope sauf besoin réel émergent. |
+| Features petgraph | `parallel_johnson`, `parallel_page_rank` (`rayon`), `steiner_tree` (`stable_graph`) | Features petgraph que mirt n'active pas (pas de dépendance sans justification, cf. AGENTS.md). |
+| API par valeur | `condensation` | Prend un `Graph` petgraph **par valeur** (pas basé sur les traits visiteur) — construire une copie petgraph si besoin. |
 
-Également conditionnés à des features petgraph que mirt n'active pas :
-`parallel_johnson` et `parallel_page_rank` (feature `rayon` de petgraph),
-`steiner_tree` (feature `stable_graph`). `condensation` prend un `Graph`
-petgraph **par valeur** (pas basé sur les traits visiteur) — construire une
-copie petgraph si besoin.
-
-Pour les plus courts chemins pondérés sur graphes mirt, utiliser le module
-`shortest_path` de mirt (`dijkstra`, `astar`, `dag_longest_path*`), qui
-fonctionne directement sur `Graph` sans la feature compat.
+Pour les plus courts chemins pondérés sur graphes mirt, le module
+`shortest_path` de mirt (`dijkstra`, `astar`, `dag_longest_path*`) fonctionne
+aussi directement sur `Graph` sans la feature compat — les variantes
+petgraph-compat et les natives se recouvrent par design ; choisir l'une ou
+l'autre.
 
 ## Précautions
 

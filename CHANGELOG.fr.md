@@ -9,6 +9,28 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ## [Unreleased]
 
+### Added
+- *(petgraph-compat)* Implémentation de `NodeCount` (sur `Graph`), `IntoEdges`
+  et `IntoEdgesDirected` (sur `&Graph`, best-effort : nœud inconnu → itérateur
+  vide, pas de panic) — clos #44. Nouvellement vérifiés par compilation
+  **et exécution** sur ids 1-based à trous (petgraph 0.8.3,
+  `tests/petgraph_compat.rs`) : `all_simple_paths`, `dijkstra`,
+  `bidirectional_dijkstra`, `astar`, `bellman_ford` (+ `find_negative_cycle`),
+  `spfa`, `johnson` (all-pairs), `min_spanning_tree` (+ `_prim`),
+  `dsatur_coloring`, `maximum_matching`. `page_rank`, `k_shortest_path`,
+  `articulation_points` se débloquent aussi mais requièrent des **ids
+  compacts** (0..n, cf. `compact_ids()`) — ils allouent par `node_count()`
+  et indexent par `to_index()`, même piège que le `StableGraph` de petgraph.
+  `NodeCompactIndexable` est délibérément **non** implémenté (ids stables
+  avec trous ; petgraph exclut aussi son propre `StableGraph`), donc
+  `connected_components`/`floyd_warshall` restent indisponibles — utiliser
+  `johnson` pour l'all-pairs. Flot max (`ford_fulkerson`/`dinics`) :
+  nécessite `EdgeCount`/`EdgeIndexable`/`DataMap` (hors scope).
+- *(tests)* Ajout de `tests/petgraph_compat.rs` — contrepartie exécutable
+  permanente de `docs/petgraph-compat.fr.md` : la surface d'algorithmes
+  vérifiée sur graphes à trous et compacts, pour que la surface documentée
+  ne dérive pas.
+
 ### Documentation
 - *(docs)* Ajout de `docs/petgraph-compat.fr.md` (+ EN) — surface **vérifiée**
   de la feature `petgraph-compat` : algorithmes vérifiés par compilation
