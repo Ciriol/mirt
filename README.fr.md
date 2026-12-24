@@ -47,6 +47,10 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   `harmonic_centrality`, `degree_centrality` + `in_`/`out_degree_centrality`)
   — sémantique entrante (défaut networkx orienté), scaling Wasserman–Faust
   « improved » pour la closeness, harmonique robuste aux graphes déconnectés
+- **Mesures structurelles sur la projection non orientée** (`core_number`,
+  `degeneracy`, `clustering_coefficient`, `transitivity`, module `structure`)
+  — décomposition en k-cores (Batagelj–Zaversnik) et coefficients de
+  clustering (Watts–Strogatz), sémantique networkx
 - **Score de modularité** (`modularity`, module `community`) — Q de
   Newman-Girvan d'une partition sur la projection non orientée (sémantique
   networkx) ; brique de base de la détection de communautés Louvain prévue

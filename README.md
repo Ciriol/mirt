@@ -44,6 +44,10 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   `harmonic_centrality`, `degree_centrality` + `in_`/`out_degree_centrality`)
   — incoming semantics (networkx directed default), Wasserman–Faust improved
   scaling for closeness, harmonic robust to disconnected graphs
+- **Structural measures on the undirected projection** (`core_number`,
+  `degeneracy`, `clustering_coefficient`, `transitivity`, module `structure`)
+  — k-core decomposition (Batagelj–Zaversnik) and clustering coefficients
+  (Watts–Strogatz), networkx semantics
 - **Modularity score** (`modularity`, module `community`) — Newman-Girvan Q of
   a user partition on the undirected projection (networkx semantics);
   building block for the planned Louvain community detection

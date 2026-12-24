@@ -93,6 +93,25 @@ autres nœuds *vers* le nœud — défaut networkx pour les graphes orientés) :
   itération de puissance dégénérée, networkx ne converge pas non plus sur
   les DAG.
 
+## Mesures structurelles sur la projection non orientée (module `structure`)
+
+Toutes ignorent la direction des arêtes (projection non orientée partagée,
+`src/projection.rs` — dans un DAG la projection est un graphe simple) :
+
+- `core_number` : numéro de core de chaque nœud (plus grand `k` tel que le
+  nœud appartienne au k-core) — élimination par degré minimum avec tas
+  paresseux, correction « max avec les voisins déjà retirés » (Batagelj &
+  Zaversnik 2003 ; networkx `core_number`).
+- `degeneracy` : dégénérescence = numéro de core maximum.
+- `clustering_coefficient` : coefficient de clustering local
+  `2·T_v / (d_v·(d_v-1))`, nœuds de degré < 2 → 0 (Watts & Strogatz 1998 ;
+  networkx `clustering`).
+- `transitivity` : transitivité globale `3·#triangles / #triplets
+  connectés`, 0 si aucun triplet (networkx `transitivity`).
+- Validés par property tests contre des références naïves indépendantes
+  (pruning itératif par k pour les cores, énumération de triplets pour les
+  triangles) sur DAG aléatoires seedés.
+
 ## Communautés (module `community`)
 
 - `modularity(partition)` : score Q de Newman-Girvan d'une partition

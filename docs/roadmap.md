@@ -99,8 +99,12 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
       `degree_centrality` + `in_`/`out_degree_centrality`, incoming
       semantics, property-tested vs naive all-pairs; eigenvector
       deliberately skipped (nilpotent DAG adjacency)*
-- [ ] k-core / degeneracy + clustering coefficient — small, classic —
-      issue #39, milestone v0.18.0
+- [x] k-core / degeneracy + clustering coefficient — small, classic —
+      issue #39, milestone v0.18.0. *Done: shared undirected-projection
+      helper (`src/projection.rs`, also refactors `community::modularity`),
+      new module `structure` with `core_number` (min-degree elimination +
+      lazy heap), `degeneracy`, `clustering_coefficient`, `transitivity`;
+      property-tested vs naive pruning / triple enumeration*
 - [ ] Enumeration & transformations (`count_paths`, `all_topological_sorts`
       with configurable limit, antichains, `contract_nodes`, set union) —
       issue #41, milestone v0.20.0
