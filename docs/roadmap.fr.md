@@ -122,9 +122,10 @@ Lacunes restantes, par priorité :
       à limite configurable, antichaînes, `contract_nodes`, union
       ensembliste) — issue #41, milestone v0.20.0. *Fait : `count_paths`
       (DP O(V+E), saturant), `all_topological_sorts(limit)` (backtracking
-      Kahn + garde `LimitExceeded` obligatoire), `is_antichain`
-      (plus grande antichaîne via Dilworth/matching reportée — voir
-      commentaire issue #41), `contract_nodes` (atomique clone-on-write,
+      Kahn + garde `LimitExceeded` obligatoire), `is_antichain`,
+      **`max_antichain` + `min_chain_cover` (Dilworth via couplage
+      biparti maximum + reconstruction de König, property-testés vs force
+      brute)**, `contract_nodes` (atomique clone-on-write,
       validé par contraintes, self-loops droppés, doublons ignorés),
       `union` (disjointe, fail-closed)*
 - [x] Readers — *node-link JSON fait (feature `node-link-json`, module

@@ -150,9 +150,19 @@ autres nœuds *vers* le nœud — défaut networkx pour les graphes orientés) :
   vide = exactement un ordre (vide).
 - `is_antichain(nodes)` : vérifie qu'aucun couple de nœuds du sous-ensemble
   n'est comparable (O(k²) requêtes d'accessibilité) ; ids inconnus → false,
-  doublons ignorés. La **plus grande antichaîne** (Dilworth / matching sur
-  la fermeture transitive) est reportée — voir le commentaire de l'issue
-  #41.
+  doublons ignorés.
+- `max_antichain()` : **plus grande antichaîne** du poset induit par
+  l'accessibilité — théorème de **Dilworth** : taille = n − m où m est le
+  coupling maximum sur le graphe biparti de comparabilité (fermeture
+  transitive stricte), antichaîne reconstruite par la coupe minimum de
+  **König** (atteignabilité alternée depuis les sommets gauche non couplés).
+  Coupling de Kuhn déterministe (ids croissants) ; ids triés en sortie.
+  Complexité O(n·(n+e) + n·m_c) où m_c = nombre de paires comparables.
+  Réf : Dilworth (1950), Ann. Math. 51(1), 161–166.
+- `min_chain_cover()` : **partition en chaînes minimum** (dual de Dilworth,
+  même couplage) — chaque chaîne est ordonnée par accessibilité, les
+  chaînes sont ordonnées par premier élément. Les deux comptes sont égaux
+  (dualité vérifiée par property tests).
 - `contract_nodes(keep, merge)` : contraction de `merge` dans `keep` —
   arêtes redirigées (poids préservés), arêtes keep↔merge droppées
   (self-loops), doublons ignorés (poids non sommés), payload de `keep`

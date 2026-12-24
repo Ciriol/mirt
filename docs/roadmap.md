@@ -113,8 +113,9 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
       with configurable limit, antichains, `contract_nodes`, set union) —
       issue #41, milestone v0.20.0. *Done: `count_paths` (DP O(V+E),
       saturating), `all_topological_sorts(limit)` (backtracking Kahn +
-      mandatory `LimitExceeded` guard), `is_antichain` (max-antichain via
-      Dilworth/matching deferred — see issue #41 comment), `contract_nodes`
+      mandatory `LimitExceeded` guard), `is_antichain`, **`max_antichain` +
+      `min_chain_cover` (Dilworth via max bipartite matching + König
+      reconstruction, property-tested vs brute force)**, `contract_nodes`
       (atomic clone-on-write, constraint-validated, self-loops dropped,
       duplicates skipped), `union` (disjoint, fail-closed)*
 - [x] Readers — *node-link JSON done (feature `node-link-json`, module

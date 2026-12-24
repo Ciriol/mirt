@@ -33,6 +33,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Also unblocks a future `no_std` core (`time` was the known blocker).
 
 ### Added
+- *(model)* `max_antichain()` + `min_chain_cover()` — the Dilworth pair
+  deferred from #41: maximum antichain of the reachability poset and
+  minimum chain partition, both computed from one maximum bipartite
+  matching on the comparability graph (strict transitive closure, Kuhn's
+  deterministic augmenting paths) with König's alternating-reachability
+  reconstruction. Both counts equal `n − m` (Dilworth's duality).
+  Deterministic (ascending id order). Property-tested against brute-force
+  subset enumeration on 960 seeded random DAGs (n ≤ 8) plus duality and
+  partition-validity checks on random multitrees. No new dependency.
 - *(io)* New module `io` (feature `node-link-json`): `from_node_link_json(json,
   make_payload)` — fail-closed node-link JSON reader, symmetric of
   `to_node_link_json` and compatible with networkx `node_link_data` exports

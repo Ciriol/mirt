@@ -697,6 +697,156 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         true
     }
 
+    /// Core of Dilworth's theorem on the poset induced by reachability:
+    /// maximum bipartite matching on the comparability graph (strict
+    /// transitive closure), plus König's alternating-reachability sets
+    /// used to reconstruct both the maximum antichain and the minimum
+    /// chain partition.
+    ///
+    /// Returns `(ids, match_l, match_r, in_l, in_r)`: `ids` are the node
+    /// ids sorted ascending; `match_l[i]` / `match_r[j]` are the matching
+    /// partners (positions in `ids`, `None` if unmatched); `in_l` / `in_r`
+    /// mark the vertices reachable from unmatched left vertices by
+    /// alternating paths (non-matching edges L→R, matching edges R→L).
+    ///
+    /// Deterministic: vertices and neighbours are processed in ascending
+    /// id order, so the matching (and hence the outputs of
+    /// [`Graph::max_antichain`] / [`Graph::min_chain_cover`]) is stable
+    /// across runs.
+    #[allow(clippy::type_complexity)]
+    fn dilworth_matching(
+        &self,
+    ) -> (
+        Vec<Ix>,
+        Vec<Option<usize>>,
+        Vec<Option<usize>>,
+        Vec<bool>,
+        Vec<bool>,
+    ) {
+        let mut ids = self.all_ids();
+        ids.sort_unstable();
+        let n = ids.len();
+        let pos: HashMap<Ix, usize> = ids.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+
+        // Comparability relation: comp[i] = positions of the strict
+        // descendants of ids[i], ascending (deterministic neighbour order).
+        let mut comp: Vec<Vec<usize>> = Vec::with_capacity(n);
+        for &id in &ids {
+            let mut d: Vec<usize> = self.descendant_ids(id).iter().map(|&d| pos[&d]).collect();
+            d.sort_unstable();
+            comp.push(d);
+        }
+
+        // Maximum bipartite matching (Kuhn's augmenting paths).
+        let mut match_l: Vec<Option<usize>> = vec![None; n];
+        let mut match_r: Vec<Option<usize>> = vec![None; n];
+        for i in 0..n {
+            let mut seen = vec![false; n];
+            kuhn_augment(i, &comp, &mut match_l, &mut match_r, &mut seen);
+        }
+
+        // König's alternating reachability from unmatched left vertices.
+        let mut in_l = vec![false; n];
+        let mut in_r = vec![false; n];
+        let mut stack: Vec<(bool, usize)> = Vec::new(); // (is_left, position)
+        for (i, m) in match_l.iter().enumerate() {
+            if m.is_none() {
+                in_l[i] = true;
+                stack.push((true, i));
+            }
+        }
+        while let Some((is_left, v)) = stack.pop() {
+            if is_left {
+                for &j in &comp[v] {
+                    if match_l[v] != Some(j) && !in_r[j] {
+                        in_r[j] = true;
+                        stack.push((false, j));
+                    }
+                }
+            } else if let Some(i) = match_r[v]
+                && !in_l[i]
+            {
+                in_l[i] = true;
+                stack.push((true, i));
+            }
+        }
+        (ids, match_l, match_r, in_l, in_r)
+    }
+
+    /// A **maximum antichain** of the poset induced by the graph's
+    /// reachability: the largest set of nodes pairwise incomparable (no
+    /// directed path between any two of them).
+    ///
+    /// Computed via **Dilworth's theorem**: the maximum antichain size
+    /// equals `n − m` where `m` is the maximum bipartite matching on the
+    /// comparability graph (strict transitive closure); the antichain
+    /// itself is reconstructed from König's minimum-cut alternating
+    /// reachability. Returns the node ids sorted ascending (deterministic
+    /// across runs).
+    ///
+    /// Complexity: `O(n·(n+e))` for the transitive closure (one BFS per
+    /// node) plus `O(n·m_c)` for the matching, where `m_c` is the number
+    /// of comparable pairs — fine for small to medium graphs; the
+    /// comparability relation is inherently dense on chain-like graphs.
+    ///
+    /// Ref: Dilworth (1950), *A decomposition theorem for partially ordered
+    /// sets*, Annals of Mathematics 51(1), 161–166; König (1916) for the
+    /// bipartite min-cut reconstruction.
+    #[must_use]
+    pub fn max_antichain(&self) -> Vec<Ix> {
+        let (ids, _, _, in_l, in_r) = self.dilworth_matching();
+        ids.iter()
+            .enumerate()
+            .filter(|(i, _)| in_l[*i] && !in_r[*i])
+            .map(|(_, &id)| id)
+            .collect()
+    }
+
+    /// A **minimum chain partition** of the poset induced by the graph's
+    /// reachability: a partition of all nodes into the fewest possible
+    /// chains (totally ordered subsets), the dual of
+    /// [`Graph::max_antichain`] by Dilworth's theorem — both counts are
+    /// equal (`n − m`, `m` = maximum bipartite matching on the
+    /// comparability graph).
+    ///
+    /// Each returned chain is a list of node ids ordered by reachability
+    /// (each node is a strict ancestor of the next); chains are ordered
+    /// by their first element (deterministic across runs).
+    ///
+    /// Complexity: same as [`Graph::max_antichain`] (shared computation).
+    #[must_use]
+    pub fn min_chain_cover(&self) -> Vec<Vec<Ix>> {
+        let (ids, match_l, match_r, _, _) = self.dilworth_matching();
+        let n = ids.len();
+        // Matched edges (i → j) mean "j follows i in a chain": every node
+        // has at most one successor (match_l) and one predecessor
+        // (match_r), so the matched edges form disjoint chains. Chains
+        // start at nodes with no predecessor; reachability order is
+        // strictly increasing, so no cycle is possible on a valid DAG.
+        let mut visited = vec![false; n];
+        let mut chains: Vec<Vec<Ix>> = Vec::new();
+        for (start, pred) in match_r.iter().enumerate() {
+            if pred.is_some() {
+                continue; // has a predecessor: not a chain start
+            }
+            let mut chain = Vec::new();
+            let mut cur = start;
+            loop {
+                if visited[cur] {
+                    break; // safety net; unreachable on a valid DAG
+                }
+                visited[cur] = true;
+                chain.push(ids[cur]);
+                match match_l[cur] {
+                    Some(next) => cur = next,
+                    None => break,
+                }
+            }
+            chains.push(chain);
+        }
+        chains
+    }
+
     /// All directed paths from `a` to `b` (each path is a list of node ids
     /// starting at `a` and ending at `b`). DFS enumeration, O(V + E).
     ///
@@ -2539,6 +2689,36 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
             }
         }
     }
+}
+
+/// Kuhn's augmenting-path step for the maximum bipartite matching on the
+/// comparability graph: try to match left vertex `i`, recursively
+/// re-assigning already-matched left vertices when possible. `seen`
+/// marks right vertices visited during this augmentation round.
+/// Deterministic: neighbours are tried in ascending order.
+fn kuhn_augment(
+    i: usize,
+    comp: &[Vec<usize>],
+    match_l: &mut [Option<usize>],
+    match_r: &mut [Option<usize>],
+    seen: &mut [bool],
+) -> bool {
+    for &j in &comp[i] {
+        if seen[j] {
+            continue;
+        }
+        seen[j] = true;
+        let augmenting = match match_r[j] {
+            None => true,
+            Some(i2) => kuhn_augment(i2, comp, match_l, match_r, seen),
+        };
+        if augmenting {
+            match_r[j] = Some(i);
+            match_l[i] = Some(j);
+            return true;
+        }
+    }
+    false
 }
 
 /// Escape XML special characters in element content: `&`, `<`, `>`.
