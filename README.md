@@ -44,8 +44,9 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   a user partition on the undirected projection (networkx semantics);
   building block for the planned Louvain community detection
 - `petgraph-compat` feature: `&Graph` implements petgraph's `visit` traits, so
-  every petgraph algorithm (SCC, toposort, connectivity, max flow, …) runs
-  directly on a constrained multitree
+  the algorithms whose bounds are satisfied (toposort, SCC, reachability,
+  dominators, bridges, greedy matching, DOT export…) run directly on a
+  constrained multitree — [verified surface](docs/petgraph-compat.md)
 - Manipulation: `duplicate_subtree`, `induced_subtree`, `filter`, `diff_subtrees`, `meld`,
   `link_weighted`/`edge_weight`/`unlink`, `remove_node` (stable ids, holes kept —
   like petgraph's `StableGraph`) / `compact_ids` (optional dense renumbering)

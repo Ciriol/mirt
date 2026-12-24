@@ -3,10 +3,20 @@
 //!
 //! `&Graph<C, N, E>` implements petgraph's `visit` traits (`GraphBase`, `Data`,
 //! `GraphProp`, `Visitable`, `IntoNeighbors`, `IntoNeighborsDirected`,
-//! `IntoNodeIdentifiers`, `IntoEdgeReferences`), so **every petgraph algorithm**
-//! — connectivity, SCC, toposort, max flow, matchings, DOT export, … — runs
-//! directly on a constrained multitree, while the `Constraints` type still
-//! guarantees the structural invariants at construction time.
+//! `IntoNodeIdentifiers`, `IntoEdgeReferences`), so the petgraph algorithms
+//! whose trait bounds these satisfy — toposort, SCC, reachability,
+//! dominators, bridges, greedy matching, DOT export, … — run directly on a
+//! constrained multitree, while the `Constraints` type still guarantees the
+//! structural invariants at construction time.
+//!
+//! Algorithms requiring `IntoEdges`/`IntoEdgesDirected`, `NodeCount`,
+//! `NodeCompactIndexable` or `GetAdjacencyMatrix` (weighted shortest paths,
+//! max flow, `page_rank`, `maximal_cliques`…) do **not** compile on `&Graph`
+//! yet; algorithms bounded on `NodeId: GraphIndex` (VF2 isomorphism,
+//! `greedy_feedback_arc_set`) are blocked by design (petgraph's `GraphIndex`
+//! only exists for its own index types). See `docs/petgraph-compat.md` for
+//! the verified surface (compile + run checked against petgraph 0.8.3 on
+//! 2026-12-22).
 //!
 //! ```rust
 //! use mirt_core::model::{Graph, Node};
