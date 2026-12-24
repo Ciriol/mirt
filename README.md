@@ -52,6 +52,10 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   with mandatory limit guard, `is_antichain`, `contract_nodes` atomic +
   constraint-checked, `union` disjoint fail-closed) — path counting DP,
   topological-order enumeration, poset queries and graph surgery
+- **Node-link JSON reader** (`from_node_link_json`, module `io`, feature
+  `node-link-json`) — fail-closed import (duplicate ids, cycles, diamonds
+  and unknown endpoints rejected), networkx-compatible, payload
+  construction delegated to a closure
 - **Modularity score** (`modularity`, module `community`) — Newman-Girvan Q of
   a user partition on the undirected projection (networkx semantics);
   the objective maximized by the detectors below

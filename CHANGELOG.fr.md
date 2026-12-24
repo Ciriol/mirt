@@ -10,6 +10,23 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Added
+- *(io)* Nouveau module `io` (feature `node-link-json`) :
+  `from_node_link_json(json, make_payload)` — reader node-link JSON
+  fail-closed, symétrique de `to_node_link_json` et compatible avec les
+  exports networkx `node_link_data` (champs supplémentaires ignorés). Ids
+  dupliqués rejetés (`NodeLinkError::DuplicateNode`) ; chaque lien passe par
+  `link_weighted` donc cycles, diamants (contraintes strictes) et
+  extrémités inconnues sont rejetés (`NodeLinkError::InvalidLink`) — aucun
+  graphe partiel. Construction du payload déléguée à une closure (les
+  labels sont des chaînes opaques — l'export écrit des représentations
+  Debug). Ids entiers non négatifs requis ; les poids ne sont pas portés
+  par le format (`E::default()`). Feature optionnelle pour garder le build
+  par défaut sans dépendance (serde_json était déjà une dev-dependency —
+  aucun nouveau crate dans l'arbre) ; sous `unchecked`, la validation est
+  sautée comme `link_weighted`. Volet de #42 (phase 5, milestone v0.21.0) ;
+  reader GraphML en attente d'une décision sur la dépendance parser XML.
+  Ré-arbitre aussi l'issue #15 pour le chemin reader : les readers
+  valident à l'import.
 - *(model)* Ajout de `count_paths(from, to)` (comptage de chemins par DP
   sur ordre topologique, O(V+E), saturant à u64::MAX ;
   `count_paths(a,a)=1`, extrémités inconnues → 0),

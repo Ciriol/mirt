@@ -13,7 +13,8 @@
 //! modularity scoring and community detection ([`community`]: modularity,
 //! label propagation, Louvain), structural measures on the undirected
 //! projection ([`structure`]: k-core, clustering, transitivity), a random
-//! multitree generator ([`random`]) and date helpers ([`date`]). It is a
+//! multitree generator ([`random`]) and date helpers ([`date`]). Readers
+//! (import) live in the `io` module behind the `node-link-json` feature. It is a
 //! general-purpose library: `Graph<C = Multitree, N = Node, E = ()>` is generic
 //! over the link constraints, the node payload ([`model::NodeData`]) and the
 //! edge weight, and the optional `petgraph-compat` feature plugs `&Graph` into
@@ -44,6 +45,8 @@ pub mod date;
 pub mod dominators;
 pub mod entropy;
 pub mod index;
+#[cfg(feature = "node-link-json")]
+pub mod io;
 pub mod model;
 #[cfg(feature = "petgraph-compat")]
 pub mod petgraph_compat;
@@ -59,6 +62,8 @@ pub use builder::{BuildError, BuildOp, GraphBuilder};
 pub use community::ModularityError;
 pub use constraints::{Constraints, Dag, DateRooted, GlobalConstraints, Multitree, UniquePath};
 pub use index::IndexType;
+#[cfg(feature = "node-link-json")]
+pub use io::NodeLinkError;
 pub use model::{
     ContractError, Graph, LinkError, Node, NodeData, NodeId, Status, TopologicalSortsError,
     UnionError,

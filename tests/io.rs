@@ -1,0 +1,181 @@
+//! Integration tests for the `node-link-json` reader (issue #42, phase 5).
+
+#![cfg(all(feature = "node-link-json", not(feature = "unchecked")))]
+#![allow(clippy::unwrap_used)]
+
+use mirt_core::NodeLinkError;
+use mirt_core::constraints::{Dag, Multitree};
+use mirt_core::model::{Graph, LinkError, Node};
+
+fn node(id: i64, name: &str) -> Node {
+    Node::new(id, name)
+}
+
+/// Structural round-trip: ids and links survive `to_node_link_json` =
+/// `from_node_link_json` (labels are Debug strings — lossy by design, the
+/// payload constructor receives them as opaque strings).
+#[test]
+fn node_link_json_structural_round_trip() {
+    let mut g: Graph = Graph::new();
+    for (id, name) in [(1, "a"), (2, "b"), (3, "c"), (4, "d")] {
+        g.add_node(node(id, name));
+    }
+    g.link(1, 2).unwrap();
+    g.link(1, 3).unwrap();
+    g.link(2, 4).unwrap();
+    g.link(3, 4).unwrap_err(); // diamond rejected in strict multitree
+
+    let json = g.to_node_link_json();
+    let back: Graph = Graph::from_node_link_json(&json, node).expect("round-trip read");
+    assert_eq!(back.all_ids(), g.all_ids());
+    assert_eq!(back.weights().len(), g.weights().len());
+    for &(a, b) in g.weights().keys() {
+        assert!(back.has_child(a, b), "missing edge {a}->{b}");
+    }
+    // labels are the Debug strings of the original payloads (lossy)
+    assert!(back.get(1).unwrap().name.contains("Node {"));
+}
+
+#[test]
+fn node_link_json_accepts_networkx_style_extra_fields() {
+    // networkx node_link_data exports carry extra attributes; they are ignored
+    let json = r#"{
+        "directed": true,
+        "multigraph": false,
+        "nodes": [
+            {"id": 1, "label": "root", "title": "Root node", "extra": 42},
+            {"id": 2},
+            {"id": 3, "label": "leaf"}
+        ],
+        "links": [
+            {"source": 1, "target": 2, "weight": 9.9},
+            {"source": 1, "target": 3, "key": 0}
+        ]
+    }"#;
+    let g: Graph = Graph::from_node_link_json(json, node).expect("networkx-style import");
+    assert_eq!(g.all_ids().len(), 3);
+    assert_eq!(g.get(1).unwrap().name, "root");
+    assert_eq!(g.get(2).unwrap().name, ""); // missing label -> ""
+    assert!(g.has_child(1, 2));
+    assert!(g.has_child(1, 3));
+    // weights are not carried by this format -> E::default()
+    assert_eq!(g.weights().len(), 2);
+}
+
+#[test]
+fn node_link_json_malformed_input() {
+    let err = Graph::<Multitree>::from_node_link_json("not json", node).unwrap_err();
+    assert!(matches!(err, NodeLinkError::Json(_)));
+
+    // schema mismatch: links referencing missing field
+    let err = Graph::<Multitree>::from_node_link_json(
+        r#"{"nodes":[{"id":1}],"links":[{"source":1}]}"#,
+        node,
+    )
+    .unwrap_err();
+    assert!(matches!(err, NodeLinkError::Json(_)));
+
+    // negative ids are rejected by the schema (usize)
+    let err = Graph::<Multitree>::from_node_link_json(r#"{"nodes":[{"id":-1}],"links":[]}"#, node)
+        .unwrap_err();
+    assert!(matches!(err, NodeLinkError::Json(_)));
+}
+
+#[test]
+fn node_link_json_duplicate_node_rejected() {
+    let json = r#"{"nodes":[{"id":1},{"id":1}],"links":[]}"#;
+    let err = Graph::<Multitree>::from_node_link_json(json, node).unwrap_err();
+    assert!(matches!(err, NodeLinkError::DuplicateNode(1)));
+}
+
+#[test]
+fn node_link_json_fail_closed_on_constraint_violations() {
+    // unknown endpoint
+    let json = r#"{"nodes":[{"id":1}],"links":[{"source":1,"target":99}]}"#;
+    let err = Graph::<Multitree>::from_node_link_json(json, node).unwrap_err();
+    assert!(matches!(
+        err,
+        NodeLinkError::InvalidLink(LinkError::NodeNotFound(99))
+    ));
+
+    // cycle: rejected under both Multitree and Dag constraints
+    let json = r#"{"nodes":[{"id":1},{"id":2}],"links":[{"source":1,"target":2},{"source":2,"target":1}]}"#;
+    let err = Graph::<Multitree>::from_node_link_json(json, node).unwrap_err();
+    assert!(matches!(err, NodeLinkError::InvalidLink(LinkError::Cycle)));
+    let err = Graph::<Dag>::from_node_link_json(json, node).unwrap_err();
+    assert!(matches!(err, NodeLinkError::InvalidLink(LinkError::Cycle)));
+
+    // diamond: rejected under strict Multitree, accepted under Dag
+    let json = r#"{"nodes":[{"id":1},{"id":2},{"id":3},{"id":4}],"links":[{"source":1,"target":2},{"source":1,"target":3},{"source":2,"target":4},{"source":3,"target":4}]}"#;
+    let err = Graph::<Multitree>::from_node_link_json(json, node).unwrap_err();
+    assert!(matches!(
+        err,
+        NodeLinkError::InvalidLink(LinkError::Diamond)
+    ));
+    let g = Graph::<Dag>::from_node_link_json(json, node).expect("diamond allowed under Dag");
+    assert_eq!(g.weights().len(), 4);
+    assert_eq!(g.count_paths(1, 4), 2);
+}
+
+#[test]
+fn node_link_json_no_partial_graph_on_error() {
+    // a valid prefix followed by an invalid link: the whole import fails,
+    // no partial graph is returned (Result-based API)
+    let json = r#"{"nodes":[{"id":1},{"id":2},{"id":3}],"links":[{"source":1,"target":2},{"source":2,"target":1}]}"#;
+    let res = Graph::<Multitree>::from_node_link_json(json, node);
+    assert!(res.is_err());
+}
+
+#[test]
+fn node_link_json_custom_payload_and_weights() {
+    // custom payload type + weighted edges default to E::default()
+    #[derive(Debug, Clone, PartialEq)]
+    struct P {
+        id: i64,
+        tag: String,
+        parents: Vec<i64>,
+        children: Vec<i64>,
+    }
+    impl mirt_core::NodeData<i64> for P {
+        fn id(&self) -> i64 {
+            self.id
+        }
+        fn set_id(&mut self, id: i64) {
+            self.id = id;
+        }
+        fn parents(&self) -> &[i64] {
+            &self.parents
+        }
+        fn children(&self) -> &[i64] {
+            &self.children
+        }
+        fn add_parent(&mut self, id: i64) {
+            self.parents.push(id);
+        }
+        fn add_child(&mut self, id: i64) {
+            self.children.push(id);
+        }
+        fn remove_parent(&mut self, id: i64) {
+            self.parents.retain(|&p| p != id);
+        }
+        fn remove_child(&mut self, id: i64) {
+            self.children.retain(|&c| c != id);
+        }
+        fn clear_links(&mut self) {
+            self.parents.clear();
+            self.children.clear();
+        }
+    }
+
+    let json = r#"{"nodes":[{"id":1,"label":"x"},{"id":2,"label":"y"}],"links":[{"source":1,"target":2}]}"#;
+    let g: Graph<Multitree, P, f64> = Graph::from_node_link_json(json, |id, label| P {
+        id,
+        tag: label.to_string(),
+        parents: Vec::new(),
+        children: Vec::new(),
+    })
+    .expect("custom payload import");
+    assert_eq!(g.get(1).unwrap().tag, "x");
+    assert!(g.has_child(1, 2));
+    assert_eq!(g.edge_weight(1, 2), Some(&0.0)); // E::default()
+}
