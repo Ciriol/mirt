@@ -1,4 +1,4 @@
-//! Betweenness centrality on a constrained multitree/DAG (Brandes' algorithm).
+//! Centrality measures on a constrained multitree/DAG.
 //!
 //! The betweenness centrality of a node `v` sums, over all ordered pairs
 //! `(s, t)` with `s != v != t`, the fraction of shortest paths from `s` to
@@ -12,9 +12,26 @@
 //! It works on any [`Graph`]; mirt graphs are acyclic by construction,
 //! which keeps the BFS simple, but the algorithm itself is general.
 //!
+//! Closeness, harmonic and degree centralities are also provided, with
+//! **incoming semantics** for directed graphs (distances *from* other nodes
+//! *to* `v` — the networkx directed default): closeness uses the
+//! Wasserman–Faust improved scaling for unreachable nodes, harmonic sums
+//! reciprocal distances (robust to disconnected graphs), degree normalizes
+//! in/out degrees by `n-1`.
+//!
+//! Eigenvector centrality is deliberately absent: a DAG adjacency matrix is
+//! nilpotent (all eigenvalues 0), so power iteration is degenerate and
+//! networkx itself fails to converge on DAGs.
+//!
 //! Refs: Brandes, "A Faster Algorithm for Betweenness Centrality",
-//! *Journal of Mathematical Sociology* 25(2), 2001; networkx
-//! `betweenness_centrality`; igraph `betweenness`.
+//! *Journal of Mathematical Sociology* 25(2), 2001; Sabidussi, "The
+//! centrality index of a graph", *Psychometrika* 31(4), 1966; Wasserman &
+//! Faust, *Social Network Analysis*, 1994 (improved closeness scaling);
+//! Freeman, "Centrality in social networks conceptual clarification",
+//! *Social Networks* 1(3), 1979 (degree); Dekker, "Conceptual distance in
+//! social networks", *Journal of Social Structure*, 2005 (harmonic);
+//! networkx `betweenness_centrality` / `closeness_centrality` /
+//! `harmonic_centrality` / `degree_centrality`; igraph `betweenness`.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -113,6 +130,128 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 }
             }
         }
+    }
+
+    /// BFS over **parent** edges from `v`: returns `d(u→v)` for every
+    /// ancestor `u` of `v` (including `v` itself at distance 0). This is the
+    /// incoming-distance view used by closeness/harmonic centrality.
+    /// Best-effort: dangling parent ids are skipped, no panic.
+    fn ancestor_distances(&self, v: Ix) -> HashMap<Ix, usize> {
+        let mut dist: HashMap<Ix, usize> = HashMap::new();
+        let mut queue: VecDeque<Ix> = VecDeque::new();
+        dist.insert(v, 0);
+        queue.push_back(v);
+        while let Some(x) = queue.pop_front() {
+            let Some(&dx) = dist.get(&x) else { continue };
+            let Some(node) = self.get(x) else { continue };
+            for &p in node.parents() {
+                if let std::collections::hash_map::Entry::Vacant(e) = dist.entry(p) {
+                    e.insert(dx + 1);
+                    queue.push_back(p);
+                }
+            }
+        }
+        dist
+    }
+
+    /// Closeness centrality of every node, **incoming semantics** (networkx
+    /// directed default): distances are measured *from* other nodes *to* `v`.
+    ///
+    /// Uses the Wasserman–Faust improved formula: with `r` the number of
+    /// nodes that can reach `v` (including `v`) and `s` the sum of their
+    /// distances to `v`, the score is `((r-1)/s) * ((r-1)/(n-1))` — the
+    /// second factor scales down nodes that only a fraction of the graph can
+    /// reach (disconnected graphs). Nodes nobody reaches score 0, as do all
+    /// nodes of graphs with fewer than 2 nodes.
+    ///
+    /// Complexity: O(V·(V+E)) time (one BFS over parents per node).
+    /// Best-effort on incoherent graphs (dangling parents skipped, no panic).
+    pub fn closeness_centrality(&self) -> HashMap<Ix, f64> {
+        let ids = self.all_ids();
+        let n = ids.len();
+        let mut out: HashMap<Ix, f64> = ids.iter().map(|&id| (id, 0.0)).collect();
+        if n < 2 {
+            return out;
+        }
+        for &v in &ids {
+            let dist = self.ancestor_distances(v);
+            let r = dist.len(); // includes v itself
+            let s: usize = dist.values().sum(); // v contributes 0
+            if s > 0 {
+                let rf = (r - 1) as f64;
+                out.insert(v, (rf / s as f64) * (rf / (n - 1) as f64));
+            }
+        }
+        out
+    }
+
+    /// Harmonic centrality of every node, **incoming semantics**: the sum of
+    /// `1/d(u→v)` over all nodes `u != v` that can reach `v`. Unreachable
+    /// pairs contribute 0, which makes harmonic robust to disconnected
+    /// graphs (unlike raw closeness). Nodes with no ancestors score 0.
+    ///
+    /// Complexity: O(V·(V+E)) time (one BFS over parents per node).
+    /// Best-effort on incoherent graphs (dangling parents skipped, no panic).
+    pub fn harmonic_centrality(&self) -> HashMap<Ix, f64> {
+        let ids = self.all_ids();
+        let mut out: HashMap<Ix, f64> = ids.iter().map(|&id| (id, 0.0)).collect();
+        for &v in &ids {
+            let dist = self.ancestor_distances(v);
+            let h: f64 = dist
+                .iter()
+                .filter(|(u, _)| **u != v)
+                .map(|(_, &d)| 1.0 / d as f64)
+                .sum();
+            out.insert(v, h);
+        }
+        out
+    }
+
+    /// Degree centrality of every node (networkx `degree_centrality`
+    /// directed semantics): `(in_degree + out_degree) / (n - 1)`. Degrees
+    /// count only links whose other endpoint exists in the graph
+    /// (best-effort on incoherent graphs). Graphs with fewer than 2 nodes
+    /// score 0 everywhere.
+    pub fn degree_centrality(&self) -> HashMap<Ix, f64> {
+        self.degree_centrality_impl(|in_d, out_d| (in_d + out_d) as f64)
+    }
+
+    /// In-degree centrality of every node: `in_degree / (n - 1)` (networkx
+    /// `in_degree_centrality`). See [`Graph::degree_centrality`].
+    pub fn in_degree_centrality(&self) -> HashMap<Ix, f64> {
+        self.degree_centrality_impl(|in_d, _| in_d as f64)
+    }
+
+    /// Out-degree centrality of every node: `out_degree / (n - 1)` (networkx
+    /// `out_degree_centrality`). See [`Graph::degree_centrality`].
+    pub fn out_degree_centrality(&self) -> HashMap<Ix, f64> {
+        self.degree_centrality_impl(|_, out_d| out_d as f64)
+    }
+
+    /// Shared degree-centrality driver: counts existing-endpoint links and
+    /// applies `combine(in, out) / (n - 1)`.
+    fn degree_centrality_impl(&self, combine: impl Fn(usize, usize) -> f64) -> HashMap<Ix, f64> {
+        let ids = self.all_ids();
+        let n = ids.len();
+        let mut out: HashMap<Ix, f64> = ids.iter().map(|&id| (id, 0.0)).collect();
+        if n < 2 {
+            return out;
+        }
+        for &v in &ids {
+            let Some(node) = self.get(v) else { continue };
+            let in_d = node
+                .parents()
+                .iter()
+                .filter(|&&p| self.get(p).is_some())
+                .count();
+            let out_d = node
+                .children()
+                .iter()
+                .filter(|&&c| self.get(c).is_some())
+                .count();
+            out.insert(v, combine(in_d, out_d) / (n - 1) as f64);
+        }
+        out
     }
 }
 
@@ -260,6 +399,192 @@ mod tests {
                     (v - expected).abs() < 1e-9,
                     "seed {seed} node {id}: brandes {v} != naive {expected}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn closeness_chain_known_values() {
+        // 1→2→3→4, incoming semantics, wf-improved scaling (n=4)
+        let g = graph(&[(1, 2), (2, 3), (3, 4)], 4);
+        let c = g.closeness_centrality();
+        assert_eq!(c[&1], 0.0); // nobody reaches the root
+        assert!((c[&2] - 1.0 / 3.0).abs() < 1e-12); // (1/1)*(1/3)
+        assert!((c[&3] - 4.0 / 9.0).abs() < 1e-12); // (2/3)*(2/3)
+        assert!((c[&4] - 0.5).abs() < 1e-12); // (3/6)*(3/3)
+    }
+
+    #[test]
+    fn closeness_disconnected_scales_by_reachable_fraction() {
+        // two disjoint chains 1→2 and 3→4 (n=4): node 2 is reached by 1
+        // only, so the wf factor (r-1)/(n-1) = 1/3 scales its score down
+        // from 1.0 to 1/3
+        let g = graph(&[(1, 2), (3, 4)], 4);
+        let c = g.closeness_centrality();
+        assert!((c[&2] - 1.0 / 3.0).abs() < 1e-12);
+        assert!((c[&4] - 1.0 / 3.0).abs() < 1e-12);
+        assert_eq!(c[&1], 0.0);
+        assert_eq!(c[&3], 0.0);
+    }
+
+    #[test]
+    fn harmonic_chain_known_values() {
+        let g = graph(&[(1, 2), (2, 3), (3, 4)], 4);
+        let h = g.harmonic_centrality();
+        assert_eq!(h[&1], 0.0);
+        assert!((h[&2] - 1.0).abs() < 1e-12);
+        assert!((h[&3] - 1.5).abs() < 1e-12); // 1/2 + 1
+        assert!((h[&4] - 11.0 / 6.0).abs() < 1e-12); // 1/3 + 1/2 + 1
+    }
+
+    #[test]
+    fn harmonic_robust_to_disconnection() {
+        // unreachable pairs contribute 0 instead of infinite distance
+        let g = graph(&[(1, 2), (3, 4)], 4);
+        let h = g.harmonic_centrality();
+        assert!((h[&2] - 1.0).abs() < 1e-12);
+        assert!((h[&4] - 1.0).abs() < 1e-12);
+        assert_eq!(h[&1], 0.0);
+        assert_eq!(h[&3], 0.0);
+    }
+
+    #[test]
+    fn degree_centralities_chain_known_values() {
+        let g = graph(&[(1, 2), (2, 3), (3, 4)], 4);
+        let d = g.degree_centrality();
+        let din = g.in_degree_centrality();
+        let dout = g.out_degree_centrality();
+        // n=4, norm = 3
+        assert!((d[&1] - 1.0 / 3.0).abs() < 1e-12); // out 1
+        assert!((d[&2] - 2.0 / 3.0).abs() < 1e-12); // in 1 + out 1
+        assert!((d[&4] - 1.0 / 3.0).abs() < 1e-12); // in 1
+        assert_eq!(din[&1], 0.0);
+        assert!((din[&4] - 1.0 / 3.0).abs() < 1e-12);
+        assert!((dout[&1] - 1.0 / 3.0).abs() < 1e-12);
+        assert_eq!(dout[&4], 0.0);
+    }
+
+    #[test]
+    fn centralities_empty_and_singleton_score_zero() {
+        let g: Graph<Dag, Node, (), i64> = Graph::new();
+        assert!(g.closeness_centrality().is_empty());
+        assert!(g.harmonic_centrality().is_empty());
+        assert!(g.degree_centrality().is_empty());
+        let g = graph(&[], 1);
+        assert_eq!(g.closeness_centrality()[&1], 0.0);
+        assert_eq!(g.harmonic_centrality()[&1], 0.0);
+        assert_eq!(g.degree_centrality()[&1], 0.0);
+        assert_eq!(g.in_degree_centrality()[&1], 0.0);
+        assert_eq!(g.out_degree_centrality()[&1], 0.0);
+    }
+
+    /// Naive reference: all-pairs shortest distances by BFS from every
+    /// source over **children** (independent code path from the
+    /// parents-BFS implementation), then aggregate per target.
+    fn naive_all_pairs(g: &Graph<Dag, Node, (), i64>) -> HashMap<(i64, i64), usize> {
+        let ids = g.all_ids();
+        let mut all: HashMap<(i64, i64), usize> = HashMap::new();
+        for &s in &ids {
+            let mut dist: HashMap<i64, usize> = HashMap::new();
+            let mut queue = VecDeque::new();
+            dist.insert(s, 0);
+            queue.push_back(s);
+            while let Some(v) = queue.pop_front() {
+                let Some(&dv) = dist.get(&v) else { continue };
+                let Some(node) = g.get(v) else { continue };
+                for &w in node.children() {
+                    if let std::collections::hash_map::Entry::Vacant(e) = dist.entry(w) {
+                        e.insert(dv + 1);
+                        queue.push_back(w);
+                    }
+                }
+            }
+            for (&t, &d) in &dist {
+                if s != t {
+                    all.insert((s, t), d);
+                }
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn closeness_harmonic_match_naive_on_random_dags() {
+        for seed in 1..=8u64 {
+            let g: Graph<Dag, Node, (), i64> = random_dag(10, 0.2, seed);
+            let ids = g.all_ids();
+            let n = ids.len();
+            let all = naive_all_pairs(&g);
+            let fast_c = g.closeness_centrality();
+            let fast_h = g.harmonic_centrality();
+            for &v in &ids {
+                // naive closeness: r = reachable count incl. v, s = sum of
+                // distances from proper ancestors
+                let ancestors: Vec<usize> = ids
+                    .iter()
+                    .filter(|&&u| u != v)
+                    .filter_map(|&u| all.get(&(u, v)).copied())
+                    .collect();
+                let r = ancestors.len() + 1;
+                let s: usize = ancestors.iter().sum();
+                let expected_c = if s > 0 && n > 1 {
+                    let rf = (r - 1) as f64;
+                    (rf / s as f64) * (rf / (n - 1) as f64)
+                } else {
+                    0.0
+                };
+                let expected_h: f64 = ancestors.iter().map(|&d| 1.0 / d as f64).sum();
+                assert!(
+                    (fast_c[&v] - expected_c).abs() < 1e-9,
+                    "seed {seed} node {v}: closeness {} != naive {expected_c}",
+                    fast_c[&v]
+                );
+                assert!(
+                    (fast_h[&v] - expected_h).abs() < 1e-9,
+                    "seed {seed} node {v}: harmonic {} != naive {expected_h}",
+                    fast_h[&v]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn degree_matches_weights_map_on_random_dags() {
+        // independent source of truth: count edges from the weights map
+        // (endpoints must exist), not from the payload parent/child lists
+        for seed in 1..=8u64 {
+            let g: Graph<Dag, Node, (), i64> = random_dag(10, 0.2, seed);
+            let ids = g.all_ids();
+            let n = ids.len();
+            if n < 2 {
+                continue;
+            }
+            let d = g.degree_centrality();
+            let din = g.in_degree_centrality();
+            let dout = g.out_degree_centrality();
+            for &v in &ids {
+                let mut in_d = 0usize;
+                let mut out_d = 0usize;
+                for &(a, b) in g.weights().keys() {
+                    if g.get(a).is_none() || g.get(b).is_none() {
+                        continue;
+                    }
+                    if b == v {
+                        in_d += 1;
+                    }
+                    if a == v {
+                        out_d += 1;
+                    }
+                }
+                let norm = (n - 1) as f64;
+                assert!(
+                    (d[&v] - (in_d + out_d) as f64 / norm).abs() < 1e-9,
+                    "seed {seed} node {v}: degree {} != naive {}",
+                    d[&v],
+                    (in_d + out_d) as f64 / norm
+                );
+                assert!((din[&v] - in_d as f64 / norm).abs() < 1e-9);
+                assert!((dout[&v] - out_d as f64 / norm).abs() < 1e-9);
             }
         }
     }

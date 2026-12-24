@@ -68,6 +68,31 @@
 - Validé par property test contre une implémentation naïve (énumération de
   tous les plus courts chemins) sur des DAG aléatoires seedés.
 
+## Centralités de closeness, harmonique et degré (module `centrality`)
+
+Sémantique **entrante** pour les graphes orientés (distances *depuis* les
+autres nœuds *vers* le nœud — défaut networkx pour les graphes orientés) :
+
+- `closeness_centrality` : `((r-1)/s) * ((r-1)/(n-1))` où `r` = nombre de
+  nœuds atteignant v (v compris) et `s` = somme de leurs distances à v —
+  formule de Wasserman–Faust « improved » qui pénalise les nœuds que seule
+  une fraction du graphe atteint (graphes déconnectés). Réf. Sabidussi 1966,
+  Wasserman & Faust 1994 ; networkx `closeness_centrality`.
+- `harmonic_centrality` : somme des `1/d(u→v)` sur les nœuds u atteignant
+  v ; les paires inatteignables contribuent 0 → robuste aux graphes
+  déconnectés. Réf. Dekker 2005 ; networkx `harmonic_centrality`.
+- `degree_centrality` / `in_degree_centrality` / `out_degree_centrality` :
+  degrés normalisés par `n-1` (sémantique networkx orientée). Réf.
+  Freeman 1979.
+- Complexité O(V·(V+E)) (un BFS sur les parents par nœud) ; validés par
+  property tests contre une référence naïve all-pairs (BFS depuis chaque
+  source) et contre la map de poids pour les degrés, sur DAG aléatoires
+  seedés.
+- **Eigenvector centrality volontairement absente** : la matrice
+  d'adjacence d'un DAG est nilpotente (valeurs propres toutes nulles) →
+  itération de puissance dégénérée, networkx ne converge pas non plus sur
+  les DAG.
+
 ## Communautés (module `community`)
 
 - `modularity(partition)` : score Q de Newman-Girvan d'une partition

@@ -99,8 +99,12 @@ Lacunes restantes, par priorité :
       `GetAdjacencyMatrix`) — l'ancienne affirmation « tous les
       algorithmes petgraph » était inexacte et a été corrigée (rustdoc du
       module, Cargo.toml, READMEs)*
-- [ ] **Centralités de closeness / harmonique** — complètent la betweenness
-      livrée ; issue #38, milestone v0.17.0
+- [x] **Centralités de closeness / harmonique** — complètent la betweenness
+      livrée ; issue #38, milestone v0.17.0. *Fait : `closeness_centrality`
+      (scaling Wasserman–Faust « improved »), `harmonic_centrality`,
+      `degree_centrality` + `in_`/`out_degree_centrality`, sémantique
+      entrante, property-testées vs référence naïve all-pairs ; eigenvector
+      volontairement écartée (adjacence de DAG nilpotente)*
 - [ ] k-core / degeneracy + coefficient de clustering — petits, classiques —
       issue #39, milestone v0.18.0
 - [ ] Énumération & transformations (`count_paths`, `all_topological_sorts`
