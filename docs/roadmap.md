@@ -117,7 +117,9 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
       Dilworth/matching deferred — see issue #41 comment), `contract_nodes`
       (atomic clone-on-write, constraint-validated, self-loops dropped,
       duplicates skipped), `union` (disjoint, fail-closed)*
-- [ ] Readers (GraphML / node-link JSON import) — for real-data import —
+- [ ] Readers — *node-link JSON done (feature `node-link-json`, module
+      `io`, fail-closed validated import);* GraphML pending an XML-parser
+      dependency decision (justification required per AGENTS.md) —
       issue #42, milestone v0.21.0
 - [ ] Structural, only on real need: multi-edges (petgraph `Graph` supports
       them, mirt does not), no_std/rayon, GraphMap payload keys, layouts

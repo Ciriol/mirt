@@ -24,6 +24,12 @@ default = []
 # (use `johnson` for all-pairs). See docs/petgraph-compat.md for the
 # verified surface (compile + run checked, tests/petgraph_compat.rs).
 petgraph-compat = ["dep:petgraph"]
+# Node-link JSON reader (`Graph::from_node_link_json`, module `io`). Optional
+# to keep the default build dependency-free (the lib deliberately avoids a
+# serialization dependency — cf. the manual `to_node_link_json` export);
+# serde_json is already a dev-dependency, so enabling this feature adds no
+# new crate to the tree. See docs/algorithmes.md and issue #42.
+node-link-json = ["dep:serde_json"]
 # Skip constraint validation (cycle/diamond checks) in `link()`/`link_weighted()`.
 # Basic sanity checks (node existence, self-loop, duplicate) are preserved.
 # WARNING: enabling this feature allows creating invalid graphs (cycles,
@@ -33,6 +39,7 @@ unchecked = []
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", optional = true }
 thiserror = "2"
 time = { version = "0.3", default-features = false, features = ["std", "macros", "parsing", "formatting", "local-offset"] }
 petgraph = { version = "0.8", optional = true }

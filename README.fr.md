@@ -56,6 +56,10 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   + validé par contraintes, `union` disjointe fail-closed) — comptage de
   chemins par DP, énumération d'ordres topologiques, requêtes de poset et
   chirurgie de graphe
+- **Reader node-link JSON** (`from_node_link_json`, module `io`, feature
+  `node-link-json`) — import fail-closed (ids dupliqués, cycles, diamants
+  et extrémités inconnues rejetés), compatible networkx, construction du
+  payload déléguée à une closure
 - **Score de modularité** (`modularity`, module `community`) — Q de
   Newman-Girvan d'une partition sur la projection non orientée (sémantique
   networkx) ; objectif maximisé par les détecteurs ci-dessous

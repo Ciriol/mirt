@@ -127,8 +127,10 @@ Lacunes restantes, par priorité :
       commentaire issue #41), `contract_nodes` (atomique clone-on-write,
       validé par contraintes, self-loops droppés, doublons ignorés),
       `union` (disjointe, fail-closed)*
-- [ ] Readers (import GraphML / node-link JSON) — pour l'import de
-      données réelles — issue #42, milestone v0.21.0
+- [ ] Readers — *node-link JSON fait (feature `node-link-json`, module
+      `io`, import fail-closed validé) ;* GraphML en attente d'une décision
+      sur la dépendance parser XML (justification requise selon AGENTS.md) —
+      issue #42, milestone v0.21.0
 - [ ] Structurel, seulement sur besoin réel : multi-arêtes (petgraph
       `Graph` les supporte, mirt non), no_std/rayon, GraphMap à clé
       payload, layouts

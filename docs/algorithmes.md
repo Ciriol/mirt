@@ -93,6 +93,33 @@ autres nœuds *vers* le nœud — défaut networkx pour les graphes orientés) :
   itération de puissance dégénérée, networkx ne converge pas non plus sur
   les DAG.
 
+## Readers (import) — module `io` (feature `node-link-json`)
+
+- `from_node_link_json(json, make_payload)` : lecteur du format node-link
+  JSON (symétrique de `to_node_link_json`, compatible avec les exports
+  networkx `node_link_data` — champs supplémentaires ignorés). **Fail-closed** :
+  ids dupliqués rejetés (`NodeLinkError::DuplicateNode`), chaque lien passe
+  par `link_weighted` → cycles, diamants (contraintes strictes) et
+  extrémités inconnues rejetés (`NodeLinkError::InvalidLink`), aucun graphe
+  partiel retourné. Les ids doivent être des entiers non négatifs ; les
+  poids ne sont pas portés par ce format (`E::default()`).
+- **Construction du payload déléguée** à `make_payload(id, label)` : le
+  format stocke des labels opaques (l'export écrit le `Debug` du payload) —
+  passer p. ex. `|id, label| Node::new(id, label)` pour le payload par
+  défaut (round-trip structurel : ids et liens préservés), ou mapper des
+  attributs de données réelles vers votre payload domaine.
+- Feature optionnelle `node-link-json` (précédent `petgraph-compat`) pour
+  garder le build par défaut sans dépendance de sérialisation ; `serde_json`
+  était déjà une dev-dependency, la feature n'ajoute aucun crate à l'arbre.
+- Sous la feature `unchecked`, la validation des contraintes est sautée
+  (hérité de `link_weighted`) — ne pas utiliser cette feature pour lire des
+  entrées non fiables.
+- **GraphML** : reader prévu (issue #42) mais nécessite un parser XML —
+  dépendance à justifier explicitement selon AGENTS.md avant ajout.
+- Ré-arbitrage de l'issue #15 pour le chemin reader : les readers valident
+  à l'import ; le derive `Deserialize` brut reste non validé pour
+  compatibilité (note de sécurité sur `Graph`).
+
 ## Énumération & transformations (module `model`)
 
 - `count_paths(from, to)` : nombre de chemins dirigés distincts, comptage
