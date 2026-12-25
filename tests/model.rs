@@ -1241,3 +1241,231 @@ fn max_antichain_on_random_multitrees() {
         assert_eq!(all, g.all_ids());
     }
 }
+
+// ─── Set operations (group A7 follow-up): intersection & difference ─────────
+
+#[test]
+fn intersection_basic() {
+    // self: 1->2, 2->3, nodes {1,2,3}; other: 2->3, 3->4, nodes {2,3,4}
+    let g1 = dag_with(&[(1, 2), (2, 3)], 3);
+    let mut g2: Graph<Dag> = Graph::new();
+    for id in [2, 3, 4] {
+        g2.add_node(node(id, &format!("n{id}")));
+    }
+    g2.link(2, 3).unwrap();
+    g2.link(3, 4).unwrap();
+    let i = g1.intersection(&g2).expect("intersection");
+    // common nodes: {2,3}; common links: {2->3}
+    let mut ids = i.all_ids();
+    ids.sort_unstable();
+    assert_eq!(ids, vec![2, 3]);
+    assert_eq!(i.weights().len(), 1);
+    assert!(i.has_child(2, 3));
+    assert!(!i.has_child(1, 2)); // 1 not in other
+    // payloads come from self
+    assert_eq!(i.get(2).map(|n| n.name.as_str()), Some("n2"));
+    // originals unchanged
+    assert_eq!(g1.all_ids().len(), 3);
+    assert_eq!(g2.all_ids().len(), 3);
+}
+
+#[test]
+fn intersection_disjoint_and_reflexive() {
+    let g1 = dag_with(&[(1, 2)], 2);
+    let mut g2: Graph<Dag> = Graph::new();
+    for id in [3, 4] {
+        g2.add_node(node(id, &format!("n{id}")));
+    }
+    g2.link(3, 4).unwrap();
+    let i = g1.intersection(&g2).expect("disjoint intersection");
+    assert_eq!(i.all_ids().len(), 0);
+    assert_eq!(i.weights().len(), 0);
+
+    // self ∩ self = self (structure, payloads, weights)
+    let mut g: Graph<Dag, Node, f64> = Graph::new();
+    g.add_node(node(1, "a"));
+    g.add_node(node(2, "b"));
+    g.link_weighted(1, 2, 3.5).unwrap();
+    let i = g.intersection(&g).expect("reflexive intersection");
+    assert_eq!(i.all_ids(), g.all_ids());
+    assert_eq!(i.edge_weight(1, 2), Some(&3.5));
+    assert_eq!(i.get(1).map(|n| n.name.as_str()), Some("a"));
+}
+
+#[test]
+fn intersection_self_weights_win() {
+    // same link in both graphs with different weights: self's weight wins
+    let mut g1: Graph<Dag, Node, f64> = Graph::new();
+    g1.add_node(node(1, "a"));
+    g1.add_node(node(2, "b"));
+    g1.link_weighted(1, 2, 1.0).unwrap();
+    let mut g2: Graph<Dag, Node, f64> = Graph::new();
+    g2.add_node(node(1, "a'"));
+    g2.add_node(node(2, "b'"));
+    g2.link_weighted(1, 2, 9.9).unwrap();
+    let i = g1.intersection(&g2).expect("intersection");
+    assert_eq!(i.edge_weight(1, 2), Some(&1.0));
+    assert_eq!(i.get(1).map(|n| n.name.as_str()), Some("a"));
+}
+
+#[test]
+fn difference_basic() {
+    // self: 1->2, 2->3, nodes {1,2,3}; other: nodes {2} (no links)
+    let g1 = dag_with(&[(1, 2), (2, 3)], 3);
+    let mut g2: Graph<Dag> = Graph::new();
+    g2.add_node(node(2, "n2"));
+    let d = g1.difference(&g2).expect("difference");
+    // surviving nodes: {1,3}; link 1->2 and 2->3 both lose an endpoint
+    let mut ids = d.all_ids();
+    ids.sort_unstable();
+    assert_eq!(ids, vec![1, 3]);
+    assert_eq!(d.weights().len(), 0);
+}
+
+#[test]
+fn difference_disjoint_and_self() {
+    let g1 = dag_with(&[(1, 2)], 2);
+    let mut g2: Graph<Dag> = Graph::new();
+    for id in [3, 4] {
+        g2.add_node(node(id, &format!("n{id}")));
+    }
+    g2.link(3, 4).unwrap();
+    // disjoint: difference = self
+    let d = g1.difference(&g2).expect("disjoint difference");
+    assert_eq!(d.all_ids(), g1.all_ids());
+    assert!(d.has_child(1, 2));
+    // self − self = empty
+    let d = g1.difference(&g1).expect("self difference");
+    assert_eq!(d.all_ids().len(), 0);
+    assert_eq!(d.weights().len(), 0);
+}
+
+#[test]
+fn difference_keeps_internal_links() {
+    // self: 1->2, 2->3, 3->4; other removes node 2 only
+    // surviving {1,3,4}: link 3->4 survives, 1->2 and 2->3 drop
+    let g1 = dag_with(&[(1, 2), (2, 3), (3, 4)], 4);
+    let mut g2: Graph<Dag> = Graph::new();
+    g2.add_node(node(2, "n2"));
+    let d = g1.difference(&g2).expect("difference");
+    let mut ids = d.all_ids();
+    ids.sort_unstable();
+    assert_eq!(ids, vec![1, 3, 4]);
+    assert!(d.has_child(3, 4));
+    assert!(!d.has_child(1, 2));
+    assert!(!d.has_child(2, 3));
+}
+
+/// Partition property: the NODE set of self is partitioned into
+/// difference (ids absent from other) and intersection (ids present in
+/// other) — disjoint, and their `union` rebuilds self's nodes. For links,
+/// the exact semantics is checked: every link of self is either kept (in
+/// difference or intersection, with self's weight) or explicitly dropped
+/// (at least one endpoint in other and link absent from other — pendant
+/// links are dropped, networkx semantics).
+fn check_partition(g1: &Graph<Dag>, g2: &Graph<Dag>) {
+    let d = g1.difference(g2).expect("difference");
+    let i = g1.intersection(g2).expect("intersection");
+    // node partition: disjoint id sets
+    for id in i.all_ids() {
+        assert!(!d.nodes().contains_key(&id));
+        assert!(g2.nodes().contains_key(&id));
+    }
+    for id in d.all_ids() {
+        assert!(!g2.nodes().contains_key(&id));
+        assert!(g1.nodes().contains_key(&id));
+    }
+    // union of the two sides rebuilds self's node set exactly
+    let u = d.union(&i).expect("partition union");
+    let mut u_ids = u.all_ids();
+    u_ids.sort_unstable();
+    let mut g_ids = g1.all_ids();
+    g_ids.sort_unstable();
+    assert_eq!(u_ids, g_ids, "node partition must rebuild self");
+    // intersection is a subgraph of both graphs
+    for (&(a, b), w) in i.weights() {
+        assert_eq!(g1.edge_weight(a, b), Some(w));
+        assert!(g2.weights().contains_key(&(a, b)));
+    }
+    // difference is a subgraph of self
+    for (&(a, b), w) in d.weights() {
+        assert_eq!(g1.edge_weight(a, b), Some(w));
+    }
+    // every link of self is kept (with self's weight) or explicitly dropped
+    for (&(a, b), w) in g1.weights() {
+        let in_d = d.weights().contains_key(&(a, b));
+        let in_i = i.weights().contains_key(&(a, b));
+        if in_d || in_i {
+            let kept = if in_d { &d } else { &i };
+            assert_eq!(kept.edge_weight(a, b), Some(w));
+        } else {
+            // dropped iff at least one endpoint is in other (pendant link)
+            // and the link itself is absent from other
+            assert!(
+                g2.nodes().contains_key(&a) || g2.nodes().contains_key(&b),
+                "link {a}->{b} lost without endpoint explanation"
+            );
+            assert!(
+                !g2.weights().contains_key(&(a, b)),
+                "link {a}->{b} present in other must be in intersection"
+            );
+        }
+    }
+}
+
+#[test]
+fn set_operations_reflexive_rebuilds_self_exactly() {
+    // when other == self, nothing is dropped: union(d, i) == self exactly
+    let mut g1: Graph<Dag, Node, f64> = Graph::new();
+    for id in 1..=3 {
+        g1.add_node(node(id, &format!("n{id}")));
+    }
+    g1.link_weighted(1, 2, 1.5).unwrap();
+    g1.link_weighted(2, 3, 2.5).unwrap();
+    let d = g1.difference(&g1).expect("difference");
+    let i = g1.intersection(&g1).expect("intersection");
+    let u = d.union(&i).expect("union");
+    assert_eq!(u.weights().len(), g1.weights().len());
+    for (&(a, b), w) in g1.weights() {
+        assert_eq!(u.edge_weight(a, b), Some(w));
+    }
+}
+
+#[test]
+fn set_operations_partition_known_cases() {
+    let g1 = dag_with(&[(1, 2), (2, 3)], 3);
+    let mut g2: Graph<Dag> = Graph::new();
+    for id in [2, 3, 4] {
+        g2.add_node(node(id, &format!("n{id}")));
+    }
+    g2.link(2, 3).unwrap();
+    g2.link(3, 4).unwrap();
+    check_partition(&g1, &g2);
+    check_partition(&g1, &g1); // reflexive
+    let mut g3: Graph<Dag> = Graph::new(); // disjoint ids from g1
+    for id in [10, 11] {
+        g3.add_node(node(id, &format!("n{id}")));
+    }
+    g3.link(10, 11).unwrap();
+    check_partition(&g1, &g3);
+}
+
+#[test]
+fn set_operations_partition_random_dags() {
+    for seed in 1..=30u64 {
+        for (n1, n2) in [(4, 6), (6, 4), (5, 5), (8, 3)] {
+            let g1 = random_dag::<i64>(n1, 0.4, seed * 100 + n1 as u64);
+            let g2 = random_dag::<i64>(n2, 0.4, seed * 100 + n2 as u64 + 7);
+            check_partition(&g1, &g2);
+            // determinism
+            assert_eq!(
+                g1.intersection(&g2).unwrap().all_ids(),
+                g1.intersection(&g2).unwrap().all_ids()
+            );
+            assert_eq!(
+                g1.difference(&g2).unwrap().all_ids(),
+                g1.difference(&g2).unwrap().all_ids()
+            );
+        }
+    }
+}

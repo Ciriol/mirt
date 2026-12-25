@@ -37,6 +37,15 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
     connu).
 
 ### Added
+- *(model)* `intersection(other)` + `difference(other)` — complète la
+  famille d'opérations ensemblistes (A7) aux côtés de `union` : nœuds/liens
+  communs (payloads et poids clonés depuis `self`) et self-moins(other)
+  (liens pendants droppés), toutes deux fail-closed via `link_weighted`
+  sur inputs incohérents, déterministes (ordre d'ids croissant), sémantique
+  networkx. L'ensemble des nœuds de `self` est partitionné en deux (leur
+  `union` le reconstruit) ; property-testé sur DAGs aléatoires seedés,
+  incluant la sémantique exacte des liens conservés/droppés et la
+  reconstruction exacte en cas reflexif.
 - *(model)* `max_antichain()` + `min_chain_cover()` — la paire de Dilworth
   reportée de #41 : plus grande antichaîne du poset d'accessibilité et
   partition en chaînes minimum, toutes deux calculées depuis un couplage

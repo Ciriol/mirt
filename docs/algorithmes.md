@@ -173,6 +173,14 @@ autres nœuds *vers* le nœud — défaut networkx pour les graphes orientés) :
   `UnionError::NodeIdConflict` — pour les fusions avec renommage voir
   `meld`), liens ré-appliqués avec validation fail-closed
   (`UnionError::InvalidLink`). Complément de `meld`.
+- `intersection(other)` / `difference(other)` : nœuds et liens communs /
+  nœuds de self absents d'other (liens pendants droppés) — sémantique
+  networkx, payloads et poids clonés depuis `self`, fail-closed via
+  `link_weighted` (ne peut échouer que sur inputs incohérents), ordre
+  déterministe. L'ensemble des nœuds de self est partitionné en deux
+  (leur `union` le reconstruit) ; un lien de self avec au moins une
+  extrémité dans other mais absent des liens d'other n'appartient à
+  aucun des deux côtés.
 
 ## Mesures structurelles sur la projection non orientée (module `structure`)
 

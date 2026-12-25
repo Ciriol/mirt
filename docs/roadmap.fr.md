@@ -127,7 +127,8 @@ Lacunes restantes, par priorité :
       biparti maximum + reconstruction de König, property-testés vs force
       brute)**, `contract_nodes` (atomique clone-on-write,
       validé par contraintes, self-loops droppés, doublons ignorés),
-      `union` (disjointe, fail-closed)*
+      `union` (disjointe, fail-closed), **`intersection` + `difference`
+      (sémantique networkx, property-testées)** — *A7 complet*
 - [x] Readers — *node-link JSON fait (feature `node-link-json`, module
       `io`, import fail-closed validé) ;* **GraphML fait** (feature
       `graphml`, dépendance optionnelle `quick-xml` selon la politique du

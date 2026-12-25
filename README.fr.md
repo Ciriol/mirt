@@ -55,7 +55,8 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   avec garde `limit` obligatoire, `is_antichain`, **`max_antichain` /
   `min_chain_cover`** (théorème de Dilworth via couplage biparti
   maximum), `contract_nodes` atomique
-  + validé par contraintes, `union` disjointe fail-closed) — comptage de
+  + validé par contraintes, **opérations ensemblistes** : `union`
+  (disjointe), **`intersection`**, **`difference`**) — comptage de
   chemins par DP, énumération d'ordres topologiques, requêtes de poset et
   chirurgie de graphe
 - **Reader node-link JSON** (`from_node_link_json`, module `io`, feature
