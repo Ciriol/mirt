@@ -560,3 +560,243 @@ where
         }
     }
 }
+
+// --- fully routed readers: issue #7 complete (cyclic data -> petgraph) ---
+
+/// Result of a **fully routed** import (issue #7 complete): like
+/// [`AutoImport`], but cyclic data is routed to a [`petgraph::Graph`]
+/// instead of being returned as a bare witness.
+///
+/// Available only with the `petgraph-compat` feature (which pulls the
+/// `petgraph` crate). Petgraph node indices are sequential in declaration
+/// order; the mirt id lives in the payload (e.g. [`crate::model::Node`]).
+#[cfg(feature = "petgraph-compat")]
+pub enum RoutedImport<N, E, Ix: IndexType = i64> {
+    /// Structure satisfies the strict multitree invariants: built under
+    /// [`crate::constraints::Multitree`] constraints.
+    Multitree(Graph<crate::constraints::Multitree, N, E, Ix>),
+    /// Acyclic structure with diamonds: built under
+    /// [`crate::constraints::Dag`] constraints.
+    Dag(Graph<crate::constraints::Dag, N, E, Ix>),
+    /// Cyclic structure routed to petgraph (outside mirt's perimeter).
+    /// Edge weights are `E::default()` (the formats do not carry weights),
+    /// as in the mirt readers.
+    Petgraph(petgraph::Graph<N, E>),
+}
+
+#[cfg(feature = "petgraph-compat")]
+impl<N, E, Ix: IndexType> std::fmt::Debug for RoutedImport<N, E, Ix> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RoutedImport::Multitree(_) => f.write_str("RoutedImport::Multitree(..)"),
+            RoutedImport::Dag(_) => f.write_str("RoutedImport::Dag(..)"),
+            RoutedImport::Petgraph(g) => f
+                .debug_struct("RoutedImport::Petgraph")
+                .field("node_count", &g.node_count())
+                .field("edge_count", &g.edge_count())
+                .finish(),
+        }
+    }
+}
+
+/// Fully routed node-link JSON import (issue #7 complete): classifies the
+/// structure, then builds under the loosest constraints that accept it —
+/// `Multitree`, `Dag`, or **petgraph** for cyclic data.
+///
+/// Requires both the `node-link-json` and `petgraph-compat` features.
+/// Duplicate node ids are rejected upfront ([`NodeLinkError::DuplicateNode`],
+/// same guarantee as the readers). In the petgraph branch, links referencing
+/// undeclared endpoints are tolerated: the endpoint node is added on the fly
+/// with an empty label (petgraph accepts anything — this is the routing
+/// escape hatch, documented behavior).
+#[cfg(all(feature = "node-link-json", feature = "petgraph-compat"))]
+pub fn routed_from_node_link_json<N, E, Ix: IndexType>(
+    json: &str,
+    make_payload: impl Fn(Ix, &str) -> N,
+) -> Result<RoutedImport<N, E, Ix>, NodeLinkError<Ix>>
+where
+    N: NodeData<Ix> + Clone,
+    E: Clone + Default,
+{
+    let doc: NodeLinkDoc = serde_json::from_str(json)?;
+    // Duplicate ids rejected upfront (same guarantee as the readers).
+    let mut seen: std::collections::HashSet<Ix> = std::collections::HashSet::new();
+    for n in &doc.nodes {
+        let id = Ix::from_usize(n.id);
+        if !seen.insert(id) {
+            return Err(NodeLinkError::DuplicateNode(id));
+        }
+    }
+    let nodes: Vec<Ix> = doc.nodes.iter().map(|n| Ix::from_usize(n.id)).collect();
+    let links: Vec<(Ix, Ix)> = doc
+        .links
+        .iter()
+        .map(|l| (Ix::from_usize(l.source), Ix::from_usize(l.target)))
+        .collect();
+    match crate::model::classify_structure(&nodes, &links) {
+        ConstraintClass::Multitree => Ok(RoutedImport::Multitree(Graph::<
+            crate::constraints::Multitree,
+            N,
+            E,
+            Ix,
+        >::from_node_link_json(
+            json, &make_payload
+        )?)),
+        ConstraintClass::Dag { .. } => {
+            Ok(RoutedImport::Dag(
+                Graph::<crate::constraints::Dag, N, E, Ix>::from_node_link_json(
+                    json,
+                    &make_payload,
+                )?,
+            ))
+        }
+        ConstraintClass::Cyclic { .. } => {
+            // Route to petgraph: build directly from the parsed document.
+            let mut pg: petgraph::Graph<N, E> = petgraph::Graph::new();
+            let mut index: std::collections::HashMap<Ix, petgraph::graph::NodeIndex> =
+                std::collections::HashMap::new();
+            for n in &doc.nodes {
+                let id = Ix::from_usize(n.id);
+                let label = n.label.as_deref().unwrap_or("");
+                let ni = pg.add_node(make_payload(id, label));
+                index.insert(id, ni);
+            }
+            for l in &doc.links {
+                let s = Ix::from_usize(l.source);
+                let t = Ix::from_usize(l.target);
+                // Undeclared endpoints are added on the fly (documented
+                // routing behavior: petgraph accepts anything).
+                let ns = match index.get(&s) {
+                    Some(&ni) => ni,
+                    None => {
+                        let ni = pg.add_node(make_payload(s, ""));
+                        index.insert(s, ni);
+                        ni
+                    }
+                };
+                let nt = match index.get(&t) {
+                    Some(&ni) => ni,
+                    None => {
+                        let ni = pg.add_node(make_payload(t, ""));
+                        index.insert(t, ni);
+                        ni
+                    }
+                };
+                pg.add_edge(ns, nt, E::default());
+            }
+            Ok(RoutedImport::Petgraph(pg))
+        }
+    }
+}
+
+/// Fully routed GraphML import (issue #7 complete): classifies the
+/// structure, then builds under the loosest constraints that accept it —
+/// `Multitree`, `Dag`, or **petgraph** for cyclic data.
+///
+/// Requires both the `graphml` and `petgraph-compat` features. Same
+/// guarantees as [`routed_from_node_link_json`] (duplicate ids rejected
+/// upfront with [`GraphMlError::DuplicateNode`]; undeclared endpoints added
+/// on the fly in the petgraph branch). Petgraph node indices are sequential
+/// in declaration order; the original string id is passed to
+/// `make_payload`.
+#[cfg(all(feature = "graphml", feature = "petgraph-compat"))]
+pub fn routed_from_graphml<N, E, Ix: IndexType>(
+    xml: &str,
+    make_payload: impl Fn(Ix, &str, &str) -> N,
+) -> Result<RoutedImport<N, E, Ix>, GraphMlError<Ix>>
+where
+    N: NodeData<Ix> + Clone,
+    E: Clone + Default,
+{
+    let doc = parse_graphml::<Ix>(xml)?;
+    // Duplicate ids rejected upfront (parse_graphml already enforces this,
+    // but keep the guarantee explicit at this API level too).
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for (original_id, _) in &doc.nodes {
+        if !seen.insert(original_id.as_str()) {
+            return Err(GraphMlError::DuplicateNode(original_id.clone()));
+        }
+    }
+    // Classification mapping: string ids -> sequential internal ids.
+    let mut id_map: std::collections::HashMap<String, Ix> = std::collections::HashMap::new();
+    let mut nodes: Vec<Ix> = Vec::with_capacity(doc.nodes.len());
+    for (original_id, _) in &doc.nodes {
+        let ix = Ix::from_usize(nodes.len());
+        id_map.insert(original_id.clone(), ix);
+        nodes.push(ix);
+    }
+    let mut links: Vec<(Ix, Ix)> = Vec::with_capacity(doc.edges.len());
+    for (s, t) in &doc.edges {
+        let s_ix = match id_map.get(s) {
+            Some(&ix) => ix,
+            None => {
+                let ix = Ix::from_usize(nodes.len());
+                nodes.push(ix);
+                id_map.insert(s.clone(), ix);
+                ix
+            }
+        };
+        let t_ix = match id_map.get(t) {
+            Some(&ix) => ix,
+            None => {
+                let ix = Ix::from_usize(nodes.len());
+                nodes.push(ix);
+                id_map.insert(t.clone(), ix);
+                ix
+            }
+        };
+        links.push((s_ix, t_ix));
+    }
+    match crate::model::classify_structure(&nodes, &links) {
+        ConstraintClass::Multitree => Ok(RoutedImport::Multitree(Graph::<
+            crate::constraints::Multitree,
+            N,
+            E,
+            Ix,
+        >::from_graphml(
+            xml, &make_payload
+        )?)),
+        ConstraintClass::Dag { .. } => {
+            Ok(RoutedImport::Dag(
+                Graph::<crate::constraints::Dag, N, E, Ix>::from_graphml(xml, &make_payload)?,
+            ))
+        }
+        ConstraintClass::Cyclic { .. } => {
+            // Route to petgraph: build directly from the parsed document.
+            let mut pg: petgraph::Graph<N, E> = petgraph::Graph::new();
+            let mut index: std::collections::HashMap<String, petgraph::graph::NodeIndex> =
+                std::collections::HashMap::new();
+            let mut next_ix = 0usize;
+            for (original_id, label) in &doc.nodes {
+                let ix = Ix::from_usize(next_ix);
+                next_ix += 1;
+                let ni = pg.add_node(make_payload(ix, original_id, label));
+                index.insert(original_id.clone(), ni);
+            }
+            for (s, t) in &doc.edges {
+                let ns = match index.get(s) {
+                    Some(&ni) => ni,
+                    None => {
+                        let ix = Ix::from_usize(next_ix);
+                        next_ix += 1;
+                        let ni = pg.add_node(make_payload(ix, s, ""));
+                        index.insert(s.clone(), ni);
+                        ni
+                    }
+                };
+                let nt = match index.get(t) {
+                    Some(&ni) => ni,
+                    None => {
+                        let ix = Ix::from_usize(next_ix);
+                        next_ix += 1;
+                        let ni = pg.add_node(make_payload(ix, t, ""));
+                        index.insert(t.clone(), ni);
+                        ni
+                    }
+                };
+                pg.add_edge(ns, nt, E::default());
+            }
+            Ok(RoutedImport::Petgraph(pg))
+        }
+    }
+}

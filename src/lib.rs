@@ -70,6 +70,11 @@ pub use io::AutoImport;
 pub use io::GraphMlError;
 #[cfg(feature = "node-link-json")]
 pub use io::NodeLinkError;
+#[cfg(all(
+    feature = "petgraph-compat",
+    any(feature = "node-link-json", feature = "graphml")
+))]
+pub use io::RoutedImport;
 pub use model::{
     ConstraintClass, ContractError, Graph, LinkError, Node, NodeData, NodeId, Status,
     TopologicalSortsError, UnionError,

@@ -65,10 +65,10 @@ autour de minuit (ex. v0.3.0, v0.6.0).
       (benchmarks cross-librairies build/query déjà faits à l'époque
       v0.10/v0.11 — étendre à plus d'opérations)
 - [ ] Phase 2 KM (tags, vue graphe locale, mentions non liées) — issue #6
-- [~] Routeur d'import généralisé (detect & dispatch) — issue #7. *Detect +
-      dispatch Multitree/Dag faits (`Graph::classify_constraints`,
-      `auto_from_node_link_json` / `auto_from_graphml`) ; reste le routage
-      des données cycliques vers petgraph*
+- [x] Routeur d'import généralisé (detect & dispatch) — issue #7. *Complet :
+      `Graph::classify_constraints` + `auto_from_*` (dispatch
+      Multitree/Dag) + `routed_from_*` (données cycliques routées vers
+      petgraph, feature `petgraph-compat`)*
 - [ ] Bindings Python (PyO3/maturin) : coût analysé le 2026-12-20, reporté —
       à revisiter après la v1.0
 

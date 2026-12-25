@@ -378,3 +378,81 @@ fn auto_graphml_undeclared_endpoint_still_rejected() {
     let err = auto_from_graphml::<Node, (), i64>(xml, node_from_graphml).unwrap_err();
     assert!(matches!(err, GraphMlError::UnknownEndpoint(ref id) if id == "ghost"));
 }
+
+// ─── Fully routed GraphML import: cyclic data -> petgraph (issue #7) ────────
+
+#[cfg(feature = "petgraph-compat")]
+mod routed {
+    use super::*;
+    use mirt_core::RoutedImport;
+    use mirt_core::io::routed_from_graphml;
+
+    #[test]
+    fn routed_graphml_multitree() {
+        let xml = r#"<graphml><graph edgedefault="directed">
+            <node id="a"/><node id="b"/>
+            <edge source="a" target="b"/>
+        </graph></graphml>"#;
+        match routed_from_graphml::<Node, (), i64>(xml, node_from_graphml).expect("routed import") {
+            RoutedImport::Multitree(g) => {
+                assert_eq!(g.all_ids().len(), 2);
+                assert!(g.has_child(0, 1));
+            }
+            other => panic!("expected Multitree, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn routed_graphml_diamond_dispatches_to_dag() {
+        let xml = r#"<graphml><graph edgedefault="directed">
+            <node id="a"/><node id="b"/><node id="c"/><node id="d"/>
+            <edge source="a" target="b"/>
+            <edge source="a" target="c"/>
+            <edge source="b" target="d"/>
+            <edge source="c" target="d"/>
+        </graph></graphml>"#;
+        match routed_from_graphml::<Node, (), i64>(xml, node_from_graphml).expect("routed import") {
+            RoutedImport::Dag(g) => {
+                assert_eq!(g.all_ids().len(), 4);
+                assert!(g.has_child(1, 3));
+            }
+            other => panic!("expected Dag, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn routed_graphml_cycle_goes_to_petgraph() {
+        let xml = r#"<graphml><graph edgedefault="directed">
+            <node id="a"><data key="label">A</data></node>
+            <node id="b"><data key="label">B</data></node>
+            <node id="c"><data key="label">C</data></node>
+            <edge source="a" target="b"/>
+            <edge source="b" target="c"/>
+            <edge source="c" target="a"/>
+        </graph></graphml>"#;
+        match routed_from_graphml::<Node, (), i64>(xml, node_from_graphml).expect("routed import") {
+            RoutedImport::Petgraph(pg) => {
+                assert_eq!(pg.node_count(), 3);
+                assert_eq!(pg.edge_count(), 3);
+                assert!(petgraph::algo::is_cyclic_directed(&pg));
+                // original string ids preserved in the payloads
+                let mut names: Vec<&str> = pg
+                    .node_indices()
+                    .filter_map(|i| pg.node_weight(i).map(|n| n.name.as_str()))
+                    .collect();
+                names.sort_unstable();
+                assert_eq!(names, vec!["a", "b", "c"]);
+            }
+            other => panic!("expected Petgraph, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn routed_graphml_duplicates_still_rejected() {
+        let xml = r#"<graphml><graph edgedefault="directed">
+            <node id="a"/><node id="a"/>
+        </graph></graphml>"#;
+        let err = routed_from_graphml::<Node, (), i64>(xml, node_from_graphml).unwrap_err();
+        assert!(matches!(err, GraphMlError::DuplicateNode(ref id) if id == "a"));
+    }
+}
