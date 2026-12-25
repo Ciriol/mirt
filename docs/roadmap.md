@@ -117,7 +117,8 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
       `min_chain_cover` (Dilworth via max bipartite matching + König
       reconstruction, property-tested vs brute force)**, `contract_nodes`
       (atomic clone-on-write, constraint-validated, self-loops dropped,
-      duplicates skipped), `union` (disjoint, fail-closed)*
+      duplicates skipped), `union` (disjoint, fail-closed), **`intersection`
+      + `difference` (networkx semantics, property-tested)** — *A7 complete*
 - [x] Readers — *node-link JSON done (feature `node-link-json`, module
       `io`, fail-closed validated import);* **GraphML done** (feature
       `graphml`, optional `quick-xml` dependency per maintainer policy) —

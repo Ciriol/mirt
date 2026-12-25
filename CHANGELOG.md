@@ -33,6 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Also unblocks a future `no_std` core (`time` was the known blocker).
 
 ### Added
+- *(model)* `intersection(other)` + `difference(other)` — completes the
+  set-operation family (A7) alongside `union`: common nodes/links (payloads
+  and weights cloned from `self`) and self-minus-other (pendant links
+  dropped), both fail-closed through `link_weighted` on incoherent inputs,
+  deterministic (ascending id order), networkx semantics. The node set of
+  `self` is partitioned into the two (their `union` rebuilds it);
+  property-tested on seeded random DAGs including exact kept/dropped link
+  semantics and reflexive exact rebuild.
 - *(model)* `max_antichain()` + `min_chain_cover()` — the Dilworth pair
   deferred from #41: maximum antichain of the reachability poset and
   minimum chain partition, both computed from one maximum bipartite

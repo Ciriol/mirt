@@ -2221,6 +2221,126 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         Ok(g)
     }
 
+    /// Intersection of `self` and `other`: a new graph containing the nodes
+    /// present in **both** graphs (by id) and the links present in both
+    /// (same `(origin, dest)` pair). Payloads and weights are cloned from
+    /// `self` (documented choice: `self` wins on shared elements).
+    ///
+    /// The result is a subgraph of `self` (and of `other`), so it is always
+    /// valid when both inputs are: links are re-applied through
+    /// [`Graph::link_weighted`] in ascending endpoint order (deterministic),
+    /// which can only fail on **incoherent** inputs (e.g. unvalidated
+    /// imports) — fail-closed, no partial result ([`LinkError`]).
+    ///
+    /// Ref: networkx `intersection`.
+    pub fn intersection(
+        &self,
+        other: &Graph<C, N, E, Ix>,
+    ) -> Result<Graph<C, N, E, Ix>, LinkError<Ix>>
+    where
+        N: Clone,
+        E: Clone,
+    {
+        let mut g: Graph<C, N, E, Ix> = Graph::new();
+        // common nodes, ascending id order (deterministic), payloads from self
+        let mut common: Vec<Ix> = self
+            .nodes()
+            .keys()
+            .filter(|id| other.nodes().contains_key(*id))
+            .copied()
+            .collect();
+        common.sort_unstable();
+        for id in common {
+            let Some(n) = self.get(id) else {
+                continue; // unreachable: id comes from self's own keys
+            };
+            let mut n2 = n.clone();
+            n2.clear_links(); // adjacency is rebuilt by link_weighted below
+            n2.set_id(id);
+            g.add_node(n2);
+        }
+        // common links (same endpoint pair in both graphs), weights from self
+        let mut links: Vec<(Ix, Ix, E)> = self
+            .weights()
+            .iter()
+            .filter(|(ab, _)| other.weights().contains_key(*ab))
+            .map(|(&(a, b), w)| (a, b, w.clone()))
+            .collect();
+        links.sort_unstable_by_key(|&(a, b, _)| (a, b));
+        for (a, b, w) in links {
+            g.link_weighted(a, b, w)?;
+        }
+        Ok(g)
+    }
+
+    /// Difference of `self` and `other`: a new graph containing the nodes
+    /// of `self` **absent** from `other` (by id), and the links of `self`
+    /// whose both endpoints survive. Payloads and weights are cloned from
+    /// `self`.
+    ///
+    /// Note: a link of `self` between surviving endpoints cannot exist in
+    /// `other` (otherwise `other` would contain those endpoints, which would
+    /// then not survive) — so filtering on surviving endpoints is the whole
+    /// semantics on coherent inputs.
+    ///
+    /// The result is a subgraph of `self`, so it is always valid when
+    /// `self` is: links are re-applied through [`Graph::link_weighted`] in
+    /// ascending endpoint order (deterministic), which can only fail on
+    /// **incoherent** inputs — fail-closed, no partial result
+    /// ([`LinkError`]).
+    ///
+    /// Together with [`Graph::intersection`] this partitions the **node
+    /// set** of `self`: `self.difference(other)` and
+    /// `self.intersection(other)` have disjoint id sets, and their
+    /// [`Graph::union`] rebuilds the nodes of `self`. For **links**, a link
+    /// of `self` with at least one endpoint in `other` but absent from
+    /// `other`'s own links belongs to neither side (pendant links are
+    /// dropped, same semantics as networkx).
+    ///
+    /// Ref: networkx `difference`.
+    pub fn difference(
+        &self,
+        other: &Graph<C, N, E, Ix>,
+    ) -> Result<Graph<C, N, E, Ix>, LinkError<Ix>>
+    where
+        N: Clone,
+        E: Clone,
+    {
+        let mut g: Graph<C, N, E, Ix> = Graph::new();
+        // nodes of self absent from other, ascending id order (deterministic)
+        let mut kept: Vec<Ix> = self
+            .nodes()
+            .keys()
+            .filter(|id| !other.nodes().contains_key(*id))
+            .copied()
+            .collect();
+        kept.sort_unstable();
+        for id in kept {
+            let Some(n) = self.get(id) else {
+                continue; // unreachable: id comes from self's own keys
+            };
+            let mut n2 = n.clone();
+            n2.clear_links(); // adjacency is rebuilt by link_weighted below
+            n2.set_id(id);
+            g.add_node(n2);
+        }
+        // links of self with both endpoints surviving (see doc note above)
+        let mut links: Vec<(Ix, Ix, E)> = self
+            .weights()
+            .iter()
+            .filter(|(ab, _)| {
+                let &(a, b) = *ab;
+                !other.nodes().contains_key(&a) && !other.nodes().contains_key(&b)
+            })
+            .map(|(&(a, b), w)| (a, b, w.clone()))
+            .collect();
+        links.sort_unstable_by_key(|&(a, b, _)| (a, b));
+        for (a, b, w) in links {
+            g.link_weighted(a, b, w)?;
+        }
+        Ok(g)
+    }
+
     /// Renumbers all node ids densely to `0..n` (in ascending order of the
     /// current ids), remapping adjacency lists and edge weights accordingly.
     /// Returns the old -> new id map.
