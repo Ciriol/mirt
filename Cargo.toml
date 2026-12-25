@@ -1,6 +1,6 @@
 [package]
 name = "mirt-core"
-version = "0.16.0"
+version = "0.17.0"
 edition = "2024"
 rust-version = "1.89"
 description = "MIRT (Multitree Is a Recursive Tree): a multitree library with constraints — DAG with no cycles and no diamonds; query, manipulation and validation algorithms grounded in the scientific literature (CHI'94)."

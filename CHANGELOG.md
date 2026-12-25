@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] — 2026-12-25
+
 ### Changed
 - *(ci)* **Issue #4 — RUSTSEC-2026-0192 resolved**: the TUI snapshot glyph
   rendering (`examples/tui.rs`) migrated from `ab_glyph` to **skrifa**
