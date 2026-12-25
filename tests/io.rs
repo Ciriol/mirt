@@ -256,3 +256,103 @@ fn auto_json_still_rejects_malformed_and_duplicates() {
     let err = auto_from_node_link_json::<Node, (), i64>(json, node).unwrap_err();
     assert!(matches!(err, NodeLinkError::DuplicateNode(1)));
 }
+
+// ─── Fully routed import: cyclic data -> petgraph (issue #7 complete) ───────
+
+#[cfg(feature = "petgraph-compat")]
+mod routed {
+    use super::*;
+    use mirt_core::RoutedImport;
+    use mirt_core::io::routed_from_node_link_json;
+
+    #[test]
+    fn routed_json_multitree() {
+        let json = r#"{
+            "nodes": [{"id": 1, "label": "a"}, {"id": 2, "label": "b"}],
+            "links": [{"source": 1, "target": 2}]
+        }"#;
+        match routed_from_node_link_json::<Node, (), i64>(json, node).expect("routed import") {
+            RoutedImport::Multitree(g) => {
+                assert_eq!(g.all_ids().len(), 2);
+                assert!(g.has_child(1, 2));
+            }
+            other => panic!("expected Multitree, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn routed_json_diamond_dispatches_to_dag() {
+        let json = r#"{
+            "nodes": [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}],
+            "links": [
+                {"source": 1, "target": 2}, {"source": 1, "target": 3},
+                {"source": 2, "target": 4}, {"source": 3, "target": 4}
+            ]
+        }"#;
+        match routed_from_node_link_json::<Node, (), i64>(json, node).expect("routed import") {
+            RoutedImport::Dag(g) => {
+                assert_eq!(g.all_ids().len(), 4);
+                assert!(g.has_child(2, 4));
+            }
+            other => panic!("expected Dag, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn routed_json_cycle_goes_to_petgraph() {
+        let json = r#"{
+            "nodes": [{"id": 1, "label": "a"}, {"id": 2, "label": "b"}, {"id": 3, "label": "c"}],
+            "links": [
+                {"source": 1, "target": 2},
+                {"source": 2, "target": 3},
+                {"source": 3, "target": 1}
+            ]
+        }"#;
+        match routed_from_node_link_json::<Node, (), i64>(json, node).expect("routed import") {
+            RoutedImport::Petgraph(pg) => {
+                assert_eq!(pg.node_count(), 3);
+                assert_eq!(pg.edge_count(), 3);
+                assert!(
+                    petgraph::algo::is_cyclic_directed(&pg),
+                    "routed graph must keep the cycle"
+                );
+                // payloads preserved (mirt id lives in the payload)
+                let mut names: Vec<&str> = pg
+                    .node_indices()
+                    .filter_map(|i| pg.node_weight(i).map(|n| n.name.as_str()))
+                    .collect();
+                names.sort_unstable();
+                assert_eq!(names, vec!["a", "b", "c"]);
+            }
+            other => panic!("expected Petgraph, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn routed_json_cycle_with_undeclared_endpoint_adds_node_on_the_fly() {
+        let json = r#"{
+            "nodes": [{"id": 1}, {"id": 2}],
+            "links": [
+                {"source": 1, "target": 2},
+                {"source": 2, "target": 1},
+                {"source": 2, "target": 99}
+            ]
+        }"#;
+        match routed_from_node_link_json::<Node, (), i64>(json, node).expect("routed import") {
+            RoutedImport::Petgraph(pg) => {
+                // 2 declared + 1 on-the-fly (99)
+                assert_eq!(pg.node_count(), 3);
+                assert_eq!(pg.edge_count(), 3);
+                assert!(petgraph::algo::is_cyclic_directed(&pg));
+            }
+            other => panic!("expected Petgraph, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn routed_json_duplicates_still_rejected() {
+        let json = r#"{"nodes":[{"id":1},{"id":1}],"links":[]}"#;
+        let err = routed_from_node_link_json::<Node, (), i64>(json, node).unwrap_err();
+        assert!(matches!(err, NodeLinkError::DuplicateNode(1)));
+    }
+}

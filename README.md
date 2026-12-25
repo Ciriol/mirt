@@ -68,6 +68,10 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   an imported structure is a strict multitree, a DAG with diamonds, or
   cyclic (with witnesses), and build under the loosest constraints that
   accept it
+- **Fully routed imports** (`routed_from_node_link_json` /
+  `routed_from_graphml`, feature `petgraph-compat`, issue #7 complete) —
+  same as above, but cyclic data is routed to a `petgraph::Graph` instead
+  of a bare witness
 - **Modularity score** (`modularity`, module `community`) — Newman-Girvan Q of
   a user partition on the undirected projection (networkx semantics);
   the objective maximized by the detectors below

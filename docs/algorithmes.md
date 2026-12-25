@@ -153,6 +153,13 @@ autres nœuds *vers* le nœud — défaut networkx pour les graphes orientés) :
   (`Multitree` ou `Dag`) ; une entrée cyclique retourne le cycle témoin
   sans construire de graphe (le routage effectif vers petgraph reste le
   suivi de l'issue #7).
+- `routed_from_node_link_json` / `routed_from_graphml` (module `io`,
+  features reader + `petgraph-compat`) → `RoutedImport` : **issue #7
+  complète** — identique aux `auto_from_*`, mais les données cycliques
+  sont routées vers un `petgraph::Graph` (indices séquentiels dans
+  l'ordre de déclaration, id mirt dans le payload, extrémités non
+  déclarées ajoutées à la volée — comportement de routage documenté,
+  doublons toujours rejetés en amont).
 
 ## Énumération & transformations (module `model`)
 

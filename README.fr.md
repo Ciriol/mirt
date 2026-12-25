@@ -73,6 +73,10 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   `auto_from_graphml`, issue #7) — détecte si une structure importée est un
   multitree strict, un DAG à diamants, ou cyclique (avec témoins), et
   construit sous les contraintes les plus larges qui l'acceptent
+- **Imports pleinement routés** (`routed_from_node_link_json` /
+  `routed_from_graphml`, feature `petgraph-compat`, issue #7 complète) —
+  identique, mais les données cycliques sont routées vers un
+  `petgraph::Graph` au lieu d'un simple témoin
 - **Score de modularité** (`modularity`, module `community`) — Q de
   Newman-Girvan d'une partition sur la projection non orientée (sémantique
   networkx) ; objectif maximisé par les détecteurs ci-dessous

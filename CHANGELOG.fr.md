@@ -37,6 +37,14 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
     connu).
 
 ### Added
+- *(io)* `routed_from_node_link_json` / `routed_from_graphml` +
+  `RoutedImport` — **complète l'issue #7** : imports pleinement routés.
+  Comme les readers `auto_from_*`, mais les données cycliques sont routées
+  vers un **`petgraph::Graph`** (feature `petgraph-compat` requise) au lieu
+  d'un simple témoin : indices petgraph séquentiels dans l'ordre de
+  déclaration, l'id mirt vit dans le payload, les extrémités non déclarées
+  sont ajoutées à la volée (comportement de routage documenté), les ids
+  dupliqués restent rejetés en amont. L'API `auto_from_*` est inchangée.
 - *(model)* `Graph::classify_constraints()` + `ConstraintClass` —
   classification structurelle des contraintes (issue #7, volet « detect ») :
   dit si la structure d'un graphe satisfait les invariants stricts

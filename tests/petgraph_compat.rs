@@ -72,7 +72,7 @@ fn traversal_and_structure_on_holed_graph() {
 
     let _ = bridges(&g).count();
     let m = greedy_matching(&g);
-    assert!(m.len() >= 1);
+    assert!(!m.is_empty());
 
     let dot = format!(
         "{:?}",
@@ -127,7 +127,7 @@ fn into_edges_unlocks_all_pairs_and_structure_on_holed_graph() {
     assert_eq!(coloring.len(), 4);
 
     let mm = maximum_matching(&g);
-    assert!(mm.len() >= 1);
+    assert!(!mm.is_empty());
 }
 
 #[test]

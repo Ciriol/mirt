@@ -33,6 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Also unblocks a future `no_std` core (`time` was the known blocker).
 
 ### Added
+- *(io)* `routed_from_node_link_json` / `routed_from_graphml` + `RoutedImport`
+  — **completes issue #7**: fully routed imports. Like the `auto_from_*`
+  readers, but cyclic data is routed to a **`petgraph::Graph`** (feature
+  `petgraph-compat` required) instead of a bare witness: petgraph node
+  indices are sequential in declaration order, the mirt id lives in the
+  payload, undeclared endpoints are added on the fly (documented routing
+  behavior), duplicate ids still rejected upfront. The `auto_from_*`
+  API is unchanged.
 - *(model)* `Graph::classify_constraints()` + `ConstraintClass` — structural
   constraint classification (issue #7, "detect" part): tells whether a
   graph's structure satisfies the strict `Multitree` invariants, only `Dag`
