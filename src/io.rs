@@ -17,7 +17,7 @@
 
 use crate::constraints::Constraints;
 use crate::index::IndexType;
-use crate::model::{Graph, LinkError, NodeData};
+use crate::model::{ConstraintClass, Graph, LinkError, NodeData};
 
 // --- node-link JSON reader (feature `node-link-json`) ---
 
@@ -388,5 +388,175 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 .map_err(GraphMlError::InvalidLink)?;
         }
         Ok(g)
+    }
+}
+
+// --- auto-dispatched readers: classify the structure, build under the ---
+// --- loosest constraints that accept it (issue #7, "detect" part)   ---
+
+/// Result of an auto-dispatched import: the imported structure is
+/// classified first ([`ConstraintClass`]), then built under the
+/// **loosest constraint set that accepts it**:
+///
+/// - [`ConstraintClass::Multitree`] → a `Graph<Multitree>` (strict
+///   invariants guaranteed) ;
+/// - [`ConstraintClass::Dag`] → a `Graph<Dag>` (acyclic, diamonds
+///   allowed) ;
+/// - [`ConstraintClass::Cyclic`] → **no graph is built**: directed cycles
+///   are outside mirt's perimeter by design. The witness cycle is returned
+///   so the caller can route the data to a general graph library (e.g.
+///   petgraph) — the "dispatch" half of issue #7.
+pub enum AutoImport<N, E, Ix: IndexType = i64> {
+    /// Structure satisfies the strict multitree invariants (no cycle, no
+    /// diamond): built under [`crate::constraints::Multitree`] constraints.
+    Multitree(Graph<crate::constraints::Multitree, N, E, Ix>),
+    /// Acyclic structure with at least one diamond: built under [`crate::constraints::Dag`]
+    /// constraints.
+    Dag(Graph<crate::constraints::Dag, N, E, Ix>),
+    /// Structure contains a directed cycle: no mirt graph is built.
+    /// `cycle` is a witness in link order (`cycle[i] -> cycle[i+1]`, and
+    /// `cycle[last] -> cycle[0]`).
+    ///
+    /// For the GraphML reader, ids are the sequential internal ids in
+    /// node declaration order (endpoints undeclared in the document get
+    /// fresh ids beyond the declared ones).
+    Cyclic {
+        /// Witness cycle, in link order.
+        cycle: Vec<Ix>,
+    },
+}
+
+impl<N, E, Ix: IndexType> std::fmt::Debug for AutoImport<N, E, Ix> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Deliberately light: no NodeData/Debug bounds on the payload.
+        match self {
+            AutoImport::Multitree(_) => f.write_str("AutoImport::Multitree(..)"),
+            AutoImport::Dag(_) => f.write_str("AutoImport::Dag(..)"),
+            AutoImport::Cyclic { cycle } => f
+                .debug_struct("AutoImport::Cyclic")
+                .field("cycle", cycle)
+                .finish(),
+        }
+    }
+}
+
+/// Auto-dispatched node-link JSON import: classifies the structure, then
+/// builds the graph under the loosest constraints that accept it (see
+/// [`AutoImport`]).
+///
+/// The document is parsed twice (once for classification, once by the
+/// selected reader) — import-path cost, not a hot path. All the selected
+/// reader's guarantees apply (duplicate ids, fail-closed link validation,
+/// payload construction via `make_payload`).
+///
+/// Like the underlying reader, constraint validation is skipped under the
+/// `unchecked` feature — do not use that feature on untrusted input.
+#[cfg(feature = "node-link-json")]
+pub fn auto_from_node_link_json<N, E, Ix: IndexType>(
+    json: &str,
+    make_payload: impl Fn(Ix, &str) -> N,
+) -> Result<AutoImport<N, E, Ix>, NodeLinkError<Ix>>
+where
+    N: NodeData<Ix> + Clone,
+    E: Clone + Default,
+{
+    let doc: NodeLinkDoc = serde_json::from_str(json)?;
+    let nodes: Vec<Ix> = doc.nodes.iter().map(|n| Ix::from_usize(n.id)).collect();
+    let links: Vec<(Ix, Ix)> = doc
+        .links
+        .iter()
+        .map(|l| (Ix::from_usize(l.source), Ix::from_usize(l.target)))
+        .collect();
+    match crate::model::classify_structure(&nodes, &links) {
+        ConstraintClass::Cyclic { cycle } => Ok(AutoImport::Cyclic { cycle }),
+        ConstraintClass::Multitree => Ok(AutoImport::Multitree(Graph::<
+            crate::constraints::Multitree,
+            N,
+            E,
+            Ix,
+        >::from_node_link_json(
+            json, &make_payload
+        )?)),
+        ConstraintClass::Dag { .. } => {
+            Ok(AutoImport::Dag(
+                Graph::<crate::constraints::Dag, N, E, Ix>::from_node_link_json(
+                    json,
+                    &make_payload,
+                )?,
+            ))
+        }
+    }
+}
+
+/// Auto-dispatched GraphML import: classifies the structure, then builds
+/// the graph under the loosest constraints that accept it (see
+/// [`AutoImport`]).
+///
+/// GraphML string ids are mapped to sequential internal ids in declaration
+/// order (as in [`Graph::from_graphml`]); the classification runs on that
+/// mapped structure, and endpoints undeclared in the document get fresh
+/// ids beyond the declared ones for classification only — the selected
+/// reader still rejects them with [`GraphMlError::UnknownEndpoint`].
+///
+/// The document is parsed twice (once for classification, once by the
+/// selected reader). All the selected reader's guarantees apply
+/// (fail-closed link validation, directed-only, payload construction via
+/// `make_payload`).
+#[cfg(feature = "graphml")]
+pub fn auto_from_graphml<N, E, Ix: IndexType>(
+    xml: &str,
+    make_payload: impl Fn(Ix, &str, &str) -> N,
+) -> Result<AutoImport<N, E, Ix>, GraphMlError<Ix>>
+where
+    N: NodeData<Ix> + Clone,
+    E: Clone + Default,
+{
+    let doc = parse_graphml::<Ix>(xml)?;
+    // Map string ids to sequential internal ids (declaration order);
+    // undeclared edge endpoints get fresh ids beyond the declared ones.
+    let mut id_map: std::collections::HashMap<String, Ix> = std::collections::HashMap::new();
+    let mut nodes: Vec<Ix> = Vec::with_capacity(doc.nodes.len());
+    for (original_id, _) in &doc.nodes {
+        let ix = Ix::from_usize(nodes.len());
+        id_map.insert(original_id.clone(), ix);
+        nodes.push(ix);
+    }
+    let mut links: Vec<(Ix, Ix)> = Vec::with_capacity(doc.edges.len());
+    for (s, t) in &doc.edges {
+        let s_ix = match id_map.get(s) {
+            Some(&ix) => ix,
+            None => {
+                let ix = Ix::from_usize(nodes.len());
+                nodes.push(ix);
+                id_map.insert(s.clone(), ix);
+                ix
+            }
+        };
+        let t_ix = match id_map.get(t) {
+            Some(&ix) => ix,
+            None => {
+                let ix = Ix::from_usize(nodes.len());
+                nodes.push(ix);
+                id_map.insert(t.clone(), ix);
+                ix
+            }
+        };
+        links.push((s_ix, t_ix));
+    }
+    match crate::model::classify_structure(&nodes, &links) {
+        ConstraintClass::Cyclic { cycle } => Ok(AutoImport::Cyclic { cycle }),
+        ConstraintClass::Multitree => Ok(AutoImport::Multitree(Graph::<
+            crate::constraints::Multitree,
+            N,
+            E,
+            Ix,
+        >::from_graphml(
+            xml, &make_payload
+        )?)),
+        ConstraintClass::Dag { .. } => {
+            Ok(AutoImport::Dag(
+                Graph::<crate::constraints::Dag, N, E, Ix>::from_graphml(xml, &make_payload)?,
+            ))
+        }
     }
 }

@@ -63,6 +63,11 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   dialects (string ids, namespaces, edges before nodes); directed graphs
   only; the `quick-xml` parser is an optional dependency, enabled only by
   this feature
+- **Constraint classification & auto-dispatch** (`Graph::classify_constraints`,
+  `auto_from_node_link_json` / `auto_from_graphml`, issue #7) — detect whether
+  an imported structure is a strict multitree, a DAG with diamonds, or
+  cyclic (with witnesses), and build under the loosest constraints that
+  accept it
 - **Modularity score** (`modularity`, module `community`) — Newman-Girvan Q of
   a user partition on the undirected projection (networkx semantics);
   the objective maximized by the detectors below

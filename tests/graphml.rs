@@ -301,3 +301,80 @@ fn graphml_custom_payload() {
     assert_eq!(rec.label, "ex");
     assert!(g.has_child(0, 1));
 }
+
+// ─── Auto-dispatched GraphML import (issue #7) ──────────────────────────────
+
+use mirt_core::AutoImport;
+use mirt_core::io::auto_from_graphml;
+
+#[test]
+fn auto_graphml_multitree_dispatches_to_multitree() {
+    let xml = r#"<graphml><graph edgedefault="directed">
+        <node id="a"/><node id="b"/><node id="c"/>
+        <edge source="a" target="b"/>
+        <edge source="a" target="c"/>
+    </graph></graphml>"#;
+    match auto_from_graphml::<Node, (), i64>(xml, node_from_graphml).expect("auto import") {
+        AutoImport::Multitree(g) => {
+            assert_eq!(g.all_ids().len(), 3);
+            assert!(g.has_child(0, 1)); // a -> b (declaration order ids)
+            assert!(g.has_child(0, 2)); // a -> c
+        }
+        other => panic!("expected Multitree, got {other:?}"),
+    }
+}
+
+#[test]
+fn auto_graphml_diamond_dispatches_to_dag() {
+    let xml = r#"<graphml><graph edgedefault="directed">
+        <node id="a"/><node id="b"/><node id="c"/><node id="d"/>
+        <edge source="a" target="b"/>
+        <edge source="a" target="c"/>
+        <edge source="b" target="d"/>
+        <edge source="c" target="d"/>
+    </graph></graphml>"#;
+    match auto_from_graphml::<Node, (), i64>(xml, node_from_graphml).expect("auto import") {
+        AutoImport::Dag(g) => {
+            assert_eq!(g.all_ids().len(), 4);
+            assert!(g.has_child(1, 3)); // b -> d
+            assert!(g.has_child(2, 3)); // c -> d
+        }
+        other => panic!("expected Dag, got {other:?}"),
+    }
+}
+
+#[test]
+fn auto_graphml_cycle_returns_witness_sequential_ids() {
+    let xml = r#"<graphml><graph edgedefault="directed">
+        <node id="a"/><node id="b"/><node id="c"/>
+        <edge source="a" target="b"/>
+        <edge source="b" target="c"/>
+        <edge source="c" target="a"/>
+    </graph></graphml>"#;
+    match auto_from_graphml::<Node, (), i64>(xml, node_from_graphml).expect("auto import") {
+        AutoImport::Cyclic { cycle } => {
+            assert_eq!(cycle.len(), 3);
+            // witness in sequential internal ids (declaration order):
+            // a=0, b=1, c=2; input links (0,1), (1,2), (2,0)
+            let links: std::collections::HashSet<(i64, i64)> =
+                [(0, 1), (1, 2), (2, 0)].into_iter().collect();
+            for w in cycle.windows(2) {
+                assert!(links.contains(&(w[0], w[1])), "bad witness step");
+            }
+            assert!(links.contains(&(*cycle.last().unwrap(), cycle[0])));
+        }
+        other => panic!("expected Cyclic, got {other:?}"),
+    }
+}
+
+#[test]
+fn auto_graphml_undeclared_endpoint_still_rejected() {
+    // classification tolerates the undeclared endpoint (fresh id), but the
+    // selected reader must still reject it with UnknownEndpoint
+    let xml = r#"<graphml><graph edgedefault="directed">
+        <node id="a"/>
+        <edge source="a" target="ghost"/>
+    </graph></graphml>"#;
+    let err = auto_from_graphml::<Node, (), i64>(xml, node_from_graphml).unwrap_err();
+    assert!(matches!(err, GraphMlError::UnknownEndpoint(ref id) if id == "ghost"));
+}

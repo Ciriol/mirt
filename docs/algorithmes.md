@@ -133,6 +133,27 @@ autres nœuds *vers* le nœud — défaut networkx pour les graphes orientés) :
   à l'import ; le derive `Deserialize` brut reste non validé pour
   compatibilité (note de sécurité sur `Graph`).
 
+## Classification de contraintes & dispatch auto (issue #7)
+
+- `Graph::classify_constraints()` → `ConstraintClass` : classifie la
+  structure d'un graphe (y compris incohérent / non validé — lit
+  l'adjacence payload) :
+  - `Multitree` : ni cycle ni diamant (invariants stricts satisfaits) ;
+  - `Dag { diamond: (a, b) }` : acyclique mais avec diamant — témoin :
+    paire à deux chemins distincts (règle des ancêtres disjoints, même
+    règle que `link_weighted`, ensembles ancêtres-ou-soi en ordre
+    topologique) ;
+  - `Cyclic { cycle }` : cycle orienté (hors périmètre mirt) — témoin :
+    cycle en ordre de liens (Kahn + marche de parents, segment inversé).
+  Déterministe (ids croissants). Cross-validé contre la validation
+  existante sur DAGs aléatoires seedés.
+- `auto_from_node_link_json` / `auto_from_graphml` (module `io`, features
+  respectives) → `AutoImport` : classifie la structure importée puis
+  construit sous les **contraintes les plus larges qui l'acceptent**
+  (`Multitree` ou `Dag`) ; une entrée cyclique retourne le cycle témoin
+  sans construire de graphe (le routage effectif vers petgraph reste le
+  suivi de l'issue #7).
+
 ## Énumération & transformations (module `model`)
 
 - `count_paths(from, to)` : nombre de chemins dirigés distincts, comptage

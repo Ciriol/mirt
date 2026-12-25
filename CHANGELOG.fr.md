@@ -37,6 +37,23 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
     connu).
 
 ### Added
+- *(model)* `Graph::classify_constraints()` + `ConstraintClass` —
+  classification structurelle des contraintes (issue #7, volet « detect ») :
+  dit si la structure d'un graphe satisfait les invariants stricts
+  `Multitree`, seulement `Dag` (acyclique avec diamants), ou contient un
+  cycle orienté (hors périmètre mirt) — chacun avec un **témoin** (paire
+  diamant à deux chemins distincts, ou cycle en ordre de liens).
+  Déterministe ; lit l'adjacence payload donc fonctionne sur données
+  incohérentes/non validées. Détection de cycle par Kahn + extraction de
+  témoin par marche de parents ; détection de diamant par la règle des
+  ancêtres disjoints (même règle que `link_weighted`), cross-validée contre
+  la validation existante sur 270 DAGs aléatoires seedés.
+- *(io)* `auto_from_node_link_json` / `auto_from_graphml` + `AutoImport` —
+  readers à dispatch automatique (issue #7, « detect + dispatch ») :
+  classifient la structure importée puis construisent sous les
+  **contraintes les plus larges qui l'acceptent** (`Multitree` ou `Dag`) ;
+  une entrée cyclique retourne le cycle témoin sans construire de graphe
+  (le routage vers petgraph reste le suivi).
 - *(model)* `intersection(other)` + `difference(other)` — complète la
   famille d'opérations ensemblistes (A7) aux côtés de `union` : nœuds/liens
   communs (payloads et poids clonés depuis `self`) et self-moins(other)

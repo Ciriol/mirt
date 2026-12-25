@@ -1469,3 +1469,159 @@ fn set_operations_partition_random_dags() {
         }
     }
 }
+
+// ─── Constraint classification (issue #7, "detect" part) ────────────────────
+
+use mirt_core::ConstraintClass;
+
+#[test]
+fn classify_multitree_structures() {
+    // total chain
+    let g = dag_with(&[(1, 2), (2, 3), (3, 4)], 4);
+    assert_eq!(g.classify_constraints(), ConstraintClass::Multitree);
+    // valid multitree with a cross link (multi-parent, disjoint ancestors)
+    let g = p1_graph();
+    assert_eq!(g.classify_constraints(), ConstraintClass::Multitree);
+    // empty and singleton
+    let empty: Graph<Dag> = Graph::new();
+    assert_eq!(empty.classify_constraints(), ConstraintClass::Multitree);
+    let single = dag_with(&[], 1);
+    assert_eq!(single.classify_constraints(), ConstraintClass::Multitree);
+}
+
+#[test]
+fn classify_diamond_with_witness() {
+    // 1 -> {2,3} -> 4
+    let g = dag_with(&[(1, 2), (1, 3), (2, 4), (3, 4)], 4);
+    match g.classify_constraints() {
+        ConstraintClass::Dag { diamond: (a, b) } => {
+            assert!(g.is_ancestor(a, b));
+            assert!(
+                g.count_paths(a, b) >= 2,
+                "witness ({a},{b}) must be a real diamond"
+            );
+        }
+        other => panic!("expected Dag, got {other:?}"),
+    }
+    // parent-ancestor diamond: 1->2, 1->3, 2->3 (direct path + via 2)
+    let g = dag_with(&[(1, 2), (1, 3), (2, 3)], 3);
+    match g.classify_constraints() {
+        ConstraintClass::Dag { diamond: (a, b) } => {
+            assert!(g.count_paths(a, b) >= 2, "witness must be a real diamond");
+        }
+        other => panic!("expected Dag, got {other:?}"),
+    }
+}
+
+/// Asserts a cycle witness is real: every consecutive pair (and
+/// last->first) must be an actual link of the graph.
+fn assert_valid_cycle_witness(g: &Graph<Dag>, cycle: &[NodeId]) {
+    assert!(!cycle.is_empty());
+    for w in cycle.windows(2) {
+        assert!(
+            g.has_child(w[0], w[1]),
+            "witness step {} -> {} must be a real link",
+            w[0],
+            w[1]
+        );
+    }
+    assert!(
+        g.has_child(*cycle.last().unwrap(), cycle[0]),
+        "witness must close the loop"
+    );
+}
+
+#[test]
+fn classify_cycle_with_witness() {
+    // Incoherent (cyclic) graph built by direct payload mutation — the
+    // documented use case for classification (unvalidated data).
+    let mut g = dag_with(&[(1, 2), (2, 3)], 3);
+    g.get_mut(3).unwrap().add_child(1); // 3 -> 1 closes the cycle 1->2->3->1
+    match g.classify_constraints() {
+        ConstraintClass::Cyclic { cycle } => {
+            assert_valid_cycle_witness(&g, &cycle);
+            assert_eq!(cycle.len(), 3);
+        }
+        other => panic!("expected Cyclic, got {other:?}"),
+    }
+}
+
+#[test]
+fn classify_self_loop() {
+    let mut g = dag_with(&[], 1);
+    g.get_mut(1).unwrap().add_child(1); // 1 -> 1
+    match g.classify_constraints() {
+        ConstraintClass::Cyclic { cycle } => {
+            assert_eq!(cycle, vec![1]);
+        }
+        other => panic!("expected Cyclic, got {other:?}"),
+    }
+}
+
+#[test]
+fn classify_deterministic() {
+    let g = dag_with(&[(1, 2), (1, 3), (2, 4), (3, 4)], 4);
+    assert_eq!(g.classify_constraints(), g.classify_constraints());
+}
+
+#[test]
+fn classify_random_multitrees_are_multitree() {
+    for seed in 1..=20u64 {
+        let g = mirt_core::random::random_multitree::<i64>(12, 0.3, seed);
+        assert_eq!(
+            g.classify_constraints(),
+            ConstraintClass::Multitree,
+            "seed {seed}: a valid multitree must classify as Multitree"
+        );
+    }
+}
+
+/// Cross-check classification against the existing link validation:
+/// classified Multitree must rebuild under Multitree constraints;
+/// classified Dag (diamond) must FAIL Multitree construction; the diamond
+/// witness must be a real diamond (count_paths >= 2).
+#[test]
+fn classify_random_dags_agrees_with_validation() {
+    for seed in 1..=30u64 {
+        for n in 2..=10usize {
+            let g = random_dag::<i64>(n, 0.4, seed * 100 + n as u64);
+            let mut links: Vec<(NodeId, NodeId)> = g.weights().keys().copied().collect();
+            links.sort_unstable();
+            match g.classify_constraints() {
+                ConstraintClass::Cyclic { .. } => {
+                    panic!("random_dag is acyclic by construction (seed {seed} n {n})")
+                }
+                ConstraintClass::Multitree => {
+                    let mut m: Graph<Multitree> = Graph::new();
+                    for id in g.all_ids() {
+                        m.add_node(node(id, "n"));
+                    }
+                    for (a, b) in &links {
+                        m.link(*a, *b).expect("classified Multitree must rebuild");
+                    }
+                }
+                ConstraintClass::Dag { diamond: (a, b) } => {
+                    assert!(
+                        g.count_paths(a, b) >= 2,
+                        "witness ({a},{b}) must be a real diamond"
+                    );
+                    let mut m: Graph<Multitree> = Graph::new();
+                    for id in g.all_ids() {
+                        m.add_node(node(id, "n"));
+                    }
+                    let mut rejected = false;
+                    for (x, y) in &links {
+                        if m.link(*x, *y).is_err() {
+                            rejected = true;
+                            break;
+                        }
+                    }
+                    assert!(
+                        rejected,
+                        "classified Dag (seed {seed} n {n}) must fail Multitree construction"
+                    );
+                }
+            }
+        }
+    }
+}
