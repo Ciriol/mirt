@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- *(ci)* **Issue #4 — RUSTSEC-2026-0192 resolved**: the TUI snapshot glyph
+  rendering (`examples/tui.rs`) migrated from `ab_glyph` to **skrifa**
+  (Google Fonts « fontations », RustSec's recommended alternative; its
+  read-fonts parser has no ttf-parser in the chain). `ttf-parser` is no
+  longer in the dependency tree and `cargo audit` is clean. Glyph outlines
+  are rasterized by a small custom non-zero-winding scanline pen with 4x
+  vertical supersampling (~200 lines in the example); snapshot output
+  verified visually equivalent to the ab_glyph rendering (same glyph
+  positions, ~1% pixel differences on anti-aliased edges only).
 - *(date)* **BREAKING** — the `time` dependency is now **opt-in** behind
   the new `dates` feature (`dates = ["dep:time"]`), aligning the
   dependency model with petgraph's (minimal pure-runtime core, everything

@@ -213,6 +213,215 @@ fn rgb_fg(c: Color) -> (u8, u8, u8) {
 }
 
 /// Render one frame on a TestBackend and save it as a PNG (headless, CI-friendly).
+/// Glyph outline collector for skrifa: receives path commands and flattens
+/// quadratic/cubic beziers into polylines. Coordinates are font coords
+/// (y-up, pixels at the requested ppem, origin at the glyph baseline).
+struct FlattenPen {
+    contours: Vec<Vec<(f32, f32)>>,
+    current: Vec<(f32, f32)>,
+    pos: (f32, f32),
+}
+
+impl FlattenPen {
+    fn new() -> Self {
+        FlattenPen {
+            contours: Vec::new(),
+            current: Vec::new(),
+            pos: (0.0, 0.0),
+        }
+    }
+
+    fn flush(&mut self) {
+        if self.current.len() >= 2 {
+            self.contours.push(std::mem::take(&mut self.current));
+        } else {
+            self.current.clear();
+        }
+    }
+
+    fn flatten_quad(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        let (x0, y0) = self.pos;
+        let approx_len = (x0 - cx).hypot(y0 - cy) + (cx - x).hypot(cy - y);
+        let n = (approx_len.ceil() as usize).clamp(2, 32);
+        for i in 1..=n {
+            let t = i as f32 / n as f32;
+            let mt = 1.0 - t;
+            self.current.push((
+                mt * mt * x0 + 2.0 * mt * t * cx + t * t * x,
+                mt * mt * y0 + 2.0 * mt * t * cy + t * t * y,
+            ));
+        }
+        self.pos = (x, y);
+    }
+
+    fn flatten_cubic(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        let (x0, y0) = self.pos;
+        let approx_len =
+            (x0 - cx0).hypot(y0 - cy0) + (cx0 - cx1).hypot(cy0 - cy1) + (cx1 - x).hypot(cy1 - y);
+        let n = (approx_len.ceil() as usize).clamp(2, 32);
+        for i in 1..=n {
+            let t = i as f32 / n as f32;
+            let mt = 1.0 - t;
+            let (a, b, c, d) = (mt * mt * mt, 3.0 * mt * mt * t, 3.0 * mt * t * t, t * t * t);
+            self.current.push((
+                a * x0 + b * cx0 + c * cx1 + d * x,
+                a * y0 + b * cy0 + c * cy1 + d * y,
+            ));
+        }
+        self.pos = (x, y);
+    }
+}
+
+impl skrifa::outline::OutlinePen for FlattenPen {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.flush();
+        self.pos = (x, y);
+        self.current.push((x, y));
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.pos = (x, y);
+        self.current.push((x, y));
+    }
+
+    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+        self.flatten_quad(cx0, cy0, x, y);
+    }
+
+    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        self.flatten_cubic(cx0, cy0, cx1, cy1, x, y);
+    }
+
+    fn close(&mut self) {
+        self.flush();
+    }
+}
+
+/// Rasterizes flattened glyph contours into the image with a non-zero
+/// winding scanline fill and 4x vertical supersampling (anti-aliasing).
+/// `base_x`/`base_y` place the glyph baseline in image coords (y-down).
+#[allow(clippy::too_many_arguments)]
+fn rasterize_glyph(
+    contours: &[Vec<(f32, f32)>],
+    img: &mut image::RgbaImage,
+    base_x: i32,
+    base_y: i32,
+    color: (u8, u8, u8),
+) {
+    const SS: i32 = 4; // vertical supersampling factor
+    // Edges in image coords (y-down): y_img = base_y - y_font.
+    let mut edges: Vec<(f32, f32, f32, f32)> = Vec::new();
+    for c in contours {
+        for w in c.windows(2) {
+            edges.push((
+                base_x as f32 + w[0].0,
+                base_y as f32 - w[0].1,
+                base_x as f32 + w[1].0,
+                base_y as f32 - w[1].1,
+            ));
+        }
+        if c.len() >= 2 {
+            let (first, last) = (c[0], c[c.len() - 1]);
+            edges.push((
+                base_x as f32 + last.0,
+                base_y as f32 - last.1,
+                base_x as f32 + first.0,
+                base_y as f32 - first.1,
+            ));
+        }
+    }
+    if edges.is_empty() {
+        return;
+    }
+    let min_x = edges
+        .iter()
+        .map(|e| e.0.min(e.2))
+        .fold(f32::INFINITY, f32::min)
+        .floor() as i32;
+    let max_x = edges
+        .iter()
+        .map(|e| e.0.max(e.2))
+        .fold(f32::NEG_INFINITY, f32::max)
+        .ceil() as i32;
+    let min_y = edges
+        .iter()
+        .map(|e| e.1.min(e.3))
+        .fold(f32::INFINITY, f32::min)
+        .floor() as i32;
+    let max_y = edges
+        .iter()
+        .map(|e| e.1.max(e.3))
+        .fold(f32::NEG_INFINITY, f32::max)
+        .ceil() as i32;
+    let (fr, fg, fb) = color;
+
+    for py in min_y..max_y {
+        if py < 0 || py as u32 >= img.height() {
+            continue;
+        }
+        let width = (max_x - min_x + 1).max(0) as usize;
+        let mut cov = vec![0.0f32; width];
+        for s in 0..SS {
+            let y_sample = py as f32 + (s as f32 + 0.5) / SS as f32;
+            // Intersections of this subscanline with all edges, with the
+            // winding direction (semi-open interval avoids double counts
+            // at vertices).
+            let mut xs: Vec<(f32, i32)> = Vec::new();
+            for &(x0, y0, x1, y1) in &edges {
+                if y0 == y1 {
+                    continue;
+                }
+                let (lo, hi) = if y0 < y1 { (y0, y1) } else { (y1, y0) };
+                if y_sample >= lo && y_sample < hi {
+                    let t = (y_sample - y0) / (y1 - y0);
+                    let dir = if y1 > y0 { 1 } else { -1 };
+                    xs.push((x0 + t * (x1 - x0), dir));
+                }
+            }
+            xs.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+            // Non-zero winding sweep: fill spans where winding != 0.
+            let mut winding: i32 = 0;
+            let mut span_start = 0.0f32;
+            for &(x, dir) in &xs {
+                let prev = winding;
+                winding += dir;
+                if prev == 0 && winding != 0 {
+                    span_start = x;
+                } else if prev != 0 && winding == 0 && x > span_start {
+                    // Add partial coverage of [span_start, x] to each pixel.
+                    let px_start = span_start.floor() as i32;
+                    let px_end = x.ceil() as i32;
+                    for px in px_start..px_end {
+                        let overlap = (x.min(px as f32 + 1.0) - span_start.max(px as f32)).max(0.0);
+                        if overlap > 0.0 {
+                            let idx = (px - min_x) as usize;
+                            if idx < cov.len() {
+                                cov[idx] += overlap / SS as f32;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Blend the accumulated coverage into the image.
+        for (i, c) in cov.iter().enumerate() {
+            if *c <= 0.0 {
+                continue;
+            }
+            let px = min_x + i as i32;
+            if px < 0 || px as u32 >= img.width() {
+                continue;
+            }
+            let a = (*c * 255.0).min(255.0) as u32;
+            let p = img.get_pixel_mut(px as u32, py as u32);
+            let inv = 255 - a;
+            p.0[0] = ((fr as u32 * a + p.0[0] as u32 * inv) / 255) as u8;
+            p.0[1] = ((fg as u32 * a + p.0[1] as u32 * inv) / 255) as u8;
+            p.0[2] = ((fb as u32 * a + p.0[2] as u32 * inv) / 255) as u8;
+        }
+    }
+}
+
 fn shot(app: &App, path: &str) -> Result<(), Box<dyn std::error::Error>> {
     let backend = ratatui::backend::TestBackend::new(100, 30);
     let mut terminal = Terminal::new(backend)?;
@@ -252,8 +461,11 @@ fn shot(app: &App, path: &str) -> Result<(), Box<dyn std::error::Error>> {
     ];
     let font_data = candidates.iter().find_map(|p| std::fs::read(p).ok());
     if let Some(data) = font_data {
-        use ab_glyph::{Font, FontRef, PxScale, point};
-        let font = FontRef::try_from_slice(&data).map_err(|_| "bad font")?;
+        use skrifa::outline::DrawSettings;
+        use skrifa::prelude::*;
+        let font = FontRef::new(data.as_slice()).map_err(|_| "bad font")?;
+        let charmap = font.charmap();
+        let outlines = font.outline_glyphs();
         for y in 0..h {
             for x in 0..w {
                 let cell = &buf[(x, y)];
@@ -261,34 +473,26 @@ fn shot(app: &App, path: &str) -> Result<(), Box<dyn std::error::Error>> {
                 if ch_ == ' ' {
                     continue;
                 }
+                let Some(glyph_id) = charmap.map(ch_) else {
+                    continue;
+                };
+                let Some(glyph) = outlines.get(glyph_id) else {
+                    continue;
+                };
                 let (fr, fg, fb) = rgb_fg(cell.fg);
-                let glyph = font.glyph_id(ch_).with_scale_and_position(
-                    PxScale::from(13.0),
-                    point(x as f32 * cw as f32, y as f32 * ch as f32 + 13.0),
-                );
-                if let Some(outlined) = font.outline_glyph(glyph) {
-                    let bounds = outlined.px_bounds();
-                    outlined.draw(|gx, gy, v| {
-                        let px = bounds.min.x as i32 + gx as i32;
-                        let py = bounds.min.y as i32 + gy as i32;
-                        if v > 0.0
-                            && px >= 0
-                            && py >= 0
-                            && (px as u32) < img.width()
-                            && (py as u32) < img.height()
-                        {
-                            let a = (v * 255.0) as u8;
-                            let p = img.get_pixel_mut(px as u32, py as u32);
-                            let inv = 255 - a;
-                            p.0[0] =
-                                ((fr as u32 * a as u32 + p.0[0] as u32 * inv as u32) / 255) as u8;
-                            p.0[1] =
-                                ((fg as u32 * a as u32 + p.0[1] as u32 * inv as u32) / 255) as u8;
-                            p.0[2] =
-                                ((fb as u32 * a as u32 + p.0[2] as u32 * inv as u32) / 255) as u8;
-                        }
-                    });
+                let mut pen = FlattenPen::new();
+                let settings = DrawSettings::unhinted(Size::new(13.0), LocationRef::default());
+                if glyph.draw(settings, &mut pen).is_err() {
+                    continue;
                 }
+                pen.flush();
+                rasterize_glyph(
+                    &pen.contours,
+                    &mut img,
+                    x as i32 * cw as i32,
+                    y as i32 * ch as i32 + 13,
+                    (fr, fg, fb),
+                );
             }
         }
     }
