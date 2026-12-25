@@ -73,7 +73,13 @@ crossterm = "0.29"
 # would pull the whole AV1 chain (ravif -> rav1e -> paste, RUSTSEC-2024-0436
 # "unmaintained") for codecs we never use.
 image = { version = "0.25", default-features = false, features = ["png"] }
-ab_glyph = "0.2"
+# TUI snapshot glyph rendering (examples/tui.rs). Migrated from ab_glyph
+# (issue #4, RUSTSEC-2026-0192 unmaintained ttf-parser): skrifa (Google
+# Fonts « fontations ») parses fonts with its own read-fonts crate — no
+# ttf-parser in the chain. Glyph outlines are rasterized by a small custom
+# scanline pen in examples/tui.rs (skrifa emits outlines, not bitmaps).
+# default-features = false + std: no autohint_shaping, minimal deps.
+skrifa = { version = "0.50", default-features = false, features = ["std"] }
 
 [[example]]
 name = "genealogy"
