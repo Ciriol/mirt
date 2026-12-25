@@ -9,6 +9,8 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ## [Unreleased]
 
+## [0.17.0] — 2026-12-25
+
 ### Modifié
 - *(ci)* **Issue #4 — RUSTSEC-2026-0192 résolu** : le rendu des glyphes des
   snapshots TUI (`examples/tui.rs`) a migré d'`ab_glyph` vers **skrifa**

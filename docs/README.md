@@ -2,7 +2,7 @@
 
 > 🇫🇷 **Français** · 🇬🇧 [English README](../README.md) · [Wiki bilingue](https://github.com/Ciriol/mirt/wiki)
 
-**mirt-core** (v0.16.0) est une bibliothèque Rust pour **multitrees à
+**mirt-core** (v0.17.0) est une bibliothèque Rust pour **multitrees à
 contraintes** : un DAG dont le sous-graphe atteignable depuis chaque sommet
 induit un arbre — pas de cycles, pas de « diamants », un unique chemin dirigé
 entre deux nœuds comparables (Furnas & Zacks, CHI'94 ; Kirsh, CHI'94).
@@ -26,6 +26,19 @@ longue correspondance de préfixe par descente d'arbre, helpers de données :
 betweenness** (`betweenness_centrality`, Brandes O(V·E)) et **score de
 modularité** (`modularity`, module `community`, projection non orientée) —
 lacunes comblées du comparatif bibliothèques du 2026-12-21 (roadmaps).
+
+Depuis v0.17.0 : **plan d'intégration jgrapht-rs phases 1–5** — module
+`centrality` (closeness/harmonique/degrés), module `structure` (k-core,
+clustering, transitivity), détection de communautés (label propagation +
+Louvain), énumération & transformations (`count_paths`,
+`all_topological_sorts`, `is_antichain`, `contract_nodes`, `union`,
+`intersection`, `difference`), paire de Dilworth (`max_antichain` /
+`min_chain_cover`), **readers** node-link JSON et GraphML (features
+opt-in), **classifieur de contraintes** (`classify_constraints`) et
+**imports routés** (`auto_from_*` / `routed_from_*`, cycliques vers
+petgraph — issue #7 close) ; **`time` passe en opt-in** derrière la
+feature `dates` (BREAKING : arbre de dépendances par défaut 21 → 17
+crates) ; rendu TUI migré vers **skrifa** (RUSTSEC-2026-0192 résolu).
 
 ## Sommaire
 
