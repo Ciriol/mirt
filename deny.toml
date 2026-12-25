@@ -20,13 +20,14 @@ all-features = true
 ignore = []
 
 [licenses]
+# Strict allow-list (issue #3, maintainer arbitration 2026-12-24): only
+# licenses actually encountered in the dependency tree are allowed.
+# The previously listed "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause",
+# "BSD-3-Clause" and "ISC" were never encountered and have been removed;
+# any future dependency under those licenses must be added here explicitly.
 allow = [
     "MIT",
     "Apache-2.0",
-    "Apache-2.0 WITH LLVM-exception",
-    "BSD-2-Clause",
-    "BSD-3-Clause",
-    "ISC",
     "Unicode-3.0",
     "Zlib",
 ]
@@ -36,3 +37,13 @@ unused-allowed-license = "warn"
 multiple-versions = "warn"
 wildcards = "deny"
 highlight = "all"
+# Issue #3 (maintainer arbitration 2026-12-24): the foldhash 0.1/0.2 and
+# hashbrown 0.15/0.17 duplicates are inherent to petgraph 0.8.3, which pins
+# hashbrown ^0.15 while indexmap 2.15 / ratatui use hashbrown 0.17 — not
+# fixable without an upstream petgraph release. One version of each pair is
+# skipped (with justification, per AGENTS.md) so current CI noise disappears
+# while FUTURE duplicates of these crates are still detected.
+skip = [
+    "foldhash@0.1.5",
+    "hashbrown@0.15.5",
+]
