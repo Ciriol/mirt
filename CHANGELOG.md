@@ -33,6 +33,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Also unblocks a future `no_std` core (`time` was the known blocker).
 
 ### Added
+- *(model)* `Graph::classify_constraints()` + `ConstraintClass` — structural
+  constraint classification (issue #7, "detect" part): tells whether a
+  graph's structure satisfies the strict `Multitree` invariants, only `Dag`
+  (acyclic with diamonds), or contains a directed cycle (outside mirt's
+  perimeter) — each with a **witness** (diamond pair with two distinct
+  paths, or a cycle in link order). Deterministic; reads the payload
+  adjacency so it works on incoherent/unvalidated data. Cycle detection via
+  Kahn + parent-walk witness extraction; diamond detection via the
+  disjoint-ancestor rule (same rule as `link_weighted`), cross-validated
+  against the existing validation on 270 seeded random DAGs.
+- *(io)* `auto_from_node_link_json` / `auto_from_graphml` + `AutoImport` —
+  auto-dispatched readers (issue #7, "detect + dispatch"): classify the
+  imported structure first, then build under the **loosest constraints that
+  accept it** (`Multitree` or `Dag`); cyclic input returns the witness cycle
+  without building a graph (routing to petgraph remains the follow-up).
 - *(model)* `intersection(other)` + `difference(other)` — completes the
   set-operation family (A7) alongside `union`: common nodes/links (payloads
   and weights cloned from `self`) and self-minus-other (pendant links

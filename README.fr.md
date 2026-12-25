@@ -68,6 +68,11 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   réels (ids string, namespaces, edges avant les nodes) ; graphes dirigés
   uniquement ; le parser `quick-xml` est une dépendance optionnelle,
   activée uniquement par cette feature
+- **Classification de contraintes & dispatch auto**
+  (`Graph::classify_constraints`, `auto_from_node_link_json` /
+  `auto_from_graphml`, issue #7) — détecte si une structure importée est un
+  multitree strict, un DAG à diamants, ou cyclique (avec témoins), et
+  construit sous les contraintes les plus larges qui l'acceptent
 - **Score de modularité** (`modularity`, module `community`) — Q de
   Newman-Girvan d'une partition sur la projection non orientée (sémantique
   networkx) ; objectif maximisé par les détecteurs ci-dessous

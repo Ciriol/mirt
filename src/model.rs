@@ -267,6 +267,32 @@ pub enum ContractError<Ix: IndexType = i64> {
     InvalidLink(#[from] LinkError<Ix>),
 }
 
+/// Outcome of structural constraint classification (see
+/// [`Graph::classify_constraints`]): which constraint set the graph's
+/// structure satisfies, with a witness when it satisfies none strictly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConstraintClass<Ix: IndexType = i64> {
+    /// No directed cycle and no diamond (two distinct directed paths
+    /// between the same pair of nodes): the structure satisfies the
+    /// strict [`Multitree`] constraints.
+    Multitree,
+    /// Acyclic, but contains at least one diamond: the structure
+    /// satisfies [`crate::constraints::Dag`] constraints only.
+    Dag {
+        /// Witness: a pair `(a, b)` with two distinct directed paths
+        /// from `a` to `b` (the smallest such pair found, deterministically).
+        diamond: (Ix, Ix),
+    },
+    /// Contains a directed cycle: outside mirt's perimeter by design
+    /// (route the data to a general graph library, e.g. petgraph —
+    /// issue #7).
+    Cyclic {
+        /// Witness: the nodes of one detected cycle, in link order
+        /// (`cycle[i] -> cycle[i+1]`, and `cycle[last] -> cycle[0]`).
+        cycle: Vec<Ix>,
+    },
+}
+
 /// Error returned by [`Graph::union`].
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[non_exhaustive]
@@ -845,6 +871,42 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             chains.push(chain);
         }
         chains
+    }
+
+    /// Classifies the graph's structure against the constraint sets: which
+    /// of [`Multitree`] / [`crate::constraints::Dag`] the structure satisfies, or whether it
+    /// contains a directed cycle (outside mirt's perimeter).
+    ///
+    /// Returns a [`ConstraintClass`] with a **witness** when the strict
+    /// multitree invariants do not hold: the diamond pair `(a, b)` with two
+    /// distinct paths `a -> b`, or one detected cycle in link order. The
+    /// classification is deterministic (ascending id order).
+    ///
+    /// On a graph built through the validated API the result always matches
+    /// the graph's own constraint parameter `C`; the method is meant for
+    /// **imported / deserialized / otherwise unvalidated** data, to choose
+    /// the right `Graph<C>` type — see also the auto-dispatched readers
+    /// (`auto_from_node_link_json`, `auto_from_graphml`, feature-gated in
+    /// the `io` module).
+    ///
+    /// Complexity: `O(n + e)` for the cycle check, plus the diamond check
+    /// (ancestor sets in topological order + pairwise parent intersections,
+    /// `O(Σ k_x² · |anc|)` over multi-parent nodes `x`).
+    #[must_use]
+    pub fn classify_constraints(&self) -> ConstraintClass<Ix> {
+        // Links are read from the payload adjacency (NodeData::children),
+        // the structure actually carried by the nodes — consistent with
+        // to_graphml / has_child, and meaningful on incoherent graphs
+        // (e.g. hand-mutated or unvalidated imports) where the weights
+        // table may diverge from the adjacency.
+        let nodes: Vec<Ix> = self.nodes().keys().copied().collect();
+        let mut links: Vec<(Ix, Ix)> = Vec::new();
+        for (&id, n) in self.nodes() {
+            for &c in n.children() {
+                links.push((id, c));
+            }
+        }
+        classify_structure(&nodes, &links)
     }
 
     /// All directed paths from `a` to `b` (each path is a list of node ids
@@ -2809,6 +2871,167 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
             }
         }
     }
+}
+
+/// Structural constraint classification over a raw node/link list:
+/// which constraint set the structure satisfies, with a witness when it
+/// does not satisfy the strict multitree invariants.
+///
+/// Tolerates incoherent inputs (link endpoints outside the declared node
+/// list are added to the node set; duplicate links are deduplicated).
+/// Deterministic: nodes, parents and children are processed in ascending
+/// id order, so the returned witnesses are stable across runs.
+///
+/// Algorithm:
+/// 1. **Cycle** — Kahn's topological sort; if nodes remain, each remaining
+///    node has a remaining parent (Kahn invariant), so walking up parents
+///    from the smallest remaining node must loop: the loop, reversed,
+///    is a witness cycle in link order.
+/// 2. **Diamond** (acyclic only) — the disjoint-ancestor rule used by
+///    [`Graph::link_weighted`]: a diamond exists iff some node `x` has two
+///    parents `p1 != p2` whose ancestor-OR-self sets intersect; any common
+///    element `a` gives two distinct paths `a -> x` (via `p1` and via
+///    `p2`). Ancestor sets are computed in topological order.
+/// 3. Otherwise the structure is a strict multitree.
+pub(crate) fn classify_structure<Ix: IndexType>(
+    nodes: &[Ix],
+    links: &[(Ix, Ix)],
+) -> ConstraintClass<Ix> {
+    // Node set: declared nodes + link endpoints (tolerates incoherent input).
+    let mut ids: Vec<Ix> = nodes.to_vec();
+    for &(a, b) in links {
+        ids.push(a);
+        ids.push(b);
+    }
+    ids.sort_unstable();
+    ids.dedup();
+
+    // Adjacency, sorted and deduplicated (determinism).
+    let mut children: HashMap<Ix, Vec<Ix>> = ids.iter().map(|&id| (id, Vec::new())).collect();
+    let mut parents: HashMap<Ix, Vec<Ix>> = ids.iter().map(|&id| (id, Vec::new())).collect();
+    for &(a, b) in links {
+        if let Some(v) = children.get_mut(&a) {
+            v.push(b);
+        }
+        if let Some(v) = parents.get_mut(&b) {
+            v.push(a);
+        }
+    }
+    for v in children.values_mut() {
+        v.sort_unstable();
+        v.dedup();
+    }
+    for v in parents.values_mut() {
+        v.sort_unstable();
+        v.dedup();
+    }
+
+    // 1. Cycle detection (Kahn). `topo` collects the processing order.
+    let mut indeg: HashMap<Ix, usize> = ids
+        .iter()
+        .map(|&id| {
+            let d = parents.get(&id).map_or(0, Vec::len);
+            (id, d)
+        })
+        .collect();
+    let mut queue: Vec<Ix> = ids
+        .iter()
+        .filter(|&&id| indeg.get(&id).copied().unwrap_or(0) == 0)
+        .copied()
+        .collect();
+    let mut topo: Vec<Ix> = Vec::with_capacity(ids.len());
+    let mut qi = 0;
+    while qi < queue.len() {
+        let u = queue[qi];
+        qi += 1;
+        topo.push(u);
+        if let Some(chs) = children.get(&u) {
+            for &v in chs {
+                if let Some(d) = indeg.get_mut(&v) {
+                    *d = d.saturating_sub(1);
+                    if *d == 0 {
+                        queue.push(v);
+                    }
+                }
+            }
+        }
+    }
+
+    if topo.len() < ids.len() {
+        // Cycle: every unprocessed node has an unprocessed parent (Kahn
+        // invariant), so walking up parents from the smallest unprocessed
+        // node must loop. The walked path follows parent edges (reversed
+        // links); reversing the loop segment gives the cycle in link order.
+        let remaining: HashSet<Ix> = ids
+            .iter()
+            .filter(|id| indeg.get(*id).copied().unwrap_or(0) > 0)
+            .copied()
+            .collect();
+        let start = remaining.iter().min().copied().unwrap_or(ids[0]);
+        let mut path: Vec<Ix> = Vec::new();
+        let mut pos: HashMap<Ix, usize> = HashMap::new();
+        let mut cur = start;
+        let cycle = loop {
+            if let Some(&p) = pos.get(&cur) {
+                // Loop closed: reverse the segment to get link order
+                // (walk followed parent edges, i.e. reversed links).
+                break path[p..].iter().rev().copied().collect::<Vec<Ix>>();
+            }
+            pos.insert(cur, path.len());
+            path.push(cur);
+            // Smallest remaining parent (parents are sorted). Unreachable
+            // fallback `cur` itself: the Kahn invariant guarantees a
+            // remaining parent exists for every remaining node.
+            let mut next = cur;
+            if let Some(ps) = parents.get(&cur) {
+                for &p in ps {
+                    if remaining.contains(&p) {
+                        next = p;
+                        break;
+                    }
+                }
+            }
+            cur = next;
+        };
+        return ConstraintClass::Cyclic { cycle };
+    }
+
+    // 2. Diamond detection (the graph is acyclic here). Ancestor-OR-self
+    // sets in topological order: anc[v] = {v} ∪ ⋃ parents' anc.
+    let mut anc: HashMap<Ix, HashSet<Ix>> = HashMap::new();
+    for &v in &topo {
+        let mut s = HashSet::new();
+        s.insert(v);
+        if let Some(ps) = parents.get(&v) {
+            for &p in ps {
+                if let Some(ap) = anc.get(&p) {
+                    s.extend(ap.iter().copied());
+                }
+            }
+        }
+        anc.insert(v, s);
+    }
+    // Disjoint-ancestor rule: a diamond exists iff some node has two
+    // parents whose ancestor-OR-self sets intersect.
+    for &x in &ids {
+        let Some(ps) = parents.get(&x) else {
+            continue;
+        };
+        for i in 0..ps.len() {
+            for j in (i + 1)..ps.len() {
+                let (pi, pj) = (ps[i], ps[j]);
+                let common = match (anc.get(&pi), anc.get(&pj)) {
+                    (Some(a), Some(b)) => a.intersection(b).min().copied(),
+                    _ => None,
+                };
+                if let Some(a) = common {
+                    return ConstraintClass::Dag { diamond: (a, x) };
+                }
+            }
+        }
+    }
+
+    ConstraintClass::Multitree
 }
 
 /// Kuhn's augmenting-path step for the maximum bipartite matching on the

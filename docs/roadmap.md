@@ -63,7 +63,10 @@ dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
       build/query benchmarks done in v0.10/v0.11 era — extend to more
       operations)
 - [ ] KM Phase 2 (tags, local graph view, unlinked mentions) — issue #6
-- [ ] Generalized import router (detect & dispatch) — issue #7
+- [~] Generalized import router (detect & dispatch) — issue #7. *Detect +
+      Multitree/Dag dispatch done (`Graph::classify_constraints`,
+      `auto_from_node_link_json` / `auto_from_graphml`); routing cyclic
+      data to petgraph remains*
 - [ ] Python bindings (PyO3/maturin): cost analyzed 2026-12-20, deferred —
       revisit after v1.0
 

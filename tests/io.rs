@@ -179,3 +179,80 @@ fn node_link_json_custom_payload_and_weights() {
     assert!(g.has_child(1, 2));
     assert_eq!(g.edge_weight(1, 2), Some(&0.0)); // E::default()
 }
+
+// ─── Auto-dispatched import (issue #7, detect + dispatch) ───────────────────
+
+use mirt_core::AutoImport;
+use mirt_core::io::auto_from_node_link_json;
+
+#[test]
+fn auto_json_multitree_dispatches_to_multitree() {
+    let json = r#"{
+        "nodes": [{"id": 1, "label": "a"}, {"id": 2, "label": "b"}, {"id": 3, "label": "c"}],
+        "links": [{"source": 1, "target": 2}, {"source": 1, "target": 3}]
+    }"#;
+    match auto_from_node_link_json::<Node, (), i64>(json, node).expect("auto import") {
+        AutoImport::Multitree(g) => {
+            assert_eq!(g.all_ids().len(), 3);
+            assert!(g.has_child(1, 2));
+            assert!(g.has_child(1, 3));
+            assert_eq!(g.get(1).map(|n| n.name.as_str()), Some("a"));
+        }
+        other => panic!("expected Multitree, got {other:?}"),
+    }
+}
+
+#[test]
+fn auto_json_diamond_dispatches_to_dag() {
+    let json = r#"{
+        "nodes": [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}],
+        "links": [
+            {"source": 1, "target": 2}, {"source": 1, "target": 3},
+            {"source": 2, "target": 4}, {"source": 3, "target": 4}
+        ]
+    }"#;
+    match auto_from_node_link_json::<Node, (), i64>(json, node).expect("auto import") {
+        AutoImport::Dag(g) => {
+            assert_eq!(g.all_ids().len(), 4);
+            assert!(g.has_child(2, 4));
+            assert!(g.has_child(3, 4));
+        }
+        other => panic!("expected Dag, got {other:?}"),
+    }
+}
+
+#[test]
+fn auto_json_cycle_returns_witness_no_graph() {
+    let json = r#"{
+        "nodes": [{"id": 1}, {"id": 2}, {"id": 3}],
+        "links": [
+            {"source": 1, "target": 2},
+            {"source": 2, "target": 3},
+            {"source": 3, "target": 1}
+        ]
+    }"#;
+    match auto_from_node_link_json::<Node, (), i64>(json, node).expect("auto import") {
+        AutoImport::Cyclic { cycle } => {
+            assert_eq!(cycle.len(), 3);
+            // witness steps must be real input links (incl. last -> first)
+            let links: std::collections::HashSet<(i64, i64)> =
+                [(1, 2), (2, 3), (3, 1)].into_iter().collect();
+            for w in cycle.windows(2) {
+                assert!(links.contains(&(w[0], w[1])), "bad witness step");
+            }
+            assert!(links.contains(&(*cycle.last().unwrap(), cycle[0])));
+        }
+        other => panic!("expected Cyclic, got {other:?}"),
+    }
+}
+
+#[test]
+fn auto_json_still_rejects_malformed_and_duplicates() {
+    // malformed JSON -> the underlying reader's error
+    assert!(auto_from_node_link_json::<Node, (), i64>("not json", node).is_err());
+    // duplicate node ids -> NodeLinkError::DuplicateNode (classification
+    // tolerates them, construction rejects them)
+    let json = r#"{"nodes":[{"id":1},{"id":1}],"links":[]}"#;
+    let err = auto_from_node_link_json::<Node, (), i64>(json, node).unwrap_err();
+    assert!(matches!(err, NodeLinkError::DuplicateNode(1)));
+}
