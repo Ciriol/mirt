@@ -33,6 +33,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Undirected` references, including all 64 four-node simple graphs with two
   weight modes and deterministic seeded five/six-node cases. A Criterion
   benchmark (`benches/undirected.rs`) records the validation cost.
+- *(petgraph-compat)* `Graph::try_undirected_compacted()` +
+  `CompactedUndirected` — convenience counterpart of `try_undirected()` for
+  stable ids with holes (e.g. after `remove_node`): clones the graph,
+  renumbers the copy densely to `0..n` (strict `try_compact_ids()`,
+  incoherent input refused rather than dropped), runs the same fail-closed
+  validation and returns the owned copy plus bidirectional id maps
+  (`view()`, `to_original()`, `to_compact()`, `id_map()`,
+  `compacted_graph()`). The original graph is left unchanged and error
+  witnesses stay in the original id space. Differential-tested on a holed
+  fixture against a native `Undirected` reference, plus refusal witnesses,
+  generic ids, `Clone` non-`Copy` weights and compact/empty inputs.
 
 ### Changed
 - *(ci)* **Checked-feature test matrix** — new `test / checked features`

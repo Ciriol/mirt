@@ -17,8 +17,11 @@
 //! `is_bipartite_undirected`, `min_spanning_tree`, `articulation_points`, …)
 //! must use [`Graph::try_undirected`], which validates compact ids, coherent
 //! weights/adjacencies and a simple undirected graph before returning
-//! petgraph's `UndirectedAdaptor`. Calling them directly on `&Graph` is not a
-//! verified undirected projection.
+//! petgraph's `UndirectedAdaptor`. Graphs whose stable ids contain holes
+//! (e.g. after `remove_node`) can use [`Graph::try_undirected_compacted`],
+//! which compacts a copy and maps algorithm results back to the original
+//! ids. Calling them directly on `&Graph` is not a verified undirected
+//! projection.
 //!
 //! ## Iterator order contract (determinism)
 //!
@@ -73,7 +76,7 @@
 //! assert!(has_path_connecting(&g, 1, 2, None));
 //! ```
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use petgraph::Directed;
 use petgraph::Direction;
@@ -137,7 +140,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// view has `GraphProp::EdgeType = Undirected`. Validation requires:
     ///
     /// - node ids exactly `0..n` (call [`Graph::compact_ids`] on a copy first
-    ///   when stable ids contain holes);
+    ///   when stable ids contain holes, or use
+    ///   [`Graph::try_undirected_compacted`] which does both and maps results
+    ///   back to the original ids);
     /// - coherent node ids, parent/child backlinks and weight entries,
     ///   including a weight for every link;
     /// - a simple undirected graph: no self-loop, duplicate link or pair of
@@ -179,6 +184,23 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// assert!(!is_cyclic_undirected(view));
     /// ```
     pub fn try_undirected(&self) -> Result<UndirectedAdaptor<&Self>, UndirectedError<Ix>> {
+        self.validate_undirected()?;
+        Ok(UndirectedAdaptor(self))
+    }
+
+    /// Fail-closed validation shared by [`Graph::try_undirected`] and
+    /// [`Graph::try_undirected_compacted`]: compact ids, coherence between
+    /// adjacency lists and weights, and a simple undirected graph (no
+    /// self-loop, duplicate link or reciprocal pair).
+    fn validate_undirected(&self) -> Result<(), UndirectedError<Ix>> {
+        self.check_compact_ids()?;
+        self.validate_undirected_structure()
+    }
+
+    /// Compact-ids check alone, split out so [`Graph::try_undirected_compacted`]
+    /// can validate the original (possibly holed) graph before renumbering
+    /// and keep every error witness in the original id space.
+    fn check_compact_ids(&self) -> Result<(), UndirectedError<Ix>> {
         // Check compactness before any node-indexed algorithm or allocation
         // derived from an id. Sorting is O(V log V), never O(max_id). Signed
         // negative ids sort before zero and fail here before `to_usize` wraps.
@@ -192,7 +214,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 });
             }
         }
+        Ok(())
+    }
 
+    /// Coherence, weight and simple-graph checks, independent of id
+    /// compactness: runnable on holed graphs so error witnesses stay in the
+    /// caller's id space.
+    fn validate_undirected_structure(&self) -> Result<(), UndirectedError<Ix>> {
         // Reuse the global coherence checks, but not their acyclicity step:
         // direction is meaningless for this view. In particular, a directed
         // three-cycle is a valid simple undirected triangle.
@@ -234,7 +262,147 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             }
         }
 
-        Ok(UndirectedAdaptor(self))
+        Ok(())
+    }
+}
+
+/// Owned compacted copy of a graph, backing a fail-closed undirected view
+/// when the stable ids contain holes (e.g. after [`Graph::remove_node`]) or
+/// start at any value.
+///
+/// Constructed by [`Graph::try_undirected_compacted`], which clones the
+/// graph, renumbers the copy densely to `0..n` (like [`Graph::compact_ids`])
+/// and runs the same validation as [`Graph::try_undirected`] before any
+/// petgraph algorithm can observe it. The original graph is left unchanged.
+/// Results coming back in compact ids are mapped to the original ids with
+/// [`CompactedUndirected::to_original`].
+pub struct CompactedUndirected<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType = i64> {
+    /// Compacted copy: ids exactly `0..n`, coherent and simple (validated at
+    /// construction). Never exposed mutably, so the invariant keeps holding.
+    graph: Graph<C, N, E, Ix>,
+    /// Original id -> compact id (same contract as [`Graph::compact_ids`]).
+    old_to_new: HashMap<Ix, Ix>,
+    /// Compact id (used as index) -> original id.
+    new_to_old: Vec<Ix>,
+}
+
+impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> CompactedUndirected<C, N, E, Ix> {
+    /// Returns the fail-closed undirected view over the compacted copy.
+    ///
+    /// Infallible: validation ran once at construction (see
+    /// [`Graph::try_undirected_compacted`]) and the inner graph is never
+    /// exposed mutably, so the compact-ids / coherence / simple-graph
+    /// invariant still holds. The adaptor is `Copy`: bind it once and reuse
+    /// it for several algorithms.
+    #[must_use]
+    pub fn view(&self) -> UndirectedAdaptor<&Graph<C, N, E, Ix>> {
+        UndirectedAdaptor(&self.graph)
+    }
+
+    /// Read-only access to the compacted copy (ids exactly `0..n`).
+    #[must_use]
+    pub fn compacted_graph(&self) -> &Graph<C, N, E, Ix> {
+        &self.graph
+    }
+
+    /// Original id -> compact id map, same contract as the map returned by
+    /// [`Graph::compact_ids`].
+    #[must_use]
+    pub fn id_map(&self) -> &HashMap<Ix, Ix> {
+        &self.old_to_new
+    }
+
+    /// Maps a compact id (as produced by petgraph algorithms run on
+    /// [`CompactedUndirected::view`]) back to the original id. Returns `None`
+    /// for ids outside `0..n`.
+    #[must_use]
+    pub fn to_original(&self, compact: Ix) -> Option<Ix> {
+        self.new_to_old.get(compact.to_usize()).copied()
+    }
+
+    /// Maps an original id to its compact id. Returns `None` if the id is
+    /// not in the graph.
+    #[must_use]
+    pub fn to_compact(&self, original: Ix) -> Option<Ix> {
+        self.old_to_new.get(&original).copied()
+    }
+}
+
+impl<C: Constraints, N: NodeData<Ix> + Clone, E: Clone, Ix: IndexType> Graph<C, N, E, Ix> {
+    /// Returns an owned compacted copy of this graph plus the id maps,
+    /// backing a fail-closed undirected view when the stable ids contain
+    /// holes (e.g. after [`Graph::remove_node`]) or start at any value.
+    ///
+    /// This is the convenience counterpart of [`Graph::try_undirected`],
+    /// which refuses non-compact ids: instead of cloning the graph and
+    /// calling [`Graph::compact_ids`] by hand, this method does both, then
+    /// validates the copy with the same fail-closed checks (coherence,
+    /// weight for every link, simple undirected graph). The original graph
+    /// is left unchanged; algorithm results in compact ids are mapped back
+    /// with [`CompactedUndirected::to_original`].
+    ///
+    /// Cost: the structure validation on the original, one full clone, the
+    /// `compact_ids` renumbering and a second full validation of the copy —
+    /// expected O(V log V + E log E) overall, O(V + E) temporary memory.
+    /// Requires `N: Clone` and `E: Clone` for the copy.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UndirectedError`] on the first validation failure, exactly
+    /// like [`Graph::try_undirected`]: incoherent input is refused by the
+    /// strict [`Graph::try_compact_ids`] step rather than silently dropped.
+    /// Every error witness is expressed in the **original** id space, since
+    /// the structure is validated before any renumbering.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mirt_core::{Dag, Graph, Node};
+    /// use petgraph::algo::is_cyclic_undirected;
+    ///
+    /// let mut g: Graph<Dag, Node, ()> = Graph::new();
+    /// for id in 0..4 {
+    ///     g.add_node(Node::new(id, format!("n{id}")));
+    /// }
+    /// g.link(0, 1).expect("valid link");
+    /// g.link(1, 2).expect("valid link");
+    /// g.link(2, 3).expect("valid link");
+    /// g.remove_node(1).expect("existing node"); // hole: ids {0, 2, 3}
+    ///
+    /// // try_undirected refuses the holed ids…
+    /// assert!(g.try_undirected().is_err());
+    /// // …while the helper compacts a copy and maps results back.
+    /// let compacted = g.try_undirected_compacted().expect("valid copy");
+    /// let view = compacted.view();
+    /// assert!(!is_cyclic_undirected(view));
+    /// assert_eq!(compacted.to_original(1), Some(2));
+    /// ```
+    pub fn try_undirected_compacted(
+        &self,
+    ) -> Result<CompactedUndirected<C, N, E, Ix>, UndirectedError<Ix>> {
+        // Validate the original first: every error witness stays in the
+        // original id space, and a coherent simple graph stays coherent and
+        // simple through the renumbering.
+        self.validate_undirected_structure()?;
+        let mut copy = self.clone();
+        // Strict renumbering: incoherent input is refused, never silently
+        // dropped (ValidationError converts into UndirectedError::Validation).
+        let old_to_new = copy.try_compact_ids()?;
+        // Invert the map so results in compact ids map back to original ids.
+        // `compact_ids` guarantees a bijection onto 0..n, so every slot is
+        // written exactly once and the indexing cannot go out of bounds.
+        let mut new_to_old = vec![Ix::default(); old_to_new.len()];
+        for (&original, &compact) in &old_to_new {
+            new_to_old[compact.to_usize()] = original;
+        }
+        // Defense in depth: re-run the full validation on the compacted copy
+        // (compactness now holds by construction).
+        copy.validate_undirected()?;
+        Ok(CompactedUndirected {
+            graph: copy,
+            old_to_new,
+            new_to_old,
+        })
     }
 }
 

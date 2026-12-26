@@ -106,8 +106,10 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
       `UndirectedAdaptor`; compact ids `0..n`, coherent adjacency/weights and
       simple-graph validation before algorithms; differential tests against
       native `Undirected` references (all 64 four-node graphs, seeded 5/6-node
-      cases) and a Criterion validation benchmark. Custom views for holed ids
-      remain deliberately out of scope.*
+      cases) and a Criterion validation benchmark. `Graph::try_undirected_compacted()`
+      (Unreleased) covers holed ids via a compacted copy plus bidirectional id
+      maps; the custom zero-copy view for holed ids remains deferred to a
+      pre-1.0 re-arbitration.*
 - [ ] **Public raw classifier and mapped owned conversions** — *implemented
       locally on `agent/feat-raw-classifier-projection`, pending review/merge:
       `classify_raw_structure`, plus `from_petgraph` / `to_petgraph` /
