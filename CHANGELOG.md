@@ -25,6 +25,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   covered by this first API.
 
 ### Changed
+- *(ci)* **Checked-feature test matrix** — new `test / checked features`
+  job runs `cargo test` + examples with
+  `dates,node-link-json,graphml,petgraph-compat` **without** `unchecked`:
+  the `tests/io.rs`, `tests/graphml.rs`, `tests/model.rs` and
+  `tests/petgraph_compat.rs` suites (cfg-gated out by `--all-features`)
+  previously ran in **no** CI job. A `cargo nextest list` guard fails the
+  job if any of these suites silently lists zero tests. The stable `test`
+  job additionally runs default-feature `cargo test` and doc builds under
+  both default and checked features; the MSRV job runs the checked
+  configuration too; coverage (nextest + llvm-cov) is now measured on the
+  checked features instead of `--all-features` (`io.rs` went from a biased
+  0 % to ~82 % line coverage).
 - *(petgraph-compat)* **Deterministic iterator order** — all iterators
   exposed on `&Graph` (`node_identifiers`, `node_references`,
   `edge_references`, `neighbors`, `neighbors_directed`, `edges`,

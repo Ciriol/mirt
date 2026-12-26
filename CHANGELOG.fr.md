@@ -25,6 +25,18 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
   perdus. `petgraph::StableGraph` n'est pas couvert par cette première API.
 
 ### Modifié
+- *(ci)* **Matrice de tests à features cochées** — nouveau job
+  `test / checked features` qui exécute `cargo test` + examples avec
+  `dates,node-link-json,graphml,petgraph-compat` **sans** `unchecked` :
+  les suites `tests/io.rs`, `tests/graphml.rs`, `tests/model.rs` et
+  `tests/petgraph_compat.rs` (exclues par `cfg` sous `--all-features`)
+  ne tournaient dans **aucun** job CI. Une garde `cargo nextest list`
+  fait échouer le job si l'une de ces suites ne liste silencieusement
+  zéro test. Le job stable `test` exécute en plus `cargo test` en
+  features par défaut et la doc sous les deux configurations ; le job
+  MSRV exécute aussi la configuration cochée ; la couverture (nextest +
+  llvm-cov) est désormais mesurée sur les features cochées au lieu de
+  `--all-features` (`io.rs` passe d'un 0 % biaisé à ~82 % de lignes).
 - *(petgraph-compat)* **Ordre déterministe des itérateurs** — tous les
   itérateurs exposés sur `&Graph` (`node_identifiers`, `node_references`,
   `edge_references`, `neighbors`, `neighbors_directed`, `edges`,
