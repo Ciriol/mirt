@@ -1,4 +1,4 @@
-# petgraph-compat — the petgraph algorithm ecosystem on `&Graph`
+# petgraph-compat — petgraph on `&Graph` and validated undirected views
 
 🇫🇷 [Version française](petgraph-compat.fr.md)
 
@@ -45,12 +45,11 @@ Verified on 2026-12-22 by compiling **and running** each algorithm on
 holes allowed), with correctness assertions. Executable counterpart:
 `tests/petgraph_compat.rs`.
 
-**Scope of « verified » (tightened 2026-12-26): directed algorithms only.**
-`&Graph` exposes **outgoing** neighbors via `IntoNeighbors`; algorithms with
-*undirected* semantics therefore do not see a true undirected projection and
-their results can depend on iteration order. They are listed separately below
-and are **not** covered by the « verified » claim until the dedicated
-undirected view lands.
+**Scope of « verified » on `&Graph`: directed algorithms only.** `&Graph`
+exposes **outgoing** neighbors via `IntoNeighbors`; algorithms with
+*undirected* semantics do not see a true undirected projection there. Their
+verified surface is the separate fail-closed `try_undirected()` view below,
+not direct calls on `&Graph`.
 
 | Algorithm | Notes |
 |---|---|
@@ -66,25 +65,66 @@ undirected view lands.
 | `johnson` | **all-pairs shortest paths**, `node_bound`-indexed, safe with holes |
 | `petgraph::dot::Dot` | DOT export (see also mirt's own `to_dot()`) |
 
-### Undirected semantics — not verified on `&Graph` (pending undirected view)
+### Undirected algorithms — verified through `try_undirected()`
 
-These algorithms compile and run on `&Graph`, but they treat the input **as
-if undirected** while `IntoNeighbors` only yields **outgoing** neighbors. The
-result is therefore not a true undirected computation and could historically
-depend on `HashMap` iteration order (a `greedy_matching` flake was reproduced
-on v0.17.0). They are smoke-tested in `tests/petgraph_compat.rs` but **removed
-from the « verified » table** until a dedicated fail-closed undirected view
-(planned) provides correct semantics with differential tests against a
-`petgraph::Graph<_, _, Undirected>` reference:
+Calling these algorithms directly on `&Graph` is **not** a verified undirected
+computation: `IntoNeighbors` yields outgoing neighbors only. Use
+`Graph::try_undirected()` instead. It returns petgraph's `Copy`
+`UndirectedAdaptor<&Graph>` after fail-closed validation:
 
-| Algorithm | Status |
-|---|---|
-| `is_cyclic_undirected`, `is_bipartite_undirected` | undirected semantics — not verified on `&Graph` |
-| `bridges` | undirected semantics; requires `E: Copy` — not verified |
-| `greedy_matching`, `maximum_matching` | undirected semantics — not verified |
-| `dsatur_coloring` | undirected semantics — not verified |
-| `min_spanning_tree`, `min_spanning_tree_prim` | undirected semantics — not verified |
-| `articulation_points` | undirected semantics **and** compact-ids requirement — not verified |
+```rust
+use mirt_core::{Dag, Graph, Node};
+use petgraph::algo::{bridges::bridges, maximum_matching};
+
+let mut g: Graph<Dag, Node, ()> = Graph::new();
+for id in 0..3 {
+    g.add_node(Node::new(id, format!("n{id}")));
+}
+g.link(0, 1).unwrap();
+g.link(1, 2).unwrap();
+
+let view = g.try_undirected().expect("compact, coherent, simple graph");
+assert_eq!(maximum_matching(view).len(), 1);
+assert_eq!(bridges(view).count(), 2);
+```
+
+Validation rejects, with a structured `UndirectedError`:
+
+- ids other than exactly `0..n` (use `compact_ids()` on a copy first);
+- node-id mismatches, dangling or asymmetric adjacency, orphan or missing
+  weights;
+- self-loops, duplicate links and reciprocal directed pairs, which would
+  collapse onto the same undirected edge.
+
+Direction is ignored only after these checks. A directed cycle of length
+greater than two is accepted when the normalized undirected graph is simple;
+a reciprocal pair is rejected. Validation takes expected **O(V log V +
+E log E)** time and O(V + E) temporary memory, never O(max_id) memory. See
+[the measured validation cost](benchmarks.md).
+
+| Algorithm | Bounds and petgraph limits | Differential oracle in `tests/undirected.rs` |
+|---|---|---|
+| `is_cyclic_undirected` | `E: Copy` | Boolean identical to the `Undirected` reference |
+| `is_bipartite_undirected` | any `E`; **only the start node's component** | Compared from every node, covering every component |
+| `bridges` | `E: Copy`; simple graph required | Exact canonical endpoint sets |
+| `greedy_matching` | any `E`; heuristic, no maximum cardinality guarantee | Valid symmetric matching and deterministic repeated output |
+| `maximum_matching` | `E: Copy` | Reference cardinality, independent brute force, matching validity |
+| `dsatur_coloring` | `E: Copy`; heuristic, not generally minimal | Proper coloring and deterministic repeated output |
+| `min_spanning_tree` (Kruskal) | `N: Clone`, `E: Copy + Clone + PartialOrd` | Same total weight and valid minimum spanning forest; exact edges with unique weights |
+| `min_spanning_tree_prim` | same bounds; **one component only** | Iterator fully consumed; same total weight on connected graphs |
+| `articulation_points` | `N: Clone`, `E: Copy + Clone + PartialOrd` | Exact node-id sets after index mapping |
+
+`page_rank` and `k_shortest_path` are **not** part of this verified view
+surface: their documented usage remains direct `&Graph` with directed
+semantics. Merely compiling on the adaptor does not establish algorithm
+semantics.
+
+The suite exhaustively checks all 64 simple four-node graphs with both
+distinct and equal weights (128 cases), 24 deterministic seeded five/six-node
+graphs, and named boundary shapes (empty, singleton, isolates, chains, stars,
+triangles, disjoint graphs, complete and bipartite graphs, odd cycles). It
+also checks iterator order/size hints, structured refusal of invalid inputs,
+and generic ids/non-`Copy` weights where petgraph permits them.
 
 ## Iterator order contract (determinism, since 2026-12-26)
 
@@ -105,19 +145,23 @@ own internal `HashMap`s are not sorted. Petgraph's `UndirectedAdaptor` chains
 above. Executable counterpart: `iterator_order_contract_canonical` in
 `tests/petgraph_compat.rs`.
 
-## Requires compact ids (0..n) — sharp edge
+## Requires compact ids (0..n) — sharp edge on direct `&Graph`
 
-These algorithms allocate by `node_count()` and index by `to_index()`: they
-are only correct when ids are exactly `0..n` (e.g. after
-[`compact_ids()`](../src/model.rs)), and **may panic otherwise** (index out of
-bounds). This is the same sharp edge petgraph has with its own `StableGraph`.
-Verified working on a compact graph (`tests/petgraph_compat.rs`):
+`page_rank`, `k_shortest_path` and a direct `articulation_points(&graph)` call
+allocate by `node_count()` and index by `to_index()`: they require ids exactly
+`0..n` (e.g. after [`compact_ids()`](../src/model.rs)) and **may panic on
+holes** (index out of bounds). This is the same sharp edge petgraph has with
+its own `StableGraph`.
 
-| Algorithm | Notes |
+| Direct `&Graph` algorithm | Status |
 |---|---|
-| `page_rank` | ranks vector indexed by `to_index` |
-| `k_shortest_path` | counter vector indexed by `to_index` |
-| `articulation_points` | **also undirected semantics** — see the caveat above; compact ids required, not verified |
+| `page_rank` | Directed; verified on a compact graph |
+| `k_shortest_path` | Directed; verified on a compact graph |
+| `articulation_points` | Compiles but is **not a valid undirected computation** on `&Graph`; may panic on holes — use the view below |
+
+Node-indexed algorithms on the undirected view, including
+`articulation_points`, are protected by `try_undirected()`: non-compact ids
+and non-simple graphs are refused before any algorithm runs.
 
 ## Not available on `&Graph` (deliberate or out of scope)
 
@@ -138,12 +182,10 @@ native ones overlap by design; pick either.
 ## Caveats
 
 - **Directed semantics**: mirt graphs are directed and `IntoNeighbors` yields
-  **outgoing** neighbors only. Algorithms with undirected semantics
-  (`bridges`, `greedy_matching`, `maximum_matching`, `is_bipartite_undirected`,
-  `is_cyclic_undirected`, `dsatur_coloring`, `min_spanning_tree`,
-  `articulation_points`) do **not** operate on a true undirected projection
-  on `&Graph` — see the dedicated section above; a fail-closed undirected
-  view is planned.
+  **outgoing** neighbors only. Algorithms with undirected semantics must use
+  `Graph::try_undirected()`; direct calls on `&Graph` are not a verified
+  undirected projection. Directed algorithms that merely compile on the
+  undirected adaptor are not thereby semantically valid either.
 - **Acyclic by construction**: SCC/cycle-detection algorithms always return
   the trivial answer on a valid mirt graph — they are mainly useful on
   imported data before validation (see the import router, issue #7).

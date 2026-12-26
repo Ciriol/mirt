@@ -91,16 +91,23 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
       aggregation on the shared undirected projection), deterministic given
       a seed, partitions compatible with `modularity`; verified on the
       two-triangles optimum (Q = 5/14) and property-tested*
-- [x] **Document the `petgraph-compat` surface** — *done 2026-12-22:
-      [docs/petgraph-compat.md](petgraph-compat.md) (+ FR), verified by
-      compile **and run** against petgraph 0.8.3. Honest finding: only the
-      algorithms whose visit-trait bounds are implemented run on `&Graph`
-      today (toposort, SCC, reachability, dominators, bridges, greedy
-      matching, DOT export…); weighted shortest paths, max flow, `page_rank`,
-      VF2 isomorphism etc. need additional trait impls (`IntoEdges`,
-      `NodeCount`, `NodeCompactIndexable`, `GetAdjacencyMatrix`) — the
-      previous « every petgraph algorithm » claim was inaccurate and has
-      been corrected (module rustdoc, Cargo.toml, READMEs)*
+- [x] **Document the `petgraph-compat` surface** — *done 2026-12-22,
+      tightened 2026-12-26: [docs/petgraph-compat.md](petgraph-compat.md)
+      (+ FR), verified by compile **and run** against petgraph 0.8.3. Direct
+      `&Graph` claims cover directed algorithms (toposort, SCC, reachability,
+      dominators, shortest paths, DOT export…); undirected algorithms use the
+      validated view below. Max flow, VF2 isomorphism etc. still need
+      additional trait impls (`NodeCompactIndexable`, `GetAdjacencyMatrix`,
+      edge-index machinery) — the previous « every petgraph algorithm » claim
+      was inaccurate and has been corrected (module rustdoc, Cargo.toml,
+      READMEs)*
+- [x] **Fail-closed undirected petgraph view** — *added 2026-12-26
+      (Unreleased): `Graph::try_undirected()` + `UndirectedError`, backed by
+      `UndirectedAdaptor`; compact ids `0..n`, coherent adjacency/weights and
+      simple-graph validation before algorithms; differential tests against
+      native `Undirected` references (all 64 four-node graphs, seeded 5/6-node
+      cases) and a Criterion validation benchmark. Custom views for holed ids
+      remain deliberately out of scope.*
 - [ ] **Public raw classifier and mapped owned conversions** — *implemented
       locally on `agent/feat-raw-classifier-projection`, pending review/merge:
       `classify_raw_structure`, plus `from_petgraph` / `to_petgraph` /

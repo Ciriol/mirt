@@ -23,16 +23,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   preserved; internal parallel edges and adjacency links without weights are
   rejected instead of being silently dropped. `petgraph::StableGraph` is not
   covered by this first API.
+- *(petgraph-compat)* `Graph::try_undirected()` + `UndirectedError` —
+  fail-closed undirected view backed by petgraph's `UndirectedAdaptor`.
+  Validation requires compact ids `0..n`, coherent adjacency/backlinks and
+  weights, and a simple undirected graph (no self-loops, duplicates or
+  reciprocal pairs) before any algorithm runs. Bridges, bipartiteness/cycles,
+  greedy and maximum matching, DSATUR, Kruskal/Prim spanning trees and
+  articulation points are differential-tested against native petgraph
+  `Undirected` references, including all 64 four-node simple graphs with two
+  weight modes and deterministic seeded five/six-node cases. A Criterion
+  benchmark (`benches/undirected.rs`) records the validation cost.
 
 ### Changed
 - *(ci)* **Checked-feature test matrix** — new `test / checked features`
   job runs `cargo test` + examples with
   `dates,node-link-json,graphml,petgraph-compat` **without** `unchecked`:
-  the `tests/io.rs`, `tests/graphml.rs`, `tests/model.rs` and
-  `tests/petgraph_compat.rs` suites (cfg-gated out by `--all-features`)
-  previously ran in **no** CI job. A `cargo nextest list` guard fails the
-  job if any of these suites silently lists zero tests. The stable `test`
-  job additionally runs default-feature `cargo test` and doc builds under
+  the `tests/io.rs`, `tests/graphml.rs`, `tests/model.rs`,
+  `tests/petgraph_compat.rs` and `tests/undirected.rs` suites, which are
+  cfg-gated out by `--all-features`; before this matrix, the pre-existing
+  suites ran in **no** CI job. A `cargo nextest list` guard fails the job if
+  any of these suites silently lists zero tests. The checked job also runs
+  Clippy on all targets so these cfg-gated suites are linted (`--all-features`
+  activates `unchecked` and cfg-gates them out). The stable `test` job
+  additionally runs default-feature `cargo test` and doc builds under
   both default and checked features; the MSRV job runs the checked
   configuration too; coverage (nextest + llvm-cov) is now measured on the
   checked features instead of `--all-features` (`io.rs` went from a biased
@@ -54,8 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `min_spanning_tree*`, `articulation_points`) are removed from the
   « verified working » table of `docs/petgraph-compat.md` (and `.fr.md`):
   `IntoNeighbors` yields outgoing neighbors only, so they do not see a true
-  undirected projection on `&Graph`. A dedicated fail-closed undirected view
-  is planned.
+  undirected projection on `&Graph`. They remain unsupported on direct
+  `&Graph`; the new `Graph::try_undirected()` view above is their verified
+  entry point.
 
 ## [0.17.0] — 2026-12-25
 

@@ -11,12 +11,14 @@
 //! constrained multitree, while the `Constraints` type still guarantees the
 //! structural invariants at construction time.
 //!
-//! **Scope limit**: `IntoNeighbors` yields **outgoing** neighbors only, so
-//! algorithms with *undirected* semantics (`bridges`, matchings, coloring,
+//! **Directed vs undirected**: `&Graph` keeps its directed semantics and
+//! `IntoNeighbors` yields **outgoing** neighbors only. Algorithms with
+//! *undirected* semantics (`bridges`, matchings, coloring,
 //! `is_bipartite_undirected`, `min_spanning_tree`, `articulation_points`, …)
-//! compile and run but do **not** see a true undirected projection — they are
-//! not covered by the « verified working » claim in `docs/petgraph-compat.md`
-//! until a dedicated fail-closed undirected view lands.
+//! must use [`Graph::try_undirected`], which validates compact ids, coherent
+//! weights/adjacencies and a simple undirected graph before returning
+//! petgraph's `UndirectedAdaptor`. Calling them directly on `&Graph` is not a
+//! verified undirected projection.
 //!
 //! ## Iterator order contract (determinism)
 //!
@@ -40,12 +42,16 @@
 //! `UndirectedAdaptor` combines both directions, it chains `Incoming` then
 //! `Outgoing` neighbors/edges — each half follows the order above.
 //!
-//! Caveats (verified by compile + run against petgraph 0.8.3 on 2026-12-22,
-//! see `tests/petgraph_compat.rs` and `docs/petgraph-compat.md`):
-//! - `page_rank`, `k_shortest_path`, `articulation_points` allocate by
-//!   `node_count()` and index by `to_index()`: they require **compact ids**
-//!   (0..n, e.g. after [`Graph::compact_ids`]) and may panic otherwise —
-//!   the same sharp edge as petgraph's own `StableGraph`.
+//! Caveats (verified by compile + run against petgraph 0.8.3 on 2026-12-26,
+//! see `tests/petgraph_compat.rs`, `tests/undirected.rs` and
+//! `docs/petgraph-compat.md`):
+//! - `page_rank`, `k_shortest_path` and a direct `articulation_points(&graph)`
+//!   call allocate by `node_count()` and index by `to_index()`: they require
+//!   **compact ids** (0..n, e.g. after [`Graph::compact_ids`]) and may panic
+//!   otherwise — the same sharp edge as petgraph's own `StableGraph`. Direct
+//!   `articulation_points` also lacks valid undirected semantics on `&Graph`;
+//!   use [`Graph::try_undirected`], which enforces compact ids and simple-graph
+//!   coherence before node-indexed algorithms run on the view.
 //! - `NodeCompactIndexable` is deliberately **not** implemented (mirt ids
 //!   are stable with holes, like `StableGraph` which petgraph also excludes):
 //!   `connected_components` and `floyd_warshall` stay unavailable — use
@@ -74,12 +80,163 @@ use petgraph::Direction;
 use petgraph::visit::{
     Data, EdgeRef, GraphBase, GraphProp, IntoEdgeReferences, IntoEdges, IntoEdgesDirected,
     IntoNeighbors, IntoNeighborsDirected, IntoNodeIdentifiers, IntoNodeReferences, NodeCount,
-    NodeIndexable, NodeRef, Visitable,
+    NodeIndexable, NodeRef, UndirectedAdaptor, Visitable,
 };
 
 use crate::constraints::Constraints;
 use crate::index::IndexType;
 use crate::model::{Graph, NodeData};
+use crate::validation::ValidationError;
+
+/// Error returned by [`Graph::try_undirected`].
+///
+/// The view is fail-closed: invalid compact ids, incoherent adjacency or
+/// weights, and edges that collapse onto the same undirected pair are
+/// rejected before any petgraph algorithm can observe the graph.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum UndirectedError<Ix: IndexType = i64> {
+    /// Node ids are not exactly the dense range `0..n`.
+    #[error(
+        "node ids must be exactly 0..n: expected {expected} at sorted position {index}, found {actual}"
+    )]
+    NonCompactIds {
+        /// Zero-based position in the sorted node ids.
+        index: usize,
+        /// Id required at this position.
+        expected: Ix,
+        /// Id actually present at this position.
+        actual: Ix,
+    },
+    /// Node storage, adjacency lists or weight entries are incoherent.
+    #[error(transparent)]
+    Validation(#[from] ValidationError<Ix>),
+    /// An adjacency link has no corresponding edge weight.
+    #[error("missing weight for link {origin} -> {destination}")]
+    MissingWeight {
+        /// Link origin.
+        origin: Ix,
+        /// Link destination.
+        destination: Ix,
+    },
+    /// Two directed links collapse onto the same undirected pair.
+    #[error("reciprocal links {a} -> {b} and {b} -> {a} collapse to one undirected edge")]
+    ReciprocalEdges {
+        /// Smaller endpoint of the normalized undirected pair.
+        a: Ix,
+        /// Larger endpoint of the normalized undirected pair.
+        b: Ix,
+    },
+}
+
+impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
+    /// Returns a fail-closed undirected view backed by petgraph's
+    /// [`UndirectedAdaptor`].
+    ///
+    /// The source graph remains directed and unchanged; only this returned
+    /// view has `GraphProp::EdgeType = Undirected`. Validation requires:
+    ///
+    /// - node ids exactly `0..n` (call [`Graph::compact_ids`] on a copy first
+    ///   when stable ids contain holes);
+    /// - coherent node ids, parent/child backlinks and weight entries,
+    ///   including a weight for every link;
+    /// - a simple undirected graph: no self-loop, duplicate link or pair of
+    ///   reciprocal directed links.
+    ///
+    /// Directed cycles of length greater than two are not rejected merely
+    /// because they are cycles: this view intentionally ignores direction.
+    /// Validation runs in expected **O(V log V + E log E)** time and O(V + E)
+    /// temporary memory; it never allocates from the largest node id.
+    ///
+    /// Constructing the view imposes no bound on `E`. Algorithm bounds remain
+    /// those of petgraph and of the visit impls: edge-consuming algorithms
+    /// require `E: Copy`; spanning trees and `articulation_points` additionally
+    /// require `N: Clone` and `E: Clone + PartialOrd`. Neighbor-only algorithms
+    /// such as `greedy_matching` and `is_bipartite_undirected` also work with
+    /// non-`Copy` weights. `page_rank` and `k_shortest_path` are not part of
+    /// this view's verified surface; their documented usage remains directed
+    /// `&Graph`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UndirectedError`] on the first validation failure. No
+    /// petgraph algorithm is called before validation succeeds.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mirt_core::{Dag, Graph, Node};
+    /// use petgraph::algo::is_cyclic_undirected;
+    ///
+    /// let mut g: Graph<Dag, Node, ()> = Graph::new();
+    /// for id in 0..3 {
+    ///     g.add_node(Node::new(id, format!("n{id}")));
+    /// }
+    /// g.link(0, 1).expect("valid link");
+    /// g.link(1, 2).expect("valid link");
+    ///
+    /// let view = g.try_undirected().expect("compact simple graph");
+    /// assert!(!is_cyclic_undirected(view));
+    /// ```
+    pub fn try_undirected(&self) -> Result<UndirectedAdaptor<&Self>, UndirectedError<Ix>> {
+        // Check compactness before any node-indexed algorithm or allocation
+        // derived from an id. Sorting is O(V log V), never O(max_id). Signed
+        // negative ids sort before zero and fail here before `to_usize` wraps.
+        for (index, &actual) in self.all_ids().iter().enumerate() {
+            let expected = Ix::from_usize(index);
+            if actual != expected {
+                return Err(UndirectedError::NonCompactIds {
+                    index,
+                    expected,
+                    actual,
+                });
+            }
+        }
+
+        // Reuse the global coherence checks, but not their acyclicity step:
+        // direction is meaningless for this view. In particular, a directed
+        // three-cycle is a valid simple undirected triangle.
+        crate::validation::validate_coherence(self)?;
+
+        // `validate_coherence` checks orphan weights (weight without link);
+        // check the converse here so `IntoEdges` can never silently skip an
+        // adjacency link. Sort first to keep the error witness deterministic.
+        let mut links: Vec<(Ix, Ix)> = self
+            .nodes()
+            .iter()
+            .flat_map(|(&origin, node)| {
+                node.children()
+                    .iter()
+                    .map(move |&destination| (origin, destination))
+            })
+            .collect();
+        links.sort_unstable();
+        for &(origin, destination) in &links {
+            if !self.weights().contains_key(&(origin, destination)) {
+                return Err(UndirectedError::MissingWeight {
+                    origin,
+                    destination,
+                });
+            }
+        }
+
+        // Coherence already rejected self-loops and duplicate directed links.
+        // After normalization, only reciprocal directed pairs can still
+        // collapse two edges onto one undirected edge.
+        let mut undirected_pairs = HashSet::with_capacity(links.len());
+        for &(a, b) in &links {
+            let pair = if a <= b { (a, b) } else { (b, a) };
+            if !undirected_pairs.insert(pair) {
+                return Err(UndirectedError::ReciprocalEdges {
+                    a: pair.0,
+                    b: pair.1,
+                });
+            }
+        }
+
+        Ok(UndirectedAdaptor(self))
+    }
+}
 
 /// An edge reference borrowed from the graph: `(origin, dest)` with its
 /// (copied) weight. `E: Copy` because petgraph's `EdgeRef` must be `Copy`.

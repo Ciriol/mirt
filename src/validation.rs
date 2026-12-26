@@ -103,14 +103,13 @@ pub enum ValidationError<Ix: IndexType = i64> {
     },
 }
 
-/// Structural checks shared by every constraint set, in the order documented
-/// at module level. Expected O(V + E) for steps 1 and 2 (temporary hash
-/// sets instead of quadratic `Vec::contains`); step 3 is O(E log E) and
-/// step 4 is O(V log V + E), both because keys/starts are sorted to keep the
-/// reported witness deterministic. Returns the first violation found; node
-/// ids are iterated in sorted order so the witness is deterministic for a
-/// given graph.
-pub(crate) fn validate_structure<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
+/// Structural coherence checks shared by every constraint set (steps 1 to 3
+/// documented at module level): node storage, adjacency and weight entries.
+/// Acyclicity and constraint-specific rules are deliberately left to
+/// [`validate_structure`] and [`crate::constraints::GlobalConstraints`].
+/// Expected O(V log V + E log E), with sorted ids/keys keeping the reported
+/// witness deterministic. Returns the first violation found.
+pub(crate) fn validate_coherence<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
     g: &Graph<C, N, E, Ix>,
 ) -> Result<(), ValidationError<Ix>> {
     let ids = g.all_ids(); // sorted: deterministic witnesses
@@ -188,6 +187,17 @@ pub(crate) fn validate_structure<C: Constraints, N: NodeData<Ix>, E, Ix: IndexTy
             return Err(ValidationError::OrphanWeight { from: o, to: d });
         }
     }
+
+    Ok(())
+}
+
+/// Full structural validation: coherence checks followed by acyclicity.
+/// Expected O(V log V + E log E), with sorted ids/starts keeping the reported
+/// witness deterministic. Returns the first violation found.
+pub(crate) fn validate_structure<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
+    g: &Graph<C, N, E, Ix>,
+) -> Result<(), ValidationError<Ix>> {
+    validate_coherence(g)?;
 
     // Step 4 — acyclicity: iterative DFS over all components, with witness.
     if let Some(witness) = g.find_cycle() {

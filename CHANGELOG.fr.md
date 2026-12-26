@@ -23,17 +23,31 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
   mirt et les poids sont préservés ; les arêtes parallèles internes et les
   liens d'adjacence sans poids sont refusés au lieu d'être silencieusement
   perdus. `petgraph::StableGraph` n'est pas couvert par cette première API.
+- *(petgraph-compat)* `Graph::try_undirected()` + `UndirectedError` — vue non
+  orientée fail-closed basée sur l'`UndirectedAdaptor` de petgraph. La
+  validation exige des ids compacts `0..n`, des adjacences/backlinks et poids
+  cohérents, et un graphe non orienté simple (sans boucles, doublons ni paires
+  réciproques) avant tout algorithme. Bridges, biparti/cycles, matching
+  glouton et maximum, DSATUR, arbres couvrants Kruskal/Prim et points
+  d'articulation sont testés différentiellement contre des références
+  petgraph `Undirected` natives, incluant les 64 graphes simples à quatre
+  nœuds sous deux modes de poids et des cas seedés déterministes à cinq/six
+  nœuds. Un benchmark Criterion (`benches/undirected.rs`) mesure le coût de
+  validation.
 
 ### Modifié
 - *(ci)* **Matrice de tests à features cochées** — nouveau job
   `test / checked features` qui exécute `cargo test` + examples avec
   `dates,node-link-json,graphml,petgraph-compat` **sans** `unchecked` :
-  les suites `tests/io.rs`, `tests/graphml.rs`, `tests/model.rs` et
-  `tests/petgraph_compat.rs` (exclues par `cfg` sous `--all-features`)
-  ne tournaient dans **aucun** job CI. Une garde `cargo nextest list`
-  fait échouer le job si l'une de ces suites ne liste silencieusement
-  zéro test. Le job stable `test` exécute en plus `cargo test` en
-  features par défaut et la doc sous les deux configurations ; le job
+  les suites `tests/io.rs`, `tests/graphml.rs`, `tests/model.rs`,
+  `tests/petgraph_compat.rs` et `tests/undirected.rs`, exclues par `cfg` sous
+  `--all-features` ; avant cette matrice, les suites préexistantes ne
+  tournaient dans **aucun** job CI. Une garde `cargo nextest list` fait
+  échouer le job si l'une de ces suites ne liste silencieusement zéro test.
+  Le job coché exécute aussi Clippy sur toutes les cibles pour linter ces
+  suites cfg-gatées (`--all-features` active `unchecked` et les exclut). Le
+  job stable `test` exécute en plus `cargo test` en features par défaut et la
+  doc sous les deux configurations ; le job
   MSRV exécute aussi la configuration cochée ; la couverture (nextest +
   llvm-cov) est désormais mesurée sur les features cochées au lieu de
   `--all-features` (`io.rs` passe d'un 0 % biaisé à ~82 % de lignes).
@@ -56,8 +70,9 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
   `dsatur_coloring`, `min_spanning_tree*`, `articulation_points`) sont
   retirés de la table « vérifiés fonctionnels » de `docs/petgraph-compat.fr.md`
   (et `.md`) : `IntoNeighbors` ne fournit que les voisins sortants, ils ne
-  voient donc pas une vraie projection non orientée sur `&Graph`. Une vue
-  non orientée fail-closed dédiée est prévue.
+  voient donc pas une vraie projection non orientée sur `&Graph`. Ils restent
+  non supportés sur `&Graph` direct ; la nouvelle vue
+  `Graph::try_undirected()` ci-dessus est leur point d'entrée vérifié.
 
 ## [0.17.0] — 2026-12-25
 

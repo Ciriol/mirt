@@ -97,18 +97,25 @@ Lacunes restantes, par priorité :
       pour une graine donnée, partitions compatibles avec `modularity` ;
       vérifiés sur l'optimum « deux triangles » (Q = 5/14) et
       property-testés*
-- [x] **Documenter la surface `petgraph-compat`** — *fait le 2026-12-22 :
-      [docs/petgraph-compat.fr.md](petgraph-compat.fr.md) (+ EN), vérifié
-      par compilation **et exécution** contre petgraph 0.8.3. Constat
-      honnête : seuls les algorithmes dont les bounds de traits visiteur
-      sont implémentés tournent sur `&Graph` aujourd'hui (tri topologique,
-      SCC, accessibilité, dominateurs, bridges, matching glouton, export
-      DOT…) ; plus courts chemins pondérés, max flow, `page_rank`,
-      isomorphisme VF2 etc. nécessitent des impls de traits supplémentaires
-      (`IntoEdges`, `NodeCount`, `NodeCompactIndexable`,
-      `GetAdjacencyMatrix`) — l'ancienne affirmation « tous les
-      algorithmes petgraph » était inexacte et a été corrigée (rustdoc du
-      module, Cargo.toml, READMEs)*
+- [x] **Documenter la surface `petgraph-compat`** — *fait le 2026-12-22,
+      resserré le 2026-12-26 : [docs/petgraph-compat.fr.md](petgraph-compat.fr.md)
+      (+ EN), vérifié par compilation **et exécution** contre petgraph 0.8.3.
+      Les affirmations sur `&Graph` direct couvrent les algorithmes orientés
+      (tri topologique, SCC, accessibilité, dominateurs, plus courts chemins,
+      export DOT…) ; les algorithmes non orientés utilisent la vue validée
+      ci-dessous. Max flow, isomorphisme VF2 etc. nécessitent encore des
+      impls de traits supplémentaires (`NodeCompactIndexable`,
+      `GetAdjacencyMatrix`, machinerie d'index d'arêtes) — l'ancienne
+      affirmation « tous les algorithmes petgraph » était inexacte et a été
+      corrigée (rustdoc du module, Cargo.toml, READMEs)*
+- [x] **Vue petgraph non orientée fail-closed** — *ajoutée le 2026-12-26
+      (Unreleased) : `Graph::try_undirected()` + `UndirectedError`, basée sur
+      `UndirectedAdaptor` ; validation des ids compacts `0..n`, de la
+      cohérence adjacences/poids et du graphe simple avant les algorithmes ;
+      tests différentiels contre des références `Undirected` natives (64
+      graphes à quatre nœuds exhaustifs, cas seedés 5/6 nœuds) et benchmark
+      Criterion de validation. Les vues personnalisées pour ids à trous
+      restent délibérément hors scope.*
 - [ ] **Classifieur public brut et conversions possédées mappées** — *implémenté
       localement sur `agent/feat-raw-classifier-projection`, en attente de
       revue/merge : `classify_raw_structure`, plus `from_petgraph` /

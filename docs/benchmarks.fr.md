@@ -278,3 +278,24 @@ Constats :
 - `try_compact_ids()` ajouté : variante stricte refusant les entrées
   incohérentes (références dangling, poids à endpoints inconnus) au lieu de
   les dropper silencieusement ; `compact_ids` inchangé pour compatibilité.
+
+## Validation de la vue non orientée (MR 3, 2026-12-26)
+
+Coût de `Graph::try_undirected()` sur des `Dag` compacts construits avec
+`GraphBuilder` : chaîne plus liens forward skip-10, poids `u64`. Commande :
+`cargo bench --bench undirected --features petgraph-compat -- --quick`
+(mode quick de Criterion, même machine bruitée — valeurs indicatives, pas un
+gate de performance).
+
+| Nœuds | Arêtes orientées | Temps de validation (médiane) |
+|---:|---:|---:|
+| 100 | 189 | ~94 µs |
+| 1 000 | 1 989 | ~1,24 ms |
+| 5 000 | 9 989 | ~6,91 ms |
+
+L'implémentation trie ids/arêtes pour des témoins déterministes et contrôle la
+cohérence puis les paires non orientées normalisées : temps expected
+**O(V log V + E log E)** et mémoire temporaire O(V + E). La compacité est
+vérifiée avant toute allocation indexée par nœud : un grand id invalide ne
+provoque donc jamais une allocation O(max_id). Source du benchmark :
+`benches/undirected.rs`.

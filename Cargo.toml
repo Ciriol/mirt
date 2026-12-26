@@ -22,16 +22,20 @@ default = []
 # `validate_node_name` (the "date format names are reserved" rule) are
 # implemented without `time` and stay available in all configurations.
 dates = ["dep:time"]
-# Implement petgraph's `visit` traits for `&Graph<C, N, E>`: the petgraph
+# Implement petgraph's `visit` traits for `&Graph<C, N, E>`: directed
 # algorithms whose trait bounds are satisfied (toposort, SCC, reachability,
-# dominators, bridges, matchings, coloring, DOT export, shortest paths:
-# dijkstra/astar/bellman_ford/spfa/johnson, ...) then run directly on a
-# constrained multitree. `page_rank`/`k_shortest_path`/`articulation_points`
-# require compact ids (0..n, cf. `compact_ids()`); `NodeCompactIndexable`
-# is deliberately not implemented (stable ids with holes, like petgraph's
-# StableGraph) so `connected_components`/`floyd_warshall` stay unavailable
-# (use `johnson` for all-pairs). See docs/petgraph-compat.md for the
-# verified surface (compile + run checked, tests/petgraph_compat.rs).
+# dominators, DOT export, shortest paths: dijkstra/astar/bellman_ford/spfa/
+# johnson, ...) run directly on a constrained multitree. `page_rank`,
+# `k_shortest_path` and direct `articulation_points(&graph)` calls require
+# compact ids (0..n, cf. `compact_ids()`) and may panic on holes; direct
+# articulation points also lack valid undirected semantics (use the view below).
+# `NodeCompactIndexable` is deliberately not implemented (stable ids with
+# holes, like petgraph's StableGraph) so `connected_components`/
+# `floyd_warshall` stay unavailable (use `johnson` for all-pairs).
+# Graph::try_undirected() provides the verified surface for undirected
+# algorithms: a fail-closed UndirectedAdaptor requiring compact ids,
+# coherent adjacency/weights and a simple undirected graph, with differential
+# tests in tests/undirected.rs. See docs/petgraph-compat.md for both surfaces.
 # The conversion module also provides owned petgraph::Graph conversions in
 # both directions and induced projections with bidirectional IdMap mapping
 # (from_petgraph/to_petgraph/project_petgraph, tests/conversion.rs).
@@ -99,6 +103,11 @@ required-features = ["petgraph-compat"]
 [[bench]]
 name = "bench"
 harness = false
+
+[[bench]]
+name = "undirected"
+harness = false
+required-features = ["petgraph-compat"]
 
 [lints.rust]
 missing_docs = "warn"

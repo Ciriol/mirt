@@ -96,12 +96,17 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   agrégation) sur la projection non orientée, déterministes pour une graine
   donnée, partitions compatibles avec `modularity`
 - Fonctionnalité `petgraph-compat` : `&Graph` implémente les traits `visit` de
-  petgraph, donc les algorithmes dont les bounds sont satisfaits (tri
-  topologique, SCC, accessibilité, dominateurs, bridges, matchings, coloring,
-  export DOT, plus courts chemins : dijkstra/astar/bellman-ford/spfa/johnson…)
-  tournent directement sur un multitree contraint —
-  [surface vérifiée](docs/petgraph-compat.fr.md) (certains algorithmes
-  requièrent des ids compacts 0..n, cf. `compact_ids()`)
+  petgraph, donc les algorithmes **orientés** dont les bounds sont satisfaits
+  (tri topologique, SCC, accessibilité, dominateurs, export DOT, plus courts
+  chemins : dijkstra/astar/bellman-ford/spfa/johnson…) tournent directement
+  sur un multitree contraint — [surface vérifiée](docs/petgraph-compat.fr.md)
+  (certains algorithmes requièrent des ids compacts 0..n, cf. `compact_ids()`)
+- **Algorithmes petgraph non orientés** : `Graph::try_undirected()` retourne un
+  `UndirectedAdaptor` fail-closed après contrôle des ids compacts `0..n`, de
+  la cohérence adjacences/poids et du graphe simple non orienté. Bridges,
+  matchings, coloring, arbres couvrants et points d'articulation sont testés
+  différentiellement contre une référence petgraph `Undirected` native ; les
+  appels non orientés directs sur `&Graph` ne sont pas une sémantique supportée
 - Manipulation : `duplicate_subtree`, `induced_subtree`, `filter`,
   `diff_subtrees`, `meld`, `link_weighted`/`edge_weight`/`unlink`,
   `remove_node` (ids stables, trous conservés — comme le `StableGraph` de
@@ -361,6 +366,12 @@ tournent sur le graphe contraint :
 // use petgraph::algo::toposort;
 // let order = toposort(&g, None).unwrap();
 ```
+
+Pour les algorithmes non orientés, ne les appelez pas directement sur
+`&Graph` : utilisez `g.try_undirected()` pour obtenir un `UndirectedAdaptor`
+validé. La vue refuse les ids non compacts, les adjacences/poids incohérents
+et les graphes non simples avant tout algorithme petgraph ; voir le
+[guide de compatibilité](docs/petgraph-compat.fr.md#algorithmes-non-orientés--vérifiés-via-try_undirected).
 
 Pour les `petgraph::Graph` possédés, le module `conversion` ajoute
 `from_petgraph`, `to_petgraph` et `project_petgraph`, avec mapping
