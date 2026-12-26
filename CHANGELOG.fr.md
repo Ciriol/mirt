@@ -24,6 +24,29 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
   liens d'adjacence sans poids sont refusés au lieu d'être silencieusement
   perdus. `petgraph::StableGraph` n'est pas couvert par cette première API.
 
+### Modifié
+- *(petgraph-compat)* **Ordre déterministe des itérateurs** — tous les
+  itérateurs exposés sur `&Graph` (`node_identifiers`, `node_references`,
+  `edge_references`, `neighbors`, `neighbors_directed`, `edges`,
+  `edges_directed`) produisent désormais leurs éléments dans un ordre trié
+  canonique (id de nœud croissant, `(source, target)` lexicographique, id
+  enfant/parent/cible/source croissant selon l'itérateur) au lieu de l'ordre
+  brut des `HashMap`/de l'insertion. Cela corrige un résultat de
+  `greedy_matching` intermittent vide, reproduit sur v0.17.0 (ordre
+  d'itération visitant les puits d'abord). **Changement de comportement** :
+  le code qui s'appuyait sur un ordre d'itération particulier ne doit plus
+  le faire — l'ordre est désormais spécifié et testé. Les résultats des
+  algorithmes orientés (toposort, SCC, dominators, plus courts chemins)
+  sont inchangés.
+- *(petgraph-compat)* **Périmètre documentaire resserré** — les algorithmes
+  à sémantique non orientée (`bridges`, `greedy_matching`,
+  `maximum_matching`, `is_bipartite_undirected`, `is_cyclic_undirected`,
+  `dsatur_coloring`, `min_spanning_tree*`, `articulation_points`) sont
+  retirés de la table « vérifiés fonctionnels » de `docs/petgraph-compat.fr.md`
+  (et `.md`) : `IntoNeighbors` ne fournit que les voisins sortants, ils ne
+  voient donc pas une vraie projection non orientée sur `&Graph`. Une vue
+  non orientée fail-closed dédiée est prévue.
+
 ## [0.17.0] — 2026-12-25
 
 ### Modifié

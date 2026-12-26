@@ -11,7 +11,7 @@ diamants) à la construction.
 
 ```toml
 [dependencies]
-mirt-core = { version = "0.16", features = ["petgraph-compat"] }
+mirt-core = { version = "0.17", features = ["petgraph-compat"] }
 ```
 
 ```rust
@@ -47,24 +47,68 @@ sur un `Graph<Dag>` avec des **ids 1-based à trous** (la convention mirt —
 ids stables, trous autorisés), avec assertions de correction. Contrepartie
 exécutable : `tests/petgraph_compat.rs`.
 
+**Périmètre du « vérifié » (resserré le 2026-12-26) : algorithmes orientés
+uniquement.** `&Graph` n'expose que les voisins **sortants** via
+`IntoNeighbors` ; les algorithmes à sémantique *non orientée* ne voient donc
+pas une vraie projection non orientée et leurs résultats pouvaient dépendre
+de l'ordre d'itération. Ils sont listés séparément ci-dessous et **ne sont
+pas** couverts par la mention « vérifié » tant que la vue non orientée
+dédiée n'est pas livrée.
+
 | Algorithme | Notes |
 |---|---|
 | `toposort` | ordre parent-avant-enfant |
-| `is_cyclic_directed` / `is_cyclic_undirected` | toujours `false` en orienté (acyclique par construction) ; la *projection non orientée* peut contenir des cycles |
-| `has_path_connecting` | accessibilité |
+| `is_cyclic_directed` | toujours `false` sur un graphe mirt valide (acyclique par construction) |
+| `has_path_connecting` | accessibilité, orientée |
 | `tarjan_scc`, `kosaraju_scc` | trivialement une SCC par nœud sur graphe acyclique |
-| `is_bipartite_undirected` | sémantique non orientée |
 | `dominators::simple_fast` | mirt a aussi son propre module `dominators` |
-| `bridges` | sémantique non orientée ; requiert `E: Copy` |
-| `greedy_matching`, `maximum_matching` | sémantique non orientée |
-| `dsatur_coloring` | sémantique non orientée |
 | `all_simple_paths` | requiert `NodeCount` (ajouté le 2026-12-22) |
 | `dijkstra`, `bidirectional_dijkstra`, `astar` | basés sur hash maps, sûrs avec trous |
 | `bellman_ford`, `find_negative_cycle` | indexés par `node_bound`, sûrs avec trous ; `bellman_ford` requiert `E: FloatMeasure` (poids `f64` par ex.) |
 | `spfa` | indexé par `node_bound`, sûr avec trous |
 | `johnson` | **plus courts chemins all-pairs**, indexé par `node_bound`, sûr avec trous |
-| `min_spanning_tree`, `min_spanning_tree_prim` | sémantique non orientée |
 | `petgraph::dot::Dot` | export DOT (voir aussi `to_dot()` de mirt) |
+
+### Sémantique non orientée — non vérifiés sur `&Graph` (vue dédiée en attente)
+
+Ces algorithmes compilent et s'exécutent sur `&Graph`, mais ils traitent
+l'entrée **comme si elle était non orientée** alors qu'`IntoNeighbors` ne
+fournit que les voisins **sortants**. Le résultat n'est donc pas un vrai
+calcul non orienté et pouvait historiquement dépendre de l'ordre d'itération
+des `HashMap` (un flake de `greedy_matching` a été reproduit sur v0.17.0).
+Ils sont testés en fumée dans `tests/petgraph_compat.rs` mais **retirés de la
+table « vérifiés »** tant qu'une vue non orientée fail-closed dédiée (prévue)
+ne fournira pas une sémantique correcte avec tests différentiels contre une
+référence `petgraph::Graph<_, _, Undirected>` :
+
+| Algorithme | Statut |
+|---|---|
+| `is_cyclic_undirected`, `is_bipartite_undirected` | sémantique non orientée — non vérifié sur `&Graph` |
+| `bridges` | sémantique non orientée ; requiert `E: Copy` — non vérifié |
+| `greedy_matching`, `maximum_matching` | sémantique non orientée — non vérifiés |
+| `dsatur_coloring` | sémantique non orientée — non vérifié |
+| `min_spanning_tree`, `min_spanning_tree_prim` | sémantique non orientée — non vérifiés |
+| `articulation_points` | sémantique non orientée **et** ids compacts requis — non vérifié |
+
+## Contrat d'ordre des itérateurs (déterminisme, depuis le 2026-12-26)
+
+Tous les itérateurs exposés sur `&Graph` produisent leurs éléments dans un
+**ordre trié canonique**, indépendant de l'ordre d'insertion et de la graine
+`HashMap` propre à chaque processus :
+
+- `node_identifiers()`, `node_references()` : id de nœud croissant ;
+- `edge_references()` : `(source, target)` lexicographique ;
+- `neighbors(a)`, `neighbors_directed(a, Outgoing)` : id enfant croissant ;
+  `neighbors_directed(a, Incoming)` : id parent croissant ;
+- `edges(a)`, `edges_directed(a, Outgoing)` : cible croissante ;
+  `edges_directed(a, Incoming)` : source croissante.
+
+Cela rend déterministes entre processus les algorithmes orientés qui
+énumèrent nœuds/voisins. Le contrat couvre **uniquement les itérateurs de
+mirt** — les `HashMap` internes de petgraph ne sont pas triées.
+`UndirectedAdaptor` de petgraph chaîne les voisins/arêtes `Incoming` puis
+`Outgoing`, chaque moitié suivant l'ordre ci-dessus. Contrepartie exécutable :
+`iterator_order_contract_canonical` dans `tests/petgraph_compat.rs`.
 
 ## Requiert des ids compacts (0..n) — piège documenté
 
@@ -79,7 +123,7 @@ après [`compact_ids()`](../src/model.rs)), et **peuvent paniquer sinon**
 |---|---|
 | `page_rank` | vecteur de rangs indexé par `to_index` |
 | `k_shortest_path` | vecteur compteur indexé par `to_index` |
-| `articulation_points` | tableaux discovery/low indexés par `to_index` |
+| `articulation_points` | **aussi sémantique non orientée** — voir la section ci-dessus ; ids compacts requis, non vérifié |
 
 ## Non disponible sur `&Graph` (délibéré ou hors scope)
 
@@ -100,10 +144,13 @@ l'autre.
 
 ## Précautions
 
-- **Sémantique orientée** : les graphes mirt sont orientés ; les algorithmes
-  à sémantique non orientée (`bridges`, `greedy_matching`,
-  `is_bipartite_undirected`, `is_cyclic_undirected`) opèrent sur la
-  projection non orientée.
+- **Sémantique orientée** : les graphes mirt sont orientés et
+  `IntoNeighbors` ne fournit que les voisins **sortants**. Les algorithmes à
+  sémantique non orientée (`bridges`, `greedy_matching`, `maximum_matching`,
+  `is_bipartite_undirected`, `is_cyclic_undirected`, `dsatur_coloring`,
+  `min_spanning_tree`, `articulation_points`) n'opèrent **pas** sur une vraie
+  projection non orientée sur `&Graph` — voir la section dédiée ci-dessus ;
+  une vue non orientée fail-closed est prévue.
 - **Acyclique par construction** : les algorithmes SCC/détection de cycles
   renvoient toujours la réponse triviale sur un graphe mirt valide — ils
   servent surtout sur des données importées avant validation (voir le
