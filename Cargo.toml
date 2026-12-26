@@ -32,6 +32,9 @@ dates = ["dep:time"]
 # StableGraph) so `connected_components`/`floyd_warshall` stay unavailable
 # (use `johnson` for all-pairs). See docs/petgraph-compat.md for the
 # verified surface (compile + run checked, tests/petgraph_compat.rs).
+# The conversion module also provides owned petgraph::Graph conversions in
+# both directions and induced projections with bidirectional IdMap mapping
+# (from_petgraph/to_petgraph/project_petgraph, tests/conversion.rs).
 petgraph-compat = ["dep:petgraph"]
 # Node-link JSON reader (`Graph::from_node_link_json`, module `io`). Optional
 # to keep the default build dependency-free (the lib deliberately avoids a

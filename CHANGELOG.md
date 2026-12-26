@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- *(model)* `classify_raw_structure(nodes, links)` — public raw-input
+  counterpart of `Graph::classify_constraints()`, with deterministic
+  Multitree/Dag/Cyclic classification and witnesses. The classifier is
+  tolerant (undeclared endpoints are added and duplicates deduplicated);
+  `GraphBuilder` remains the fail-closed construction API.
+- *(conversion)* `from_petgraph`, `to_petgraph`, `project_petgraph`, `IdMap`,
+  `Projection`, `BoundaryEdge` and `ConversionError` (feature
+  `petgraph-compat`) — fail-closed owned `petgraph::Graph` conversions in both
+  directions and induced projections with bidirectional ID mapping and
+  crossing-edge reporting. Payload ids define mirt ids and weights are
+  preserved; internal parallel edges and adjacency links without weights are
+  rejected instead of being silently dropped. `petgraph::StableGraph` is not
+  covered by this first API.
+
 ## [0.17.0] — 2026-12-25
 
 ### Changed

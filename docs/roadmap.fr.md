@@ -109,6 +109,12 @@ Lacunes restantes, par priorité :
       `GetAdjacencyMatrix`) — l'ancienne affirmation « tous les
       algorithmes petgraph » était inexacte et a été corrigée (rustdoc du
       module, Cargo.toml, READMEs)*
+- [ ] **Classifieur public brut et conversions possédées mappées** — *implémenté
+      localement sur `agent/feat-raw-classifier-projection`, en attente de
+      revue/merge : `classify_raw_structure`, plus `from_petgraph` /
+      `to_petgraph` / `project_petgraph` avec `IdMap`, construction
+      fail-closed, poids préservés et rapport des arêtes frontières.
+      `petgraph::StableGraph` et les multi-arêtes natives restent hors scope.*
 - [x] **Centralités de closeness / harmonique** — complètent la betweenness
       livrée ; issue #38, milestone v0.17.0. *Fait : `closeness_centrality`
       (scaling Wasserman–Faust « improved »), `harmonic_centrality`,
@@ -154,7 +160,9 @@ priorités de roadmap — pas une dépendance. Le plan d'intégration est
 suivi via les milestones v0.17.0–v0.21.0 (issues #37–#42).
 
 Hors périmètre par design (routeur d'import → petgraph pour le cyclique) :
-SCC/condensation/feedback-arc-set sur graphes cycliques.
+SCC/condensation/feedback-arc-set sur graphes cycliques. Les nouveaux helpers
+de conversion et de projection ne changent pas cette délégation : ils déplacent
+des graphes et dérivent des vues validées, sans implémenter SCC ou condensation.
 
 ### Domaines cibles d'import (veille 2026-12-20, mise à jour le soir même)
 

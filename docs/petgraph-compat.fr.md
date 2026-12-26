@@ -111,6 +111,30 @@ l'autre.
 - `E: Copy` est requis pour les algorithmes consommant des références
   d'arêtes (`bridges`, `Dot` avec labels d'arêtes…).
 
+## Conversions possédées et projections (Unreleased)
+
+Le module `conversion` complète les traits visiteur pour les
+`petgraph::Graph` possédés :
+
+- `from_petgraph` et `to_petgraph` convertissent dans les deux sens avec un
+  `IdMap` bidirectionnel ; les IDs du payload définissent les IDs mirt et les
+  poids sont clonés.
+- `project_petgraph` construit une projection induite et retourne les arêtes
+  traversantes dans des `BoundaryEdge`, avec leurs extrémités et poids
+  d'origine.
+- La construction est fail-closed : arêtes parallèles internes, violations de
+  contraintes et liens d'adjacence sans poids sont refusés plutôt que perdus
+  silencieusement.
+- `petgraph::StableGraph` n'est pas encore couvert. Mappings et projections
+  sont des instantanés à reconstruire après changement d'IDs ou du graphe
+  source.
+
+`classify_raw_structure(nodes, links)` est également public pour une
+classification tolérante d'une entrée brute ; il est distinct du chemin
+fail-closed de conversion/construction. Voir
+[`src/conversion.rs`](../src/conversion.rs) et
+[`tests/conversion.rs`](../tests/conversion.rs).
+
 ## Voir aussi
 
 - [`src/petgraph_compat.rs`](../src/petgraph_compat.rs) — l'implémentation

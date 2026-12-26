@@ -40,12 +40,20 @@ petgraph — issue #7 close) ; **`time` passe en opt-in** derrière la
 feature `dates` (BREAKING : arbre de dépendances par défaut 21 → 17
 crates) ; rendu TUI migré vers **skrifa** (RUSTSEC-2026-0192 résolu).
 
+En cours (**Unreleased**) : `classify_raw_structure` expose le classifieur sur
+listes brutes nœuds/liens, et le module `conversion` (feature
+`petgraph-compat`) ajoute `from_petgraph`, `to_petgraph` et
+`project_petgraph` avec `IdMap` bidirectionnel, projections induites et
+arêtes frontières. Les conversions sont fail-closed et préservent les poids ;
+`petgraph::StableGraph` reste hors scope.
+
 ## Sommaire
 
 - [Guide de démarrage](guide-demarrage.md) — installation, premier multitree, contraintes
 - [Architecture et contraintes](architecture.md) — `Graph<C, N, E>`, `Multitree` vs `Dag` vs `DateRooted`, `UniquePath`
 - [Catalogue des algorithmes](algorithmes.md) — requêtes, LCA, dominateurs, plus courts chemins, hashs canoniques
 - [petgraph-compat](petgraph-compat.fr.md) — surface **vérifiée** des algorithmes petgraph exécutables sur `&Graph` (aussi [EN](petgraph-compat.md))
+- Conversions possédées et projections avec `IdMap` — [catalogue des algorithmes](algorithmes.md) et [guide petgraph-compat](petgraph-compat.fr.md)
 - [Exemples](exemples.md) — arbre généalogique, payload personnalisé, poids, petgraph-compat
 - [Benchmarks](benchmarks.fr.md) — impact perfs des correctifs de sécurité (lots A+B) et follow-up d'optimisation (aussi [EN](benchmarks.md)) ; historique cross-bibliothèques sur le [wiki](https://github.com/Ciriol/mirt/wiki/Benchmarks)
 - [Feuille de route](roadmap.md) — versions livrées et chantiers
