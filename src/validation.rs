@@ -9,7 +9,9 @@
 //!    lists reference existing nodes;
 //! 2. **Adjacency**: no self-loop, no duplicate link, and every `u -> v` link
 //!    has its reciprocal backlink (`v` lists `u` as parent, and vice versa);
-//! 3. **Weights**: every weight entry matches an existing link;
+//! 3. **Weights, both directions**: every weight entry matches an existing
+//!    link (no orphan weight), and every link has its weight entry (no
+//!    weightless link);
 //! 4. **Acyclicity**: iterative DFS over all components (including rootless
 //!    ones), with a witness node on the cycle.
 //!
@@ -78,6 +80,26 @@ pub enum ValidationError<Ix: IndexType = i64> {
         /// Weight destination.
         to: Ix,
     },
+    /// A link present in the adjacency lists has no entry in the weight
+    /// table. Construction paths that create links (`link`, `link_weighted`,
+    /// the builder, the readers) always insert the weight entry; this error
+    /// catches incoherent inputs (hand edits through `get_mut`,
+    /// unvalidated deserialization).
+    #[error("missing weight for link {from} -> {to}")]
+    MissingWeight {
+        /// Link origin.
+        from: Ix,
+        /// Link destination.
+        to: Ix,
+    },
+    /// A payload presented for insertion already carries adjacency
+    /// (`parents`/`children` non-empty). Adjacency must be built through the
+    /// validated link operations, never smuggled inside a node payload.
+    #[error("payload for node {id} carries pre-filled adjacency")]
+    UnexpectedAdjacency {
+        /// Id of the node whose payload carries adjacency.
+        id: Ix,
+    },
     /// A directed cycle; `witness` is a node on the cycle.
     #[error("cycle detected (witness node {witness})")]
     Cycle {
@@ -104,7 +126,8 @@ pub enum ValidationError<Ix: IndexType = i64> {
 }
 
 /// Structural coherence checks shared by every constraint set (steps 1 to 3
-/// documented at module level): node storage, adjacency and weight entries.
+/// documented at module level): node storage, adjacency and weights checked
+/// in **both** directions (no orphan weight, no weightless link).
 /// Acyclicity and constraint-specific rules are deliberately left to
 /// [`validate_structure`] and [`crate::constraints::GlobalConstraints`].
 /// Expected O(V log V + E log E), with sorted ids/keys keeping the reported
@@ -178,8 +201,9 @@ pub(crate) fn validate_coherence<C: Constraints, N: NodeData<Ix>, E, Ix: IndexTy
         }
     }
 
-    // Step 3 — weights: every entry matches an existing link. Keys are
-    // sorted so the reported orphan is deterministic.
+    // Step 3 — weights, both directions. Keys are sorted so the reported
+    // witness is deterministic. First weight -> link (orphan entries),
+    // then link -> weight (a link with no weight entry).
     let mut weight_keys: Vec<(Ix, Ix)> = g.weights().keys().copied().collect();
     weight_keys.sort_unstable();
     for (o, d) in weight_keys {
@@ -187,7 +211,38 @@ pub(crate) fn validate_coherence<C: Constraints, N: NodeData<Ix>, E, Ix: IndexTy
             return Err(ValidationError::OrphanWeight { from: o, to: d });
         }
     }
+    let mut edge_list: Vec<(Ix, Ix)> = child_edges.iter().copied().collect();
+    edge_list.sort_unstable();
+    for (o, d) in edge_list {
+        if !g.weights().contains_key(&(o, d)) {
+            return Err(ValidationError::MissingWeight { from: o, to: d });
+        }
+    }
 
+    Ok(())
+}
+
+/// Insertion-time payload contract shared by the builder, the transaction
+/// and the readers: a payload presented for a node id must report that same
+/// id and carry **no** adjacency (`parents`/`children` empty). Adjacency is
+/// built exclusively through the validated link operations; a payload
+/// smuggling pre-filled links would bypass every structural check.
+///
+/// `Graph::add_node` itself stays a documented low-level path (P1 debt): the
+/// check lives at the validated insertion points, not in the raw primitive.
+pub(crate) fn check_fresh_payload<N: NodeData<Ix>, Ix: IndexType>(
+    expected_id: Ix,
+    payload: &N,
+) -> Result<(), ValidationError<Ix>> {
+    if payload.id() != expected_id {
+        return Err(ValidationError::NodeIdMismatch {
+            key: expected_id,
+            id: payload.id(),
+        });
+    }
+    if !payload.parents().is_empty() || !payload.children().is_empty() {
+        return Err(ValidationError::UnexpectedAdjacency { id: expected_id });
+    }
     Ok(())
 }
 
@@ -242,10 +297,15 @@ pub(crate) fn first_dropped_by_compact_ids<C: Constraints, N: NodeData<Ix>, E, I
 #[allow(clippy::unwrap_used)]
 mod tests {
     //! Unit tests for the structural checks, built through the public API
-    //! plus the documented `get_mut` bypass (the same way incoherent graphs
-    //! arise in practice: hand edits, unvalidated imports).
+    //! plus the documented `get_mut` bypass and the crate-private
+    //! `apply_link_raw` (the same way incoherent graphs arise in practice:
+    //! hand edits, unvalidated imports). Tests that need a *weighted*
+    //! incoherent graph (cycle, diamond, domain rule) live here because the
+    //! public API cannot build one: `link_weighted` validates, the `get_mut`
+    //! bypass creates weightless links, and JSON fixtures cannot carry
+    //! weights (tuple-keyed maps are not JSON-deserializable).
     use super::*;
-    use crate::constraints::Dag;
+    use crate::constraints::{Dag, DateRooted, Multitree};
     use crate::model::Node;
 
     fn dag_with(ids: &[i64]) -> Graph<Dag> {
@@ -345,10 +405,11 @@ mod tests {
         let mut g = dag_with(&[1, 2, 3]);
         g.link(1, 2).unwrap();
         g.link(2, 3).unwrap();
-        // Close the cycle 1 -> 2 -> 3 -> 1 through the get_mut bypass.
-        g.get_mut(3).unwrap().add_child(1);
-        g.get_mut(1).unwrap().add_parent(3);
-        match validate_structure(&g) {
+        // Close the cycle 1 -> 2 -> 3 -> 1 through the crate-private raw
+        // helper (weighted, so the weight checks stay satisfied and the
+        // acyclicity step is what gets exercised).
+        g.apply_link_raw(3, 1, ());
+        match g.validate_global() {
             Err(ValidationError::Cycle { witness }) => {
                 assert!([1, 2, 3].contains(&witness), "witness {witness}")
             }
@@ -360,23 +421,139 @@ mod tests {
     fn cycle_in_rootless_disconnected_component_is_detected() {
         let mut g = dag_with(&[1, 2, 3]);
         // Node 1 stays isolated; 2 <-> 3 form a rootless 2-cycle.
-        g.get_mut(2).unwrap().add_child(3);
-        g.get_mut(3).unwrap().add_parent(2);
-        g.get_mut(3).unwrap().add_child(2);
-        g.get_mut(2).unwrap().add_parent(3);
+        g.apply_link_raw(2, 3, ());
+        g.apply_link_raw(3, 2, ());
+        match g.validate_global() {
+            Err(ValidationError::Cycle { witness }) => {
+                assert!([2, 3].contains(&witness), "witness {witness}")
+            }
+            other => panic!("expected Cycle, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn diamond_is_reported_with_witness_under_multitree_only() {
+        // Moved from tests/validation.rs: the weighted bypass requires the
+        // crate-private apply_link_raw (see module comment).
+        let mut g: Graph<Multitree> = Graph::new();
+        for id in 1..=4 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.apply_link_raw(1, 2, ());
+        g.apply_link_raw(1, 3, ());
+        g.apply_link_raw(2, 4, ());
+        g.apply_link_raw(3, 4, ());
+        assert_eq!(
+            g.validate_global(),
+            Err(ValidationError::Diamond { from: 1, to: 4 })
+        );
+    }
+
+    #[test]
+    fn date_rooted_domain_rule_is_checked() {
+        // Moved from tests/validation.rs (weighted bypass, see module
+        // comment). Violation: the date node receives a parent.
+        let mut g: Graph<DateRooted<Multitree>> = Graph::new();
+        g.add_node(Node::new(1, "2026-01-15"));
+        g.add_node(Node::new(2, "task"));
+        g.apply_link_raw(2, 1, ());
         assert!(matches!(
-            validate_structure(&g),
-            Err(ValidationError::Cycle { .. })
+            g.validate_global(),
+            Err(ValidationError::DomainRule { node: 1, .. })
+        ));
+
+        // Delegation: a diamond under DateRooted<Multitree> is still
+        // reported (the wrapped constraint set is consulted first).
+        let mut g: Graph<DateRooted<Multitree>> = Graph::new();
+        for id in 1..=4 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.apply_link_raw(1, 2, ());
+        g.apply_link_raw(1, 3, ());
+        g.apply_link_raw(2, 4, ());
+        g.apply_link_raw(3, 4, ());
+        assert!(matches!(
+            g.validate_global(),
+            Err(ValidationError::Diamond { .. })
         ));
     }
 
     #[test]
-    fn deep_chain_does_not_overflow_the_stack() {
-        const N: i64 = 100_000;
-        let mut g = dag_with(&(1..=N).collect::<Vec<_>>());
-        for id in 1..N {
-            g.link(id, id + 1).unwrap();
+    fn missing_weight_is_detected() {
+        // Symmetric adjacency with no weight entry (the get_mut bypass):
+        // the link -> weight direction must be refused.
+        let mut g: Graph<Dag, Node, i32> = Graph::new();
+        g.add_node(Node::new(1, "n1"));
+        g.add_node(Node::new(2, "n2"));
+        g.get_mut(1).unwrap().add_child(2);
+        g.get_mut(2).unwrap().add_parent(1);
+        assert_eq!(
+            validate_structure(&g),
+            Err(ValidationError::MissingWeight { from: 1, to: 2 })
+        );
+    }
+
+    #[test]
+    fn orphan_weight_is_reported_before_missing_weight() {
+        // Documented error order: the weight -> link check runs first.
+        let mut g: Graph<Dag, Node, i32> = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
         }
-        assert_eq!(validate_structure(&g), Ok(()));
+        g.link_weighted(1, 2, 7).unwrap();
+        // Orphan the weight (1, 2) by removing the link on both sides...
+        g.get_mut(1).unwrap().remove_child(2);
+        g.get_mut(2).unwrap().remove_parent(1);
+        // ...and create a different, weightless link 1 -> 3.
+        g.get_mut(1).unwrap().add_child(3);
+        g.get_mut(3).unwrap().add_parent(1);
+        assert_eq!(
+            validate_structure(&g),
+            Err(ValidationError::OrphanWeight { from: 1, to: 2 })
+        );
+    }
+
+    #[test]
+    fn fresh_payload_contract_is_enforced() {
+        let ok = Node::new(1, "n1");
+        assert_eq!(check_fresh_payload(1, &ok), Ok(()));
+
+        let wrong_id = Node::new(2, "n2");
+        assert_eq!(
+            check_fresh_payload(1, &wrong_id),
+            Err(ValidationError::NodeIdMismatch { key: 1, id: 2 })
+        );
+
+        let mut smuggled = Node::new(1, "n1");
+        smuggled.add_child(9);
+        assert_eq!(
+            check_fresh_payload(1, &smuggled),
+            Err(ValidationError::UnexpectedAdjacency { id: 1 })
+        );
+
+        let mut smuggled_parent = Node::new(1, "n1");
+        smuggled_parent.add_parent(9);
+        assert_eq!(
+            check_fresh_payload(1, &smuggled_parent),
+            Err(ValidationError::UnexpectedAdjacency { id: 1 })
+        );
+    }
+
+    #[test]
+    fn deep_chain_does_not_overflow_the_stack() {
+        // Built through the crate-private raw helper (weighted,
+        // unvalidated): validate_global then exercises the iterative cycle
+        // AND diamond DFS at depth N. Moved from tests/validation.rs, whose
+        // JSON fixture cannot carry weights (tuple-keyed maps are not
+        // JSON-deserializable) and is now refused fail-closed.
+        const N: i64 = 100_000;
+        let mut g: Graph<Multitree> = Graph::new();
+        for id in 1..=N {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        for id in 1..N {
+            g.apply_link_raw(id, id + 1, ());
+        }
+        assert_eq!(g.validate_global(), Ok(()));
     }
 }

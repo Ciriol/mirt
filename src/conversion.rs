@@ -245,7 +245,18 @@ where
     E: Clone,
     Ix: IndexType,
 {
-    graph.validate_global()?;
+    // validate_global now checks weights in both directions; map its
+    // MissingWeight to this error's own variant to preserve the public
+    // error contract (exact-variant assertions in the test suite).
+    if let Err(error) = graph.validate_global() {
+        return Err(match error {
+            ValidationError::MissingWeight { from, to } => ConversionError::MissingWeight {
+                origin: from,
+                destination: to,
+            },
+            other => ConversionError::Validation(other),
+        });
+    }
 
     let mut output = petgraph::Graph::new();
     let mut id_map = IdMap::default();
@@ -261,9 +272,9 @@ where
         id_map.insert(index, id);
     }
 
-    // Adjacency is the link source of truth. validate_global checks that every
-    // weight has a link, but historically allows a link without a weight;
-    // refuse that case instead of silently dropping the edge or inventing E::default().
+    // Adjacency is the link source of truth. validate_global now guarantees
+    // every link carries a weight entry (link -> weight direction); the
+    // ok_or below is defense-in-depth and unreachable on a validated graph.
     let mut edges: Vec<(Ix, Ix, &E)> = Vec::new();
     for (&origin, payload) in graph.nodes() {
         for &destination in payload.children() {

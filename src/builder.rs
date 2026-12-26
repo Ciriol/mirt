@@ -101,8 +101,16 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> GraphBuilder<C, N, E, Ix
     /// Declare a node. Duplicate ids are refused **immediately** (fail-fast);
     /// every other check is deferred to [`GraphBuilder::build`].
     ///
+    /// The payload must satisfy the insertion contract
+    /// (`validate::check_fresh_payload`): it reports its own id and carries
+    /// **no** pre-filled adjacency — adjacency is declared through
+    /// [`GraphBuilder::link`] / [`GraphBuilder::link_weighted`] only, so a
+    /// payload cannot smuggle unvalidated links into the graph.
+    ///
     /// # Errors
-    /// [`BuildError::DuplicateNodeId`] if the id was already declared.
+    /// [`BuildError::DuplicateNodeId`] if the id was already declared, or
+    /// [`BuildError::Validation`] with the operation index if the payload
+    /// carries pre-filled adjacency.
     pub fn add_node(&mut self, node: N) -> Result<&mut Self, BuildError<Ix>> {
         let id = node.id();
         if !self.seen_ids.insert(id) {
@@ -111,6 +119,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> GraphBuilder<C, N, E, Ix
                 id,
             });
         }
+        crate::validation::check_fresh_payload(id, &node).map_err(|source| {
+            BuildError::Validation {
+                index: Some(self.ops.len()),
+                source,
+            }
+        })?;
         self.ops.push(BuildOp::AddNode(node));
         Ok(self)
     }

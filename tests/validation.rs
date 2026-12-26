@@ -1,9 +1,12 @@
 //! Integration tests for `Graph::validate_global` (phase 1 of the builder /
 //! global-validation plan): public API only. Incoherent graphs are built
 //! through the documented `get_mut` bypass — the same way they arise in
-//! practice (hand edits, unvalidated imports). Most tests are
-//! feature-independent; only the property test that relies on `link()`
-//! rejections is gated on `not(unchecked)`.
+//! practice (hand edits, unvalidated imports). Tests that need a *weighted*
+//! incoherent graph (cycle, diamond, domain-rule violation) live in
+//! `src/validation.rs`: the public API cannot build one (`link_weighted`
+//! validates, the bypass creates weightless links, and JSON fixtures cannot
+//! carry weights). Most tests are feature-independent; only the property
+//! test that relies on `link()` rejections is gated on `not(unchecked)`.
 
 #![allow(clippy::unwrap_used)]
 
@@ -166,56 +169,24 @@ fn error_variants_are_structured() {
         g.validate_global(),
         Err(ValidationError::OrphanWeight { from: 1, to: 2 })
     ));
-}
 
-#[test]
-fn cycles_are_reported_with_witness() {
-    // Plain 3-cycle closed through the bypass.
-    let mut g = dag_with(&[1, 2, 3]);
-    g.link(1, 2).unwrap();
-    g.link(2, 3).unwrap();
-    g.get_mut(3).unwrap().add_child(1);
-    g.get_mut(1).unwrap().add_parent(3);
-    match g.validate_global() {
-        Err(ValidationError::Cycle { witness }) => {
-            assert!([1, 2, 3].contains(&witness), "witness {witness}")
-        }
-        other => panic!("expected Cycle, got {other:?}"),
-    }
-
-    // Rootless 2-cycle in a disconnected component (node 1 stays isolated).
-    let mut g = dag_with(&[1, 2, 3]);
-    g.get_mut(2).unwrap().add_child(3);
-    g.get_mut(3).unwrap().add_parent(2);
-    g.get_mut(3).unwrap().add_child(2);
-    g.get_mut(2).unwrap().add_parent(3);
-    match g.validate_global() {
-        Err(ValidationError::Cycle { witness }) => {
-            assert!([2, 3].contains(&witness), "witness {witness}")
-        }
-        other => panic!("expected Cycle, got {other:?}"),
-    }
-}
-
-#[test]
-fn diamond_is_reported_with_witness_under_multitree_only() {
-    // Diamond 1 -> 2 -> 4 / 1 -> 3 -> 4 closed through the bypass
-    // (link() would reject it under Multitree).
-    let mut g: Graph<Multitree> = Graph::new();
-    for id in 1..=4 {
-        g.add_node(Node::new(id, format!("n{id}")));
-    }
-    g.link(1, 2).unwrap();
-    g.link(1, 3).unwrap();
-    g.get_mut(2).unwrap().add_child(4);
-    g.get_mut(4).unwrap().add_parent(2);
-    g.get_mut(3).unwrap().add_child(4);
-    g.get_mut(4).unwrap().add_parent(3);
+    // MissingWeight (symmetric link with no weight entry, link -> weight
+    // direction — checked after the orphan direction).
+    let mut g: Graph<Dag, Node, f64> = Graph::new();
+    g.add_node(Node::new(1, "n1"));
+    g.add_node(Node::new(2, "n2"));
+    g.get_mut(1).unwrap().add_child(2);
+    g.get_mut(2).unwrap().add_parent(1);
     assert!(matches!(
         g.validate_global(),
-        Err(ValidationError::Diamond { from: 1, to: 4 })
+        Err(ValidationError::MissingWeight { from: 1, to: 2 })
     ));
+}
 
+#[test]
+fn diamond_is_allowed_under_dag() {
+    // The Multitree rejection (weighted bypass) is covered in-crate in
+    // src/validation.rs — the public API cannot build a weighted diamond.
     // The same shape is valid under Dag (built through public link()).
     let mut d = dag_with(&[1, 2, 3, 4]);
     d.link(1, 2).unwrap();
@@ -226,51 +197,28 @@ fn diamond_is_reported_with_witness_under_multitree_only() {
 }
 
 #[test]
-fn date_rooted_domain_rule_is_checked() {
-    // Healthy: the date node stays a root.
+fn date_rooted_domain_rule_accepts_a_rooted_date_node() {
+    // Healthy: the date node stays a root (public API only). The bypass
+    // violation and the diamond delegation are covered in-crate in
+    // src/validation.rs (weighted bypass required).
     let mut g: Graph<DateRooted<Multitree>> = Graph::new();
     g.add_node(Node::new(1, "2026-01-15"));
     g.add_node(Node::new(2, "task"));
     g.link(1, 2).unwrap();
     assert_eq!(g.validate_global(), Ok(()));
-
-    // Violation: the date node receives a parent through the bypass.
-    let mut g: Graph<DateRooted<Multitree>> = Graph::new();
-    g.add_node(Node::new(1, "2026-01-15"));
-    g.add_node(Node::new(2, "task"));
-    g.get_mut(2).unwrap().add_child(1);
-    g.get_mut(1).unwrap().add_parent(2);
-    assert!(matches!(
-        g.validate_global(),
-        Err(ValidationError::DomainRule { node: 1, .. })
-    ));
-
-    // Delegation: a diamond under DateRooted<Multitree> is still reported
-    // (the wrapped constraint set is consulted first).
-    let mut g: Graph<DateRooted<Multitree>> = Graph::new();
-    for id in 1..=4 {
-        g.add_node(Node::new(id, format!("n{id}")));
-    }
-    g.link(1, 2).unwrap();
-    g.link(1, 3).unwrap();
-    g.get_mut(2).unwrap().add_child(4);
-    g.get_mut(4).unwrap().add_parent(2);
-    g.get_mut(3).unwrap().add_child(4);
-    g.get_mut(4).unwrap().add_parent(3);
-    assert!(matches!(
-        g.validate_global(),
-        Err(ValidationError::Diamond { .. })
-    ));
 }
 
 #[test]
-fn deep_graph_validates_without_stack_overflow() {
+fn deep_json_import_without_weights_is_refused_without_stack_overflow() {
     const N: i64 = 100_000;
     // Built as JSON: integer-keyed maps cannot be *serialized*, but string
     // keys deserialize fine — this also covers the unvalidated-import path.
-    // The graph is a chain 1 -> 2 -> ... -> N under Multitree, so
-    // validate_global exercises the iterative cycle AND diamond DFS at
-    // depth N.
+    // The graph is a chain 1 -> 2 -> ... -> N under Multitree. JSON cannot
+    // carry weights (tuple-keyed maps are not JSON-deserializable), so the
+    // import is now refused fail-closed with MissingWeight instead of
+    // passing validation with weightless links. The refusal path itself
+    // must not overflow the stack at depth N; the deep cycle/diamond DFS
+    // coverage moved in-crate (src/validation.rs).
     let mut json = String::from("{\"nodes\":");
     json.push('{');
     for id in 1..=N {
@@ -293,7 +241,10 @@ fn deep_graph_validates_without_stack_overflow() {
     }
     json.push_str("},\"weights\":{}}");
     let g: Graph<Multitree> = serde_json::from_str(&json).unwrap();
-    assert_eq!(g.validate_global(), Ok(()));
+    assert!(matches!(
+        g.validate_global(),
+        Err(ValidationError::MissingWeight { .. })
+    ));
 }
 
 /// Property: every graph built through validated public ops satisfies
