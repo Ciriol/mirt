@@ -101,6 +101,12 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
       `NodeCount`, `NodeCompactIndexable`, `GetAdjacencyMatrix`) — the
       previous « every petgraph algorithm » claim was inaccurate and has
       been corrected (module rustdoc, Cargo.toml, READMEs)*
+- [ ] **Public raw classifier and mapped owned conversions** — *implemented
+      locally on `agent/feat-raw-classifier-projection`, pending review/merge:
+      `classify_raw_structure`, plus `from_petgraph` / `to_petgraph` /
+      `project_petgraph` with `IdMap`, fail-closed construction, preserved
+      weights and crossing-edge reporting. `petgraph::StableGraph` and native
+      multi-edges remain out of scope.*
 - [x] **Closeness / harmonic centrality** — complements the delivered
       betweenness; issue #38, milestone v0.17.0. *Done: `closeness_centrality`
       (Wasserman–Faust improved scaling), `harmonic_centrality`,
@@ -142,7 +148,9 @@ priorities — not a dependency. The integration plan is tracked as milestones
 v0.17.0–v0.21.0 (issues #37–#42).
 
 Out of perimeter by design (import router → petgraph for cyclic data):
-SCC/condensation/feedback-arc-set on cyclic graphs.
+SCC/condensation/feedback-arc-set on cyclic graphs. The new owned conversion
+and projection helpers do not change this delegation: they move graphs and
+derive validated views, but do not implement SCC or condensation themselves.
 
 ### Target import domains (research 2026-12-20, updated 2026-12-20 evening)
 

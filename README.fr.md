@@ -77,6 +77,16 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   `routed_from_graphml`, feature `petgraph-compat`, issue #7 complète) —
   identique, mais les données cycliques sont routées vers un
   `petgraph::Graph` au lieu d'un simple témoin
+- **Classification de structure brute** (`classify_raw_structure`) —
+  classification publique et déterministe de listes brutes nœuds/liens, avec
+  témoins ; extrémités non déclarées ajoutées et doublons dédupliqués.
+  Utiliser `GraphBuilder` pour une construction fail-closed
+- **Conversions et projections petgraph mappées** (`from_petgraph`,
+  `to_petgraph`, `project_petgraph`, `IdMap`, feature `petgraph-compat`) —
+  conversions fail-closed d'un `petgraph::Graph` possédé dans les deux sens
+  et projections induites avec mapping bidirectionnel des IDs et rapport des
+  arêtes frontières ; poids préservés, arêtes parallèles internes et poids
+  manquants refusés
 - **Score de modularité** (`modularity`, module `community`) — Q de
   Newman-Girvan d'une partition sur la projection non orientée (sémantique
   networkx) ; objectif maximisé par les détecteurs ci-dessous
@@ -310,8 +320,9 @@ de panic sur graphe importé incohérent. 53 tests.
 ## mirt-core vs petgraph
 
 mirt-core n'est pas un concurrent de petgraph — c'est une couche **contrainte** au-dessus
-des mêmes idées, et la fonctionnalité `petgraph-compat` fait tourner tous les
-algorithmes de petgraph sur un `&Graph`. Quand choisir l'un ou l'autre :
+des mêmes idées, et la fonctionnalité `petgraph-compat` fait tourner les
+algorithmes de petgraph dont les bounds sont satisfaits sur un `&Graph`.
+Quand choisir l'un ou l'autre :
 
 | Critère | mirt-core | petgraph |
 |---|---|---|
@@ -319,7 +330,7 @@ algorithmes de petgraph sur un `&Graph`. Quand choisir l'un ou l'autre :
 | Jeux de contraintes | modulaires : `Multitree` (strict), `Dag`, combinateurs comme `DateRooted<C>` | — (un seul type de graphe) |
 | Payload de nœud | générique `N: NodeData` (adjacence portée par le payload) | `N` générique aussi |
 | Algorithmes intégrés | LCA / LCA pluriel, dominateurs, Dijkstra/A*, hashs canoniques, meld, génération aléatoire, diff/duplication de sous-arbres | catalogue d'algorithmes plus vaste (flot max, couplages, SCC, …) |
-| Pont écosystème | `petgraph-compat` : tous les traits `visit` de petgraph sur `&Graph` | natif, mature |
+| Pont écosystème | `petgraph-compat` : traits `visit` supportés + conversions/projections possédées avec `IdMap` | natif, mature |
 | Usage typique | structures hiérarchiques à contraintes fortes, arbres temporels (généalogie, phylogénie, chronologies) | graphes d'usage général |
 
 ## Payloads génériques, poids, petgraph (v0.4.0)
@@ -342,14 +353,21 @@ let mut g: Graph<Multitree, Task, f64> = Graph::new();
 ```
 
 Avec la fonctionnalité `petgraph-compat`, `&Graph` implémente les traits
-`visit` de petgraph, donc les algorithmes de petgraph tournent sur le graphe
-contraint :
+`visit` de petgraph, donc les algorithmes dont les bounds sont satisfaits
+tournent sur le graphe contraint :
 
 ```rust
 // cargo build --features petgraph-compat
 // use petgraph::algo::toposort;
 // let order = toposort(&g, None).unwrap();
 ```
+
+Pour les `petgraph::Graph` possédés, le module `conversion` ajoute
+`from_petgraph`, `to_petgraph` et `project_petgraph`, avec mapping
+bidirectionnel `IdMap` et rapport des arêtes frontières. Annoter le type de
+contraintes lors des appels à `from_petgraph` ou `project_petgraph`. Les arêtes
+parallèles internes et les liens d'adjacence sans poids sont refusés ;
+`petgraph::StableGraph` n'est pas couvert par cette première API.
 
 ## Licence
 

@@ -147,6 +147,11 @@ autres nœuds *vers* le nœud — défaut networkx pour les graphes orientés) :
     cycle en ordre de liens (Kahn + marche de parents, segment inversé).
   Déterministe (ids croissants). Cross-validé contre la validation
   existante sur DAGs aléatoires seedés.
+- `classify_raw_structure(nodes, links)` : équivalent public sur entrée brute,
+  sans construire de graphe. Il ajoute les extrémités non déclarées et
+  déduplique les ids/liens ; le résultat est déterministe et indépendant de
+  l'ordre d'entrée. Cette tolérance diffère de `GraphBuilder`, qui reste
+  l'API fail-closed pour construire un graphe validé.
 - `auto_from_node_link_json` / `auto_from_graphml` (module `io`, features
   respectives) → `AutoImport` : classifie la structure importée puis
   construit sous les **contraintes les plus larges qui l'acceptent**
@@ -160,6 +165,38 @@ autres nœuds *vers* le nœud — défaut networkx pour les graphes orientés) :
   l'ordre de déclaration, id mirt dans le payload, extrémités non
   déclarées ajoutées à la volée — comportement de routage documenté,
   doublons toujours rejetés en amont).
+
+## Conversions et projections mappées (module `conversion`, feature `petgraph-compat`)
+
+- `from_petgraph(&petgraph::Graph)` → `(Graph<C>, IdMap)` : conversion
+  fail-closed d'un graphe possédé. Les IDs mirt viennent de `NodeData::id()`,
+  l'adjacence du payload est reconstruite depuis les arêtes petgraph et les
+  poids sont clonés. Cycles, diamants interdits par `C`, ids dupliqués,
+  self-loops et arêtes parallèles internes sont refusés sans graphe partiel.
+  Annoter `C` dans le type du résultat ou avec un turbofish.
+- `to_petgraph(&Graph<C>)` → `(petgraph::Graph, IdMap)` : validation globale
+  puis conversion dans l'ordre croissant des IDs. Les arêtes sont lues depuis
+  l'adjacence ; un lien sans poids retourne `ConversionError::MissingWeight`
+  au lieu d'être perdu ou de recevoir un poids inventé.
+- `project_petgraph(&petgraph::Graph, keep)` → `Projection` : projection
+  induite sur les nœuds conservés (`keep` est dédupliqué). Les arêtes à une
+  extrémité conservée sont retournées dans `boundary_edges` dans les deux
+  sens, avec leurs `NodeIndex` d'origine et leur poids ; celles à deux
+  extrémités exclues sont omises. Les arêtes parallèles traversantes sont
+  toutes conservées dans ce vecteur, mais refusées si elles sont internes.
+- `IdMap` : mapping bijectif `NodeIndex ↔ Ix`, avec `mirt_id`,
+  `petgraph_index`, `len`, `is_empty` et `iter` trié par index petgraph.
+  C'est un instantané à reconstruire après `compact_ids`, `meld` ou tout
+  changement d'IDs.
+- `MirtConversion` / `PetgraphConversion` : alias des résultats ;
+  `ConversionError` structure les erreurs `UnknownNode`, `MissingWeight`,
+  `Build` et `Validation`.
+
+Limites de cette première API : `petgraph::Graph` uniquement (pas
+`StableGraph`), projections instantanées non mises à jour automatiquement,
+et ordre des vecteurs `parents`/`children` non garanti lors d'un round-trip
+(comparer les adjacences triées ou les hashs canoniques). Le classifieur brut
+reste tolérant aux doublons, contrairement à ces conversions fail-closed.
 
 ## Énumération & transformations (module `model`)
 
@@ -263,12 +300,12 @@ Toutes ignorent la direction des arêtes (projection non orientée partagée,
 
 ## Écosystème petgraph (feature `petgraph-compat`)
 
-`&Graph` implémente les traits `visit` de petgraph (`GraphBase`, `Data`,
-`GraphProp`, `Visitable`, `NodeIndexable`, `IntoNeighbors`,
-`IntoNeighborsDirected`, `IntoNodeIdentifiers`, `IntoNodeReferences`,
-`IntoEdgeReferences`) : tous les algorithmes de petgraph (SCC, toposort,
-connectivité, flot max, export DOT, …) tournent directement sur un multitree
-contraint.
+`&Graph` implémente plusieurs traits `visit` de petgraph ; seuls les
+algorithmes dont les bounds sont satisfaits tournent directement sur un
+multitree contraint — [surface vérifiée](petgraph-compat.fr.md), avec ses
+limites (ids compacts, APIs par valeur, traits manquants). Pour les graphes
+possédés, le module `conversion` ajoute les conversions dans les deux sens et
+les projections induites avec `IdMap`, décrites ci-dessus.
 
 ## Entropie structurelle (module `entropy`, v0.8.0)
 
