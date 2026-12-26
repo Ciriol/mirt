@@ -5,11 +5,12 @@
 Every algorithm in `mirt-core` cites its source in its doc-comment; this file
 is the full, link-checked bibliography. / Chaque algorithme de `mirt-core` cite sa
 source dans son doc-comment ; ce fichier est la bibliographie complète et
-vérifiée (liens). Current version: **v0.15.0** (2026-12-21). Consulted
-2026-12-21; additions are marked per version — *(v0.4.0)*: weighted
+vérifiée (liens). Current version: **v0.17.0** (2026-12-25) + MR 1–4
+(Unreleased, 2026-12-26). Consulted
+2026-12-26; additions are marked per version — *(v0.4.0)*: weighted
 shortest paths, dominators, petgraph interop; *(v0.5.0)*: `DateRooted<C>` opt-in
 constraint combinator (domain rules stay out of the default `Multitree`/`Dag`);
-*(v0.6.0–v0.15.0)*: see the per-version sections below.
+*(v0.6.0–v0.17.0 + MR 1–4)*: see the per-version sections below.
 
 ## Foundations of the multitree
 
@@ -178,3 +179,68 @@ analysis of the **Radiate** library's graph API (2026-12-21):
   `commit` / `commit_with` / rollback), `validate_global()` +
   `GlobalConstraints` (structured whole-graph validation with witnesses),
   `try_compact_ids()` (strict `compact_ids` variant)
+
+## v0.16.0 — betweenness, modularity, CIDR demo (2026-12-21)
+
+- Brandes, U. (2001). *A Faster Algorithm for Betweenness Centrality*.
+  Journal of Mathematical Sociology 25(2) — `betweenness_centrality`
+  (unweighted O(V·E): BFS from every source then dependency accumulation
+  in reverse BFS order; incoming semantics for directed graphs).
+  Ref mirrored from `src/centrality.rs`.
+- Newman, M. E. J. & Girvan, M. (2004). *Finding and evaluating community
+  structure in networks*. Physical Review E 69 — `modularity` (partition
+  score on the undirected projection). Ref mirrored from `src/community.rs`.
+- CIDR demo `examples/cidr_lpm.rs`: network engineering (longest-prefix
+  match, RFC1918 aggregates) — no scientific reference.
+
+## v0.17.0 — centralities, communities, k-core, readers, Dilworth (2026-12-25)
+
+- Sabidussi, G. (1966). *The centrality index of a graph*. Psychometrika
+  31(4) — foundation of degree centrality.
+- Freeman, L. C. (1979). *Centrality in social networks: conceptual
+  clarification*. Social Networks 1(3) — `degree_centrality`
+  (n−1 normalization).
+- Wasserman, S. & Faust, K. (1994). *Social Network Analysis: Methods and
+  Applications*. Cambridge University Press — improved closeness scaling
+  (unreachable nodes) behind `closeness_centrality`.
+- Dekker, A. (2005). *Conceptual Distance in Social Networks*. Journal of
+  Social Structure — `harmonic_centrality` (sum of reciprocal distances,
+  robust to disconnected graphs).
+- Raghavan, U. N., Albert, R. & Kumara, S. (2007). *Near linear time
+  algorithm to detect community structures in large-scale networks*.
+  Physical Review E 76 — `label_propagation_communities`.
+- Blondel, V. D., Guillaume, J.-L., Lambiotte, R. & Lefebvre, E. (2008).
+  *Fast unfolding of communities in large networks*. Journal of
+  Statistical Mechanics — `louvain_communities`.
+- Batagelj, V. & Zaveršnik, M. (2003). *An O(m) Algorithm for Cores
+  Decomposition of Networks* — k-core decomposition (`src/structure.rs`).
+- Watts, D. J. & Strogatz, S. H. (1998). *Collective dynamics of
+  'small-world' networks*. Nature 393 — clustering coefficient
+  (`clustering`, `transitivity`).
+- Dilworth, R. P. (1950). *A Decomposition Theorem for Partially Ordered
+  Sets*. Annals of Mathematics 51(1) — Dilworth's theorem behind
+  `max_antichain` / `min_chain_cover` / `is_antichain` (poset induced by
+  reachability, `src/model.rs`).
+- Node-link JSON / GraphML readers: conventions already cited in v0.10.0
+  (networkx `node_link_data`, GraphML Working Group) — `src/io.rs`;
+  `AutoImport` / `RoutedImport` / `classify_constraints`: engineering.
+- Eigenvector centrality **deliberately absent**: nilpotent adjacency
+  matrix on a DAG (see `src/centrality.rs`); measure semantics mirrored
+  from networkx (`core_number`, `clustering`, `modularity`,
+  `louvain_communities`).
+
+All v0.16.0/v0.17.0 citations above mirror the doc-comments of
+`src/centrality.rs`, `src/community.rs`, `src/structure.rs` and
+`src/model.rs` (real references only).
+
+## Unreleased — MR 1–4, petgraph-compat reliability (2026-12-26)
+
+Engineering, no new algorithm: `petgraph-compat` iterators in canonical
+sorted order (MR 1, PR #62), checked-feature CI matrix (MR 2, PR #63),
+fail-closed undirected view `try_undirected()` built on petgraph's
+`UndirectedAdaptor` (MR 3, PR #64 —
+https://docs.rs/petgraph/latest/petgraph/visit/struct.UndirectedAdaptor.html),
+`try_undirected_compacted()` helper for holed ids (MR 4, PR #65).
+Algorithmic references for the exposed undirected algorithms (bridges,
+matching, DSATUR coloring, Kruskal/Prim, articulation points): petgraph
+https://docs.rs/petgraph/latest/petgraph/ and Cormen et al. (2009), above.

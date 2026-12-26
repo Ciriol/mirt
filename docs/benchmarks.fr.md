@@ -299,3 +299,67 @@ cohérence puis les paires non orientées normalisées : temps expected
 vérifiée avant toute allocation indexée par nœud : un grand id invalide ne
 provoque donc jamais une allocation O(max_id). Source du benchmark :
 `benches/undirected.rs`.
+
+## Round post-MR 1–4 (2026-12-26) — impact mesuré des ajouts de session
+
+Round mesurant l'impact des quatre MR de fiabilisation `petgraph-compat`
+fusionnées le 2026-12-26 (PR #62–#65, Unreleased) sur master `32fdb31`.
+Harnais de session reconstruit avec le même générateur xorshift64 seed=42
+que `examples/crosslib/` — graphe **bit-identique** partout : n=1000,
+p=0.003 → **1483 arêtes**, poids [0,100) ; générateur Python répliqué à
+l'identique (1483 arêtes vérifiées des deux côtés). Protocole : build +
+30 reps (toposort + dijkstra depuis 0), hyperfine `-N -w 3 -r 15/30`,
+binaires release, exports JSON filtrés avec jq. Oracles cohérents entre
+libs (toposort 1000 nœuds, dijkstra 22 atteignables — rustworkx 21 =
+source exclue, convention d'API). Machine partagée bruitée ; rustworkx
+0.18.1 / networkx 3.7 (mêmes versions que les rounds précédents).
+
+⚠️ Caveats : protocole différent des rounds v0.10/v0.15 (pas d'export
+dans le workload) → comparer les **coûts absolus** entre rounds, pas
+seulement les ratios ; les chiffres Python incluent le démarrage de
+l'interpréteur ; l'A/B pré/post-MR1 est la seule comparaison stricte à
+protocole identique. Détail complet et exports bruts :
+[wiki — Benchmarks](https://github.com/Ciriol/mirt/wiki/Benchmarks)
+(section post-MR 1–4).
+
+### A/B isolant les ajouts (30 runs, même binaire)
+
+| chemin | pré-MR1 (`4c308fd`) | actuel (`32fdb31`) | écart |
+|---|---|---|---|
+| petgraph-compat (toposort + dijkstra sur `&Graph`) | 15,29 ms ± 0,77 | 16,75 ms ± 0,95 | **+9,5 %** |
+| natif mirt (`topological_order` + dijkstra) | 11,99 ms ± 0,39 | 12,13 ms ± 0,58 | +1,2 % (bruit) |
+
+**MR 1 (tri canonique des itérateurs) : +~9-10 % sur le seul chemin
+petgraph-compat** (reproductible : +8,1 % puis +9,5 %) — prix assumé du
+déterminisme. Chemin natif inchangé. MR 2 (CI) : aucun impact runtime.
+
+### Opposition cross-librairies (15 runs, wall build + 30 reps)
+
+| bibliothèque | wall | vs petgraph | RSS pic |
+|---|---|---|---|
+| petgraph 0.8.3 | **3,59 ms** ± 0,20 | 1x | 3,5 MiB |
+| daggy 0.9 | 3,51 ms ± 0,07 | 0,98x | 3,6 MiB |
+| **mirt natif** | **12,59 ms** ± 1,57 | **3,5x** | 3,6 MiB |
+| **mirt petgraph-compat** | **16,76 ms** ± 1,20 | **4,7x** | 3,6 MiB |
+| rustworkx 0.18.1 | 450,2 ms ± 5,3 | 125x* | 14,6 MiB |
+| networkx 3.7 | 699,6 ms ± 14,6 | 195x* | 33,8 MiB |
+
+\* inclut le démarrage Python. **Mémoire quasi identique à petgraph**
+(3,6 vs 3,5 MiB) ; mirt reste ~35x devant rustworkx et ~55x devant
+networkx (leurs walls proches du round v0.15.0 : 445/750 ms). **Pas de
+régression nouvelle** hors le +9 % compat ci-dessus : les écarts restent
+les trade-offs documentés (build validé, requêtes HashMap).
+
+### Coûts opt-in des MR 3 et 4
+
+- Criterion `benches/undirected.rs --quick` (même protocole que le round
+  MR 3 ci-dessus) : validation `try_undirected` n=100 **93,8 µs**
+  (93,7 µs), n=1000 **1,14 ms** (1,24 ms), n=5000 **6,60 ms** (6,91 ms) →
+  **stable**.
+- Helper MR 4 `try_undirected_compacted` (graphe 900 nœuds à trous après
+  100 `remove_node`) : **~2,4 ms/appel** (clone + `try_compact_ids`
+  strict + double validation) — opt-in uniquement, zéro si non appelé.
+
+**Verdict** : seul impact mesurable = +~9-10 % sur les algorithmes
+petgraph via `&Graph` (MR 1, prix du déterminisme ; le tri paresseux est
+une piste de suite, pas urgente). Tout le reste est opt-in ou sans impact.

@@ -338,7 +338,8 @@ Mesures de Shannon H(X) = −Σ p·log2 p (Shannon 1948 — voir
 ## Performances connues (historique v0.3.0/0.4.0, session 2026-12-18)
 
 Ces mesures datent des v0.3/0.4 et sont conservées pour l'historique ; les
-baselines à jour (v0.15.0 : closure dormante, `GraphBuilder`, transactions)
+baselines à jour (v0.17.0 + MR 1–4 : closure dormante, `GraphBuilder`,
+transactions, vue non orientée fail-closed)
 sont dans [benchmarks.md](benchmarks.md). Voir aussi le
 [wiki — Benchmarks](https://github.com/Ciriol/mirt/wiki/Benchmarks) :
 `validate_new_link` clonait le graphe par lien (~1 ms à n=600 — supprimé en
