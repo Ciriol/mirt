@@ -699,3 +699,270 @@ fn supports_generic_ids_and_non_copy_weights_where_petgraph_does() {
     let view = non_copy.try_undirected().unwrap();
     assert!(is_bipartite_undirected(view, 0));
 }
+
+/// Holed-topology fixture shared by the compacted-helper tests: ids 0..6
+/// with edges 0→1 (w1), 1→2 (w2), 2→3 (w3), 3→4 (w4), 4→5 (w5), 1→4 (w6),
+/// 0→5 (w7), then `remove_node(2)` leaves ids {0, 1, 3, 4, 5} and the
+/// undirected edges {0-1, 1-4, 3-4, 4-5, 0-5} with weights {1, 6, 4, 5, 7}.
+///
+/// Returns the holed mirt graph, the petgraph undirected reference (node
+/// weights = original ids, added in `ids` order so `NodeIndex::new(position)`
+/// matches `ids[position]`), the sorted remaining original ids and the
+/// remaining edges in original ids.
+fn holed_case() -> (Mirt, Reference, Vec<i64>, Vec<TestEdge>) {
+    let mut mirt = Mirt::new();
+    for id in 0..6 {
+        mirt.add_node(Node::new(id, format!("n{id}")));
+    }
+    let initial: [TestEdge; 7] = [
+        (0, 1, 1),
+        (1, 2, 2),
+        (2, 3, 3),
+        (3, 4, 4),
+        (4, 5, 5),
+        (1, 4, 6),
+        (0, 5, 7),
+    ];
+    for (u, v, w) in initial {
+        mirt.link_weighted(u, v, w).unwrap();
+    }
+    mirt.remove_node(2).unwrap(); // hole: ids {0, 1, 3, 4, 5}
+
+    let ids = vec![0, 1, 3, 4, 5];
+    let edges: Vec<TestEdge> = vec![(0, 1, 1), (1, 4, 6), (3, 4, 4), (4, 5, 5), (0, 5, 7)];
+
+    let mut reference = Reference::new_undirected();
+    for &id in &ids {
+        reference.add_node(id);
+    }
+    for &(u, v, w) in &edges {
+        let position = |id: i64| ids.iter().position(|&candidate| candidate == id).unwrap();
+        reference.add_edge(NodeIndex::new(position(u)), NodeIndex::new(position(v)), w);
+    }
+    (mirt, reference, ids, edges)
+}
+
+#[test]
+fn compacted_helper_accepts_holes_and_maps_results_back() {
+    let (mirt, reference, ids, edges) = holed_case();
+    let n = ids.len();
+
+    // The plain view still refuses the holed ids…
+    assert!(matches!(
+        mirt.try_undirected(),
+        Err(UndirectedError::NonCompactIds {
+            index: 2,
+            expected: 2,
+            actual: 3
+        })
+    ));
+    // …while the helper compacts a copy and leaves the original unchanged.
+    let compacted = mirt.try_undirected_compacted().unwrap();
+    assert_eq!(mirt.all_ids(), ids, "original graph must be unchanged");
+    assert_eq!(
+        compacted.compacted_graph().all_ids(),
+        (0..n as i64).collect::<Vec<_>>()
+    );
+
+    // Id maps: ascending renumbering, roundtrip both ways, structured None.
+    for (position, &original_id) in ids.iter().enumerate() {
+        let compact = position as i64;
+        assert_eq!(compacted.to_compact(original_id), Some(compact));
+        assert_eq!(compacted.to_original(compact), Some(original_id));
+        assert_eq!(compacted.id_map().get(&original_id), Some(&compact));
+    }
+    assert_eq!(compacted.to_original(n as i64), None); // out of range
+    assert_eq!(compacted.to_original(-1), None); // negative never panics
+    assert_eq!(compacted.to_compact(2), None); // removed node
+    assert_eq!(compacted.to_compact(99), None); // unknown id
+
+    let view = compacted.view();
+    assert_eq!(view.node_bound(), n);
+    assert_eq!(view.node_count(), n);
+    assert_eq!(view.edge_references().count(), edges.len());
+    for compact in 0..n as i64 {
+        assert_eq!(view.from_index(view.to_index(compact)), compact);
+    }
+
+    // Differential oracles against the petgraph reference, with mirt results
+    // mapped back to the original id space through `to_original`.
+    let original = |compact: i64| compacted.to_original(compact).unwrap();
+
+    assert_eq!(is_cyclic_undirected(view), is_cyclic_undirected(&reference));
+    assert!(is_cyclic_undirected(view), "fixture contains a 4-cycle");
+    for position in 0..n {
+        assert_eq!(
+            is_bipartite_undirected(view, position as i64),
+            is_bipartite_undirected(&reference, NodeIndex::new(position)),
+            "start {position}"
+        );
+    }
+
+    // Bridges: exact canonical endpoint sets in the original id space.
+    let actual_bridges: BTreeSet<(i64, i64)> = bridges(view)
+        .map(|edge| canonical(original(edge.source()), original(edge.target())))
+        .collect();
+    let expected_bridges: BTreeSet<(i64, i64)> = bridges(&reference)
+        .map(|edge| canonical(reference[edge.source()], reference[edge.target()]))
+        .collect();
+    assert_eq!(actual_bridges, expected_bridges);
+    assert_eq!(actual_bridges, BTreeSet::from([(3, 4)]), "fixture sanity");
+
+    // Articulation points: exact sets in the original id space.
+    let actual_articulations: BTreeSet<i64> = articulation_points(view)
+        .into_iter()
+        .map(original)
+        .collect();
+    let expected_articulations: BTreeSet<i64> = articulation_points(&reference)
+        .into_iter()
+        .map(|index| reference[index])
+        .collect();
+    assert_eq!(actual_articulations, expected_articulations);
+    assert_eq!(actual_articulations, BTreeSet::from([4]), "fixture sanity");
+
+    // Maximum matching: identical cardinality plus validity in the original
+    // id space (the exact mate set may differ between iterator orders).
+    let actual_maximum = maximum_matching(view);
+    let expected_maximum = maximum_matching(&reference);
+    assert_eq!(actual_maximum.len(), expected_maximum.len());
+    assert_eq!(actual_maximum.len(), 2, "fixture sanity");
+    let edge_set: BTreeSet<(i64, i64)> = edges.iter().map(|&(u, v, _)| canonical(u, v)).collect();
+    for compact in 0..n as i64 {
+        if let Some(mate) = actual_maximum.mate(compact) {
+            assert_eq!(actual_maximum.mate(mate), Some(compact));
+            assert!(
+                edge_set.contains(&canonical(original(compact), original(mate))),
+                "matched pair must be an edge"
+            );
+        }
+    }
+
+    // Greedy matching is heuristic: validity and repeatability only.
+    let greedy_first = greedy_matching(view);
+    let greedy_second = greedy_matching(view);
+    let first_edges: BTreeSet<(i64, i64)> = greedy_first
+        .edges()
+        .map(|(a, b)| canonical(original(a), original(b)))
+        .collect();
+    let second_edges: BTreeSet<(i64, i64)> = greedy_second
+        .edges()
+        .map(|(a, b)| canonical(original(a), original(b)))
+        .collect();
+    assert_eq!(first_edges, second_edges);
+    assert_eq!(first_edges.len(), greedy_first.len());
+
+    // DSATUR: proper coloring in the original id space, deterministic output.
+    let (colors, color_count) = dsatur_coloring(view);
+    let (colors_second, color_count_second) = dsatur_coloring(view);
+    assert_eq!(color_count, color_count_second);
+    assert_eq!(colors.len(), n);
+    for compact in 0..n as i64 {
+        assert_eq!(colors.get(&compact), colors_second.get(&compact));
+    }
+    for &(u, v, _) in &edges {
+        let (cu, cv) = (
+            compacted.to_compact(u).unwrap(),
+            compacted.to_compact(v).unwrap(),
+        );
+        assert_ne!(colors.get(&cu), colors.get(&cv), "edge {u}-{v}");
+    }
+
+    // Kruskal: identical total weight against the reference; the fixture is
+    // connected, so the forest is a spanning tree of n-1 edges.
+    let (actual_nodes, actual_mst) = collect_elements(min_spanning_tree(view), &ids);
+    let (expected_nodes, expected_mst) = collect_elements(min_spanning_tree(&reference), &ids);
+    assert_eq!(actual_nodes, n);
+    assert_eq!(expected_nodes, n);
+    assert_eq!(total_weight(&actual_mst), total_weight(&expected_mst));
+    assert_eq!(total_weight(&actual_mst), 16, "fixture sanity");
+    assert_eq!(actual_mst.len(), n - 1, "fixture sanity");
+}
+
+#[test]
+fn compacted_helper_refuses_incoherent_and_non_simple_graphs() {
+    // Missing weight on a holed graph: the witness stays in the ORIGINAL id
+    // space because the structure is validated before any renumbering.
+    let mut missing_weight = graph_with_ids(&[1, 3]);
+    missing_weight.get_mut(1).unwrap().add_child(3);
+    missing_weight.get_mut(3).unwrap().add_parent(1);
+    assert!(matches!(
+        missing_weight.try_undirected_compacted(),
+        Err(UndirectedError::MissingWeight {
+            origin: 1,
+            destination: 3
+        })
+    ));
+
+    // Orphan weight: refused, never silently dropped by the compaction.
+    let mut orphan_weight = weighted_pair();
+    orphan_weight.get_mut(0).unwrap().remove_child(1);
+    orphan_weight.get_mut(1).unwrap().remove_parent(0);
+    assert!(matches!(
+        orphan_weight.try_undirected_compacted(),
+        Err(UndirectedError::Validation(ValidationError::OrphanWeight {
+            from: 0,
+            to: 1
+        }))
+    ));
+
+    // Dangling adjacency on a holed graph.
+    let mut dangling = graph_with_ids(&[1]);
+    dangling.get_mut(1).unwrap().add_child(99);
+    assert!(matches!(
+        dangling.try_undirected_compacted(),
+        Err(UndirectedError::Validation(ValidationError::DanglingLink {
+            from: 1,
+            to: 99
+        }))
+    ));
+
+    // Reciprocal directed edges on holed ids: witness in original ids.
+    let mut reciprocal: MirtGraph<AllowAny, Node, i64> = MirtGraph::new();
+    for id in [1, 3] {
+        reciprocal.add_node(Node::new(id, format!("n{id}")));
+    }
+    reciprocal.link_weighted(1, 3, 1).unwrap();
+    reciprocal.link_weighted(3, 1, 2).unwrap();
+    assert!(matches!(
+        reciprocal.try_undirected_compacted(),
+        Err(UndirectedError::ReciprocalEdges { a: 1, b: 3 })
+    ));
+}
+
+#[test]
+fn compacted_helper_supports_generic_ids_clone_weights_and_compact_inputs() {
+    // Generic Ix with holes.
+    let mut generic: MirtGraph<Dag, Node<u16>, i64, u16> = MirtGraph::new();
+    for id in [1_u16, 2, 4] {
+        generic.add_node(Node::new(id, format!("n{id}")));
+    }
+    generic.link_weighted(1, 2, 1).unwrap();
+    generic.link_weighted(2, 4, 2).unwrap();
+    let compacted = generic.try_undirected_compacted().unwrap();
+    assert_eq!(compacted.to_original(2), Some(4));
+    assert_eq!(compacted.to_compact(4), Some(2));
+    assert_eq!(maximum_matching(compacted.view()).len(), 1);
+
+    // E: Clone but not Copy: the copy only needs Clone, and neighbor-only
+    // algorithms keep working on the view.
+    let mut non_copy: MirtGraph<Dag, Node, String> = MirtGraph::new();
+    for id in [1, 3] {
+        non_copy.add_node(Node::new(id, format!("n{id}")));
+    }
+    non_copy.link_weighted(1, 3, "weight".to_string()).unwrap();
+    let compacted = non_copy.try_undirected_compacted().unwrap();
+    assert!(is_bipartite_undirected(compacted.view(), 0));
+
+    // Already-compact input: identity map.
+    let compact_input = weighted_pair();
+    let compacted = compact_input.try_undirected_compacted().unwrap();
+    assert_eq!(compacted.to_compact(0), Some(0));
+    assert_eq!(compacted.to_compact(1), Some(1));
+    assert_eq!(compacted.id_map().len(), 2);
+
+    // Empty graph.
+    let empty = Mirt::new();
+    let compacted = empty.try_undirected_compacted().unwrap();
+    assert_eq!(compacted.view().node_count(), 0);
+    assert_eq!(compacted.to_original(0), None);
+}

@@ -20,7 +20,8 @@
 //! over the link constraints, the node payload ([`model::NodeData`]) and the
 //! edge weight, and the optional `petgraph-compat` feature plugs directed
 //! `&Graph` traversal into the petgraph algorithm ecosystem and provides
-//! fail-closed undirected views through `Graph::try_undirected()`. The same
+//! fail-closed undirected views through `Graph::try_undirected()` (and
+//! `Graph::try_undirected_compacted()` for stable ids with holes). The same
 //! feature provides owned `petgraph::Graph` conversions and induced projections
 //! with `IdMap` mapping in the `conversion` module. Raw node/link classification is available
 //! through [`classify_raw_structure`]. The crate was originally extracted from
@@ -91,7 +92,7 @@ pub use model::{
     TopologicalSortsError, UnionError, classify_raw_structure,
 };
 #[cfg(feature = "petgraph-compat")]
-pub use petgraph_compat::UndirectedError;
+pub use petgraph_compat::{CompactedUndirected, UndirectedError};
 pub use shortest_path::ShortestPaths;
 pub use transaction::{GraphTransaction, TxError};
 pub use validation::ValidationError;

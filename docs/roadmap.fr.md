@@ -114,8 +114,10 @@ Lacunes restantes, par priorité :
       cohérence adjacences/poids et du graphe simple avant les algorithmes ;
       tests différentiels contre des références `Undirected` natives (64
       graphes à quatre nœuds exhaustifs, cas seedés 5/6 nœuds) et benchmark
-      Criterion de validation. Les vues personnalisées pour ids à trous
-      restent délibérément hors scope.*
+      Criterion de validation. `Graph::try_undirected_compacted()` (Unreleased)
+      couvre les ids à trous via une copie compactée et des maps d'ids
+      bidirectionnelles ; la vue personnalisée zero-copy pour ids à trous
+      reste reportée à un ré-arbitrage avant la 1.0.*
 - [ ] **Classifieur public brut et conversions possédées mappées** — *implémenté
       localement sur `agent/feat-raw-classifier-projection`, en attente de
       revue/merge : `classify_raw_structure`, plus `from_petgraph` /

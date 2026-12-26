@@ -34,6 +34,18 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
   nœuds sous deux modes de poids et des cas seedés déterministes à cinq/six
   nœuds. Un benchmark Criterion (`benches/undirected.rs`) mesure le coût de
   validation.
+- *(petgraph-compat)* `Graph::try_undirected_compacted()` +
+  `CompactedUndirected` — pendant de commodité de `try_undirected()` pour les
+  ids stables à trous (par ex. après `remove_node`) : clone le graphe,
+  renumérote la copie densément en `0..n` (`try_compact_ids()` strict,
+  entrée incohérente refusée plutôt que perdue), exécute la même validation
+  fail-closed et retourne la copie possédée plus les maps d'ids
+  bidirectionnelles (`view()`, `to_original()`, `to_compact()`, `id_map()`,
+  `compacted_graph()`). Le graphe original n'est pas modifié et les témoins
+  d'erreur restent dans l'espace d'ids d'origine. Testé différentiellement
+  sur une fixture à trous contre une référence `Undirected` native, plus les
+  témoins de refus, les ids génériques, les poids `Clone` non-`Copy` et les
+  entrées compactes/vides.
 
 ### Modifié
 - *(ci)* **Matrice de tests à features cochées** — nouveau job

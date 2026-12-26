@@ -48,7 +48,9 @@ arêtes frontières. Les conversions sont fail-closed et préservent les poids ;
 `petgraph::StableGraph` reste hors scope. `Graph::try_undirected()` ajoute une
 vue non orientée fail-closed pour les algorithmes petgraph (ids compacts
 `0..n`, adjacences/poids cohérents et graphe simple), avec tests
-différentiels contre des références `Undirected` natives.
+différentiels contre des références `Undirected` natives ;
+`Graph::try_undirected_compacted()` en est le pendant pour ids stables à
+trous (copie compactée + maps d'ids bidirectionnelles).
 
 ## Sommaire
 

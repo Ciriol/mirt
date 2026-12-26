@@ -95,7 +95,8 @@ assert_eq!(bridges(view).count(), 2);
 La validation refuse, avec une `UndirectedError` structurée :
 
 - des ids différents de exactement `0..n` (utiliser d'abord `compact_ids()`
-  sur une copie) ;
+  sur une copie, ou [`Graph::try_undirected_compacted()`](#ids-à-trous--try_undirected_compacted)
+  ci-dessous) ;
 - les ids de nœuds incohérents, adjacences dangling ou asymétriques, poids
   orphelins ou manquants ;
 - les boucles sur soi, liens dupliqués et paires de liens réciproques, qui
@@ -131,6 +132,54 @@ chaînes, étoiles, triangles, graphes disjoints, complets et bipartis, cycles
 impairs). Elle contrôle aussi l'ordre et les `size_hint` des itérateurs, le
 refus structuré des entrées invalides et les ids génériques/poids non-`Copy`
 lorsque petgraph les autorise.
+
+### Ids à trous — `try_undirected_compacted()`
+
+`Graph::try_undirected()` refuse les ids stables à trous (par ex. après
+`Graph::remove_node`). `Graph::try_undirected_compacted()` est le pendant de
+commodité : il clone le graphe, renumérote la copie densément en `0..n`
+(`try_compact_ids()` strict — une entrée incohérente est refusée, jamais
+silencieusement perdue), exécute la même validation fail-closed et retourne un
+`CompactedUndirected` possédant la copie et les maps d'ids. Le graphe
+original n'est pas modifié.
+
+```rust
+use mirt_core::{Dag, Graph, Node};
+use petgraph::algo::bridges::bridges;
+
+let mut g: Graph<Dag, Node, ()> = Graph::new();
+for id in 0..4 {
+    g.add_node(Node::new(id, format!("n{id}")));
+}
+g.link(0, 1).unwrap();
+g.link(1, 2).unwrap();
+g.link(2, 3).unwrap();
+g.remove_node(1).unwrap(); // trou : ids {0, 2, 3}
+
+assert!(g.try_undirected().is_err()); // ids à trous refusés
+let compacted = g.try_undirected_compacted().expect("copie valide");
+let view = compacted.view(); // UndirectedAdaptor sur la copie compactée
+assert_eq!(bridges(view).count(), 1);
+// Remapper les résultats vers les ids d'origine :
+assert_eq!(compacted.to_original(1), Some(2));
+```
+
+- `view()` est infaillible : la validation a eu lieu à la construction et la
+  copie interne n'est jamais exposée mutablement. L'adaptateur est `Copy` —
+  le lier une fois et le réutiliser.
+- `to_original(compact)` / `to_compact(original)` remappent dans les deux
+  sens ; `id_map()` expose la map original → compact (même contrat que
+  `compact_ids()`) ; `compacted_graph()` donne un accès en lecture à la copie.
+- Les témoins d'erreur restent dans l'espace d'ids **original** : la structure
+  est validée avant tout renumérotage.
+- Coût : validation de structure + un clone complet + renumérotage + une
+  seconde validation complète de la copie — expected O(V log V + E log E),
+  mémoire temporaire O(V + E) ; requiert `N: Clone` et `E: Clone`.
+- Testé différentiellement dans `tests/undirected.rs` : fixture à trous contre
+  une référence `Undirected` native (bridges, points d'articulation,
+  matchings, DSATUR, Kruskal, cycle/biparti), témoins de refus en ids
+  d'origine, ids génériques, poids `Clone` non-`Copy`, entrées compactes et
+  vides.
 
 ## Contrat d'ordre des itérateurs (déterminisme, depuis le 2026-12-26)
 

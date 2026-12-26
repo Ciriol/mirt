@@ -100,7 +100,9 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   adjacency/weights and a simple undirected graph. Bridges, matchings,
   coloring, spanning trees and articulation points are differential-tested
   against a native petgraph `Undirected` reference; direct undirected calls on
-  `&Graph` are not supported semantics
+  `&Graph` are not supported semantics. Stable ids with holes (e.g. after
+  `remove_node`) are handled by `Graph::try_undirected_compacted()`, which
+  compacts a copy and maps algorithm results back to the original ids
 - Manipulation: `duplicate_subtree`, `induced_subtree`, `filter`, `diff_subtrees`, `meld`,
   `link_weighted`/`edge_weight`/`unlink`, `remove_node` (stable ids, holes kept —
   like petgraph's `StableGraph`) / `compact_ids` (optional dense renumbering)
@@ -353,7 +355,9 @@ traits, so algorithms whose bounds are satisfied run on the constrained graph:
 For undirected algorithms, do not call them directly on `&Graph`: use
 `g.try_undirected()` to obtain a validated `UndirectedAdaptor`. The view
 refuses non-compact ids, incoherent adjacency/weights and non-simple graphs
-before any petgraph algorithm runs; see the
+before any petgraph algorithm runs; for stable ids with holes (e.g. after
+`remove_node`), `g.try_undirected_compacted()` compacts a copy and maps
+results back to the original ids. See the
 [compatibility guide](docs/petgraph-compat.md#undirected-algorithms--verified-through-try_undirected).
 
 For owned `petgraph::Graph` values, the `conversion` module adds

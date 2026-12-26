@@ -106,7 +106,10 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   la cohérence adjacences/poids et du graphe simple non orienté. Bridges,
   matchings, coloring, arbres couvrants et points d'articulation sont testés
   différentiellement contre une référence petgraph `Undirected` native ; les
-  appels non orientés directs sur `&Graph` ne sont pas une sémantique supportée
+  appels non orientés directs sur `&Graph` ne sont pas une sémantique supportée.
+  Les ids stables à trous (par ex. après `remove_node`) sont gérés par
+  `Graph::try_undirected_compacted()`, qui compacte une copie et remappe les
+  résultats des algorithmes vers les ids d'origine
 - Manipulation : `duplicate_subtree`, `induced_subtree`, `filter`,
   `diff_subtrees`, `meld`, `link_weighted`/`edge_weight`/`unlink`,
   `remove_node` (ids stables, trous conservés — comme le `StableGraph` de
@@ -370,7 +373,9 @@ tournent sur le graphe contraint :
 Pour les algorithmes non orientés, ne les appelez pas directement sur
 `&Graph` : utilisez `g.try_undirected()` pour obtenir un `UndirectedAdaptor`
 validé. La vue refuse les ids non compacts, les adjacences/poids incohérents
-et les graphes non simples avant tout algorithme petgraph ; voir le
+et les graphes non simples avant tout algorithme petgraph ; pour les ids
+stables à trous (par ex. après `remove_node`), `g.try_undirected_compacted()`
+compacte une copie et remappe les résultats vers les ids d'origine. Voir le
 [guide de compatibilité](docs/petgraph-compat.fr.md#algorithmes-non-orientés--vérifiés-via-try_undirected).
 
 Pour les `petgraph::Graph` possédés, le module `conversion` ajoute
