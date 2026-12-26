@@ -1,7 +1,7 @@
 # Architecture et contraintes 🇫🇷
 
 > 🇫🇷 **Français** · 🇬🇧 [English](../README.md) · retour à l'[index](README.md)
-> À jour v0.15.0 (2026-12-21).
+> À jour v0.17.0 (2026-12-25) + MR 1–4 (Unreleased, 2026-12-26).
 
 ## `Graph<C: Constraints = Multitree, N = Node, E = (), Ix: IndexType = i64>` (v0.6.0)
 
@@ -34,7 +34,9 @@ Quatre axes de généricité :
   `Graph<DateRooted<Multitree>>` = comportement ≤ 0.4.0.
 
 `validate_new_link`/`link` délèguent les vérifications à `C::check_link`, qui
-reçoit le graphe avec l'arête tentative **plus les extrémités** depuis la v0.5.0 :
+reçoit le graphe **sans** l'arête tentative (contrat depuis la v0.7.0, commit
+`9587b3b` — plus de clone du graphe par lien) et répond « son ajout violerait-il
+la contrainte ? » (vérifications de reachability locales) :
 
 ```rust
 fn check_link<G: Constraints, N: NodeData, E>(
@@ -99,3 +101,79 @@ Trois modules issus du plan d'intégration « Radiate » (PR #20–#23) :
   et closure incrémentale préservés). `try_compact_ids()` (variante stricte de
   `compact_ids`) refuse les graphes incohérents (`ValidationError` sur la
   première incohérence trouvée) au lieu de renuméroter silencieusement.
+
+## Modules d'analyse de graphes et imports (v0.16.0–v0.17.0)
+
+Issus du plan d'intégration jgrapht-rs (milestones #37–#42, consommés en
+v0.17.0) et de la démo réseaux IP (v0.16.0) — catalogue détaillé dans
+[algorithmes.md](algorithmes.md), références dans [references.md](references.md) :
+
+- **`src/centrality.rs`** (v0.16.0 betweenness ; v0.17.0 closeness /
+  harmonique / degrés) : betweenness de Brandes O(V·E) non pondéré,
+  closeness avec scaling Wasserman–Faust amélioré, harmonique (somme des
+  distances inverses, robuste aux graphes déconnectés), degrés normalisés
+  par n−1 — sémantique **entrante** pour les graphes orientés (défaut
+  networkx). Centralité de vecteur propre **délibérément absente** : la
+  matrice d'adjacence d'un DAG est nilpotente (valeurs propres nulles).
+- **`src/community.rs`** (v0.16.0 modularité ; v0.17.0 détecteurs) :
+  `modularity` (Newman & Girvan 2004) évalue une partition fournie ;
+  `label_propagation_communities` (Raghavan et al. 2007) et
+  `louvain_communities` (Blondel et al. 2008) détectent des communautés —
+  tout est calculé sur la **projection non orientée** (graphe simple dans
+  un DAG), déterministe pour une graine donnée.
+- **`src/structure.rs`** (v0.17.0) : décomposition **k-core**
+  (Batagelj & Zaveršnik 2003), coefficients de **clustering** et
+  transitivity (Watts & Strogatz 1998), `count_paths`,
+  `all_topological_sorts`, `is_antichain`, `contract_nodes`, `union`,
+  `intersection`/`difference` — mesures non orientées (conventions
+  networkx/igraph).
+- **Paire de Dilworth** (v0.17.0, `src/model.rs`) : `max_antichain` /
+  `min_chain_cover` sur le poset induit par la reachabilité.
+- **`src/io.rs`** (v0.17.0) : readers **node-link JSON** et **GraphML**
+  (features `node-link-json`/`graphml`), `AutoImport` (dispatch
+  Multitree/Dag via `classify_constraints`) et `RoutedImport` (données
+  cycliques routées vers `petgraph::Graph`, feature `petgraph-compat`) —
+  issue #7 close.
+- **`src/conversion.rs`** : conversions possédées `from_petgraph` /
+  `to_petgraph` / `project_petgraph` avec `IdMap` bidirectionnel,
+  fail-closed, poids préservés.
+- **Démo CIDR** (v0.16.0) : `examples/cidr_lpm.rs` — longest-prefix match
+  sur préfixes IP (agrégats RFC1918), helpers `FromStr`/`subnets()`/
+  `summarize()`.
+
+## Interopérabilité petgraph (feature `petgraph-compat`)
+
+Traits `visit` de petgraph sur `&Graph` — surface **vérifiée** (compilation
++ exécution contre petgraph 0.8.3, voir
+[petgraph-compat.fr.md](petgraph-compat.fr.md)) :
+
+- algos **orientés** : toposort, SCC, accessibilité, dominateurs, plus
+  courts chemins pondérés (dijkstra, astar, bellman_ford, spfa, johnson
+  all-pairs — traits visiteur complétés en v0.17.0, PR #43/#44), export DOT ;
+- algos **non orientés** : via la vue fail-closed `try_undirected()`
+  (Unreleased, MR 3) + helper `try_undirected_compacted()` pour ids à
+  trous (MR 4) ;
+- hors surface : `NodeCompactIndexable` (connected_components,
+  floyd_warshall), VF2, cliques maximales, max flow ;
+  `page_rank`/`k_shortest_path` orientés sur graphes compacts uniquement.
+
+## Fiabilisation petgraph-compat (MR 1–4, Unreleased 2026-12-26)
+
+Quatre MR fusionnées sur master le 2026-12-26 (détail et liens PR dans
+[roadmap.fr.md](roadmap.fr.md), mesures dans [benchmarks.fr.md](benchmarks.fr.md)) :
+
+- **MR 1** (PR #62) : itérateurs `petgraph-compat` en **ordre canonique
+  trié** (déterminisme inter-processus, correctif du flake
+  `greedy_matching`, 100/100 répétitions) — coût mesuré +~9-10 % sur ce
+  seul chemin, chemin natif inchangé.
+- **MR 2** (PR #63) : job CI `test / checked features` + garde
+  anti-zéro-test + contrôle requis au ruleset — les suites cfg-gatées
+  tournent enfin en CI (aucun impact runtime).
+- **MR 3** (PR #64) : `Graph::try_undirected()` + `UndirectedError` — vue
+  non orientée **fail-closed** (ids `0..n`, graphe simple, cohérence
+  poids/adjacences) avant tout algorithme ; tests différentiels exhaustifs
+  contre des références petgraph `Undirected` natives.
+- **MR 4** (PR #65) : `Graph::try_undirected_compacted()` +
+  `CompactedUndirected` — helper opt-in pour ids stables à trous
+  (`remove_node`), maps d'ids bidirectionnelles, témoins d'erreur en ids
+  d'origine. Phase 4 (vue zero-copy) reportée à un ré-arbitrage pré-v1.0.

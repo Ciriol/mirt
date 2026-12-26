@@ -284,3 +284,65 @@ coherence plus normalized undirected pairs: expected **O(V log V + E log E)**
 time and O(V + E) temporary memory. Compactness is checked before any
 node-indexed allocation, so invalid large ids never cause O(max_id) memory
 use. The benchmark source is `benches/undirected.rs`.
+
+## Post-MR 1–4 round (2026-12-26) — measured impact of the session's additions
+
+Round measuring the impact of the four `petgraph-compat` reliability MRs
+merged on 2026-12-26 (PR #62–#65, Unreleased) on master `32fdb31`.
+Session harness rebuilt with the same xorshift64 seed=42 generator as
+`examples/crosslib/` — **bit-identical graph** everywhere: n=1000,
+p=0.003 → **1483 edges**, weights [0,100); Python generator replicated
+exactly (1483 edges verified both sides). Protocol: build + 30 reps
+(toposort + dijkstra from 0), hyperfine `-N -w 3 -r 15/30`, release
+binaries, JSON exports filtered with jq. Consistent oracles across libs
+(toposort 1000 nodes, dijkstra 22 reachable — rustworkx 21 = source
+excluded, API convention). Noisy shared machine; rustworkx 0.18.1 /
+networkx 3.7 (same versions as previous rounds).
+
+⚠️ Caveats: protocol differs from the v0.10/v0.15 rounds (no export in the
+workload) → compare **absolute costs** between rounds, not just ratios;
+Python figures include interpreter startup; the pre/post-MR1 A/B is the
+only strict same-protocol comparison. Full detail and raw exports:
+[wiki — Benchmarks](https://github.com/Ciriol/mirt/wiki/Benchmarks)
+(post-MR 1–4 section).
+
+### A/B isolating the additions (30 runs, same binary)
+
+| path | pre-MR1 (`4c308fd`) | current (`32fdb31`) | delta |
+|---|---|---|---|
+| petgraph-compat (toposort + dijkstra on `&Graph`) | 15.29 ms ± 0.77 | 16.75 ms ± 0.95 | **+9.5%** |
+| native mirt (`topological_order` + dijkstra) | 11.99 ms ± 0.39 | 12.13 ms ± 0.58 | +1.2% (noise) |
+
+**MR 1 (canonical iterator sorting): +~9-10% on the petgraph-compat path
+only** (reproducible: +8.1% then +9.5%) — the accepted price of
+determinism. Native path unchanged. MR 2 (CI): no runtime impact.
+
+### Cross-library comparison (15 runs, wall build + 30 reps)
+
+| library | wall | vs petgraph | peak RSS |
+|---|---|---|---|
+| petgraph 0.8.3 | **3.59 ms** ± 0.20 | 1x | 3.5 MiB |
+| daggy 0.9 | 3.51 ms ± 0.07 | 0.98x | 3.6 MiB |
+| **mirt native** | **12.59 ms** ± 1.57 | **3.5x** | 3.6 MiB |
+| **mirt petgraph-compat** | **16.76 ms** ± 1.20 | **4.7x** | 3.6 MiB |
+| rustworkx 0.18.1 | 450.2 ms ± 5.3 | 125x* | 14.6 MiB |
+| networkx 3.7 | 699.6 ms ± 14.6 | 195x* | 33.8 MiB |
+
+\* includes Python startup. **Memory nearly identical to petgraph**
+(3.6 vs 3.5 MiB); mirt stays ~35x ahead of rustworkx and ~55x ahead of
+networkx (their walls close to the v0.15.0 round: 445/750 ms). **No new
+regression** beyond the +9% compat above: gaps remain the documented
+trade-offs (validated build, HashMap adjacency queries).
+
+### Opt-in costs of MR 3 and MR 4
+
+- Criterion `benches/undirected.rs --quick` (same protocol as the MR 3
+  round above): `try_undirected` validation n=100 **93.8 µs** (93.7 µs),
+  n=1000 **1.14 ms** (1.24 ms), n=5000 **6.60 ms** (6.91 ms) → **stable**.
+- MR 4 helper `try_undirected_compacted` (900-node graph with holes after
+  100 `remove_node`): **~2.4 ms/call** (clone + strict `try_compact_ids`
+  + double validation) — opt-in only, zero when unused.
+
+**Verdict**: only measurable impact = +~9-10% on petgraph algorithms via
+`&Graph` (MR 1, price of determinism; lazy sorting is a possible
+follow-up, not urgent). Everything else is opt-in or impact-free.

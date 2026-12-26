@@ -1,6 +1,7 @@
 # Roadmap mirt-core
 
-Feuille de route du projet. Dernière mise à jour : 2026-12-21.
+Feuille de route du projet. Dernière mise à jour : 2026-12-26
+(état v0.17.0 du 2026-12-25 + MR 1–4 fusionnées, Unreleased).
 
 🇬🇧 [English version](roadmap.md)
 
@@ -37,7 +38,7 @@ autour de minuit (ex. v0.3.0, v0.6.0).
 
 ## Prochaines étapes prévues 📋
 
-### Court terme (v0.15.x)
+### Court terme (v0.17.x)
 - [ ] Stabiliser l'API publique en vue de la v1.0
 - [ ] Audit de sécurité complet avant v1.0 — **lots A, B et C résolus**
       (v0.14.0 + PR #18) : 11 alertes corrigées dans les lots A+B ;
@@ -47,9 +48,10 @@ autour de minuit (ex. v0.3.0, v0.6.0).
       dismissed en faux positif ; issue #15 (`Deserialize` validant)
       fermée en « not planned » — décision de design à re-arbitrer avant
       v1.0 si besoin
-- [ ] Quick wins du milestone v1 (issues GitHub) : warnings cargo-deny (#3),
-      migration ab_glyph → skrifa (#4, RUSTSEC-2026-0192), arbitrage
-      criterion 0.8 vs MSRV 1.89 (#5)
+- [x] Quick wins du milestone v1 (issues GitHub) — *clos en v0.17.0 :
+      deny.toml allow-list stricte + pin criterion documenté (PR #58,
+      #3/#5 closes) ; migration ab_glyph → skrifa, RUSTSEC-2026-0192
+      résolu (PR #59, #4 close)*
 - [ ] Ajouter des exemples d'import pour les domaines cibles (voir ci-dessous)
 
 ### Avant la prise de contact publique (emails rédigés, rien envoyé)
@@ -58,7 +60,7 @@ autour de minuit (ex. v0.3.0, v0.6.0).
 - [ ] Sets de données connectables à la démo, bornés en taille/complexité
       (décision du 2026-12-20 — voir note 60 du vault)
 
-### Moyen terme (v0.15+ → v1.0)
+### Moyen terme (v0.17+ → v1.0)
 - [ ] **v1.0.0** quand l'API sera jugée stable — SemVer strict à partir de
       là, après l'audit de sécurité
 - [ ] Intégration continue avec grit-rs (ré-export rétrocompatible)
@@ -108,6 +110,14 @@ Lacunes restantes, par priorité :
       `GetAdjacencyMatrix`, machinerie d'index d'arêtes) — l'ancienne
       affirmation « tous les algorithmes petgraph » était inexacte et a été
       corrigée (rustdoc du module, Cargo.toml, READMEs)*
+- [x] **Déterminisme des itérateurs + matrice CI cochée (MR 1–2,
+      2026-12-26)** — *ordre canonique trié sur les itérateurs
+      `petgraph-compat` (PR #62 : flake `greedy_matching` corrigé,
+      100/100 répétitions ; coût mesuré +~9-10 % sur le seul chemin
+      compat, chemin natif inchangé — voir benchmarks.fr.md) ; job CI
+      `test / checked features` + garde anti-zéro-test + contrôle requis
+      au ruleset « Main Protected » (PR #63 : les suites cfg-gatées
+      io/graphml/model/petgraph_compat/undirected tournent enfin en CI)*
 - [x] **Vue petgraph non orientée fail-closed** — *ajoutée le 2026-12-26
       (Unreleased) : `Graph::try_undirected()` + `UndirectedError`, basée sur
       `UndirectedAdaptor` ; validation des ids compacts `0..n`, de la

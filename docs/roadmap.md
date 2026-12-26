@@ -1,6 +1,7 @@
 # mirt-core Roadmap
 
-Project roadmap. Last updated: 2026-12-21.
+Project roadmap. Last updated: 2026-12-26
+(state: v0.17.0 of 2026-12-25 + MR 1–4 merged, Unreleased).
 
 🇫🇷 [Version française](roadmap.fr.md)
 
@@ -36,7 +37,7 @@ dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
 
 ## Planned Next Steps 📋
 
-### Short term (v0.15.x)
+### Short term (v0.17.x)
 - [ ] Stabilize public API in preparation for v1.0
 - [ ] Full security audit before v1.0 — **lots A, B and C resolved**
       (v0.14.0 + PR #18): 11 alerts fixed in lots A+B; alert #4 (XML
@@ -45,9 +46,10 @@ dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
       lot C; alert #5 (`to_dot`) dismissed as false positive; issue #15
       (validating Deserialize) closed as not planned — design decision to
       re-arbitrate before v1.0 if needed
-- [ ] Milestone v1 quick wins (GitHub issues): cargo-deny warnings (#3),
-      ab_glyph → skrifa migration (#4, RUSTSEC-2026-0192), criterion 0.8 vs
-      MSRV 1.89 arbitration (#5)
+- [x] Milestone v1 quick wins (GitHub issues) — *closed in v0.17.0:
+      strict deny.toml allow-list + documented criterion pin (PR #58,
+      #3/#5 closed); ab_glyph → skrifa migration, RUSTSEC-2026-0192
+      resolved (PR #59, #4 closed)*
 - [ ] Add import examples for target domains (see below)
 
 ### Before public outreach (emails drafted, nothing sent yet)
@@ -56,7 +58,7 @@ dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
 - [ ] Connectable demo datasets, bounded in size/complexity (decided
       2026-12-20 — see vault note 60)
 
-### Medium term (v0.15+ → v1.0)
+### Medium term (v0.17+ → v1.0)
 - [ ] **v1.0.0** when the API is deemed stable — strict SemVer from there,
       after the security audit
 - [ ] Continuous integration with grit-rs (backward-compatible re-export)
@@ -101,6 +103,14 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
       edge-index machinery) — the previous « every petgraph algorithm » claim
       was inaccurate and has been corrected (module rustdoc, Cargo.toml,
       READMEs)*
+- [x] **Iterator determinism + checked-feature CI matrix (MR 1–2,
+      2026-12-26)** — *canonical sorted order on `petgraph-compat`
+      iterators (PR #62: `greedy_matching` flake fixed, 100/100
+      repetitions; measured cost +~9-10% on the compat path only, native
+      path unchanged — see benchmarks.md); `test / checked features` CI
+      job + anti-zero-test guard + required check on the « Main Protected »
+      ruleset (PR #63: the cfg-gated io/graphml/model/petgraph_compat/
+      undirected suites finally run in CI)*
 - [x] **Fail-closed undirected petgraph view** — *added 2026-12-26
       (Unreleased): `Graph::try_undirected()` + `UndirectedError`, backed by
       `UndirectedAdaptor`; compact ids `0..n`, coherent adjacency/weights and
