@@ -24,6 +24,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rejected instead of being silently dropped. `petgraph::StableGraph` is not
   covered by this first API.
 
+### Changed
+- *(petgraph-compat)* **Deterministic iterator order** — all iterators
+  exposed on `&Graph` (`node_identifiers`, `node_references`,
+  `edge_references`, `neighbors`, `neighbors_directed`, `edges`,
+  `edges_directed`) now yield items in a canonical sorted order (ascending
+  node id, lexicographic `(source, target)`, ascending child/parent/target/
+  source depending on the iterator) instead of raw `HashMap`/insertion
+  order. This fixes an intermittently empty `greedy_matching` result
+  reproduced on v0.17.0 (iteration order visiting sinks first). **Behavior
+  change**: code relying on a specific iteration order must not rely on it
+  anymore — the order is now specified and tested. Directed algorithm
+  results (toposort, SCC, dominators, shortest paths) are unchanged.
+- *(petgraph-compat)* **Doc scope tightened** — algorithms with undirected
+  semantics (`bridges`, `greedy_matching`, `maximum_matching`,
+  `is_bipartite_undirected`, `is_cyclic_undirected`, `dsatur_coloring`,
+  `min_spanning_tree*`, `articulation_points`) are removed from the
+  « verified working » table of `docs/petgraph-compat.md` (and `.fr.md`):
+  `IntoNeighbors` yields outgoing neighbors only, so they do not see a true
+  undirected projection on `&Graph`. A dedicated fail-closed undirected view
+  is planned.
+
 ## [0.17.0] — 2026-12-25
 
 ### Changed

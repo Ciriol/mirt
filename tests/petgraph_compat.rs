@@ -4,6 +4,15 @@
 //! `docs/petgraph-compat.md` — if an algorithm stops compiling or changes
 //! behavior, this test fails and the doc table must be updated.
 //!
+//! Since 2026-12-26 (determinism MR), all mirt iterators follow a canonical
+//! sorted order (see the module docs of `src/petgraph_compat.rs`), so the
+//! directed algorithms below are deterministic across processes. Algorithms
+//! with **undirected semantics** (`greedy_matching`, `bridges`,
+//! `dsatur_coloring`, …) are still only smoke-tested here: `&Graph` exposes
+//! outgoing neighbors only, which is not a true undirected view — they are
+//! excluded from the doc's « verified » table until the dedicated undirected
+//! view lands.
+//!
 //! Two graph shapes are exercised:
 //! - **holed / 1-based ids** ({1, 2, 3, 4}): the mirt convention — stable
 //!   ids, holes allowed. Algorithms allocating by `node_bound()` or using
@@ -19,7 +28,10 @@
 use mirt_core::constraints::Dag;
 use mirt_core::model::{Graph, Node};
 use petgraph::algo::*;
-use petgraph::visit::{EdgeRef, NodeIndexable};
+use petgraph::visit::{
+    EdgeRef, IntoEdgeReferences, IntoEdges, IntoEdgesDirected, IntoNeighbors,
+    IntoNeighborsDirected, IntoNodeIdentifiers, IntoNodeReferences, NodeIndexable, NodeRef,
+};
 
 /// Weighted DAG, ids 1..=4 (non-compact): 1→2 (1.0), 2→3 (2.0),
 /// 1→3 (5.0), 3→4 (1.0). Shortest 1→4 = 4.0 via 1-2-3-4.
@@ -71,8 +83,16 @@ fn traversal_and_structure_on_holed_graph() {
     assert_eq!(dom.immediate_dominator(4), Some(3));
 
     let _ = bridges(&g).count();
+    // Regression (flake pre-2026-12-26): with unsorted HashMap iteration,
+    // `greedy_matching` intermittently returned an empty matching on this
+    // graph. Canonical sorted iterators make the result exact and stable:
+    // {(1,2), (3,4)} — see `greedy_matching_deterministic_exact` below.
     let m = greedy_matching(&g);
-    assert!(!m.is_empty());
+    assert_eq!(m.len(), 2);
+    assert_eq!(m.mate(1), Some(2));
+    assert_eq!(m.mate(2), Some(1));
+    assert_eq!(m.mate(3), Some(4));
+    assert_eq!(m.mate(4), Some(3));
 
     let dot = format!(
         "{:?}",
@@ -147,4 +167,153 @@ fn node_count_indexed_algorithms_require_compact_ids() {
     assert!(!ksp.is_empty());
 
     let _aps = petgraph::algo::articulation_points::articulation_points(&g);
+}
+
+/// Graph built with **deliberately non-sorted insertion order** (nodes added
+/// 3,1,4,2; links 3→4, 1→3, 2→4, 1→2) so that raw `HashMap`/insertion order
+/// differs from the canonical sorted order — proving the sort is effective,
+/// not incidental. Diamond 1→2→4 / 1→3→4 requires `Dag`.
+fn unsorted_insertion_dag() -> Graph<Dag, Node, f64> {
+    let mut g: Graph<Dag, Node, f64> = Graph::new();
+    for (id, name) in [(3, "c"), (1, "a"), (4, "d"), (2, "b")] {
+        g.add_node(Node::new(id, name));
+    }
+    g.link_weighted(3, 4, 1.0).unwrap();
+    g.link_weighted(1, 3, 5.0).unwrap();
+    g.link_weighted(2, 4, 2.0).unwrap();
+    g.link_weighted(1, 2, 1.0).unwrap();
+    g
+}
+
+/// Canonical iterator order contract (module docs of `src/petgraph_compat.rs`):
+/// every public iterator yields items sorted, independent of insertion order
+/// and of the per-process `HashMap` seed.
+#[test]
+fn iterator_order_contract_canonical() {
+    let g = unsorted_insertion_dag();
+
+    // Node ids: ascending, despite insertion order 3,1,4,2.
+    let ids: Vec<i64> = (&g).node_identifiers().collect();
+    assert_eq!(ids, vec![1, 2, 3, 4]);
+
+    // Node references: ascending id.
+    let ref_ids: Vec<i64> = (&g).node_references().map(|r| r.id()).collect();
+    assert_eq!(ref_ids, vec![1, 2, 3, 4]);
+
+    // Edge references: lexicographic (source, target).
+    let edge_pairs: Vec<(i64, i64)> = (&g)
+        .edge_references()
+        .map(|e| (e.source(), e.target()))
+        .collect();
+    assert_eq!(edge_pairs, vec![(1, 2), (1, 3), (2, 4), (3, 4)]);
+
+    // Neighbors: ascending child id (raw insertion order was [3, 2]).
+    let n1: Vec<i64> = (&g).neighbors(1).collect();
+    assert_eq!(n1, vec![2, 3]);
+    let n1_out: Vec<i64> = (&g)
+        .neighbors_directed(1, petgraph::Direction::Outgoing)
+        .collect();
+    assert_eq!(n1_out, vec![2, 3]);
+    // Incoming: ascending parent id (raw insertion order was [3, 2]).
+    let n4_in: Vec<i64> = (&g)
+        .neighbors_directed(4, petgraph::Direction::Incoming)
+        .collect();
+    assert_eq!(n4_in, vec![2, 3]);
+    let n2_in: Vec<i64> = (&g)
+        .neighbors_directed(2, petgraph::Direction::Incoming)
+        .collect();
+    assert_eq!(n2_in, vec![1]);
+
+    // Edges: ascending target (outgoing) / ascending source (incoming),
+    // with weights preserved.
+    let e1: Vec<(i64, f64)> = (&g).edges(1).map(|e| (e.target(), *e.weight())).collect();
+    assert_eq!(e1, vec![(2, 1.0), (3, 5.0)]);
+    let e4_in: Vec<(i64, f64)> = (&g)
+        .edges_directed(4, petgraph::Direction::Incoming)
+        .map(|e| (e.source(), *e.weight()))
+        .collect();
+    assert_eq!(e4_in, vec![(2, 2.0), (3, 1.0)]);
+
+    // Best-effort semantics preserved: unknown nodes yield empty iterators.
+    assert_eq!((&g).neighbors(99).count(), 0);
+    assert_eq!((&g).edges(99).count(), 0);
+    assert_eq!((&g).node_identifiers().count(), 4);
+}
+
+/// `NodeIndexable` roundtrip on the existing (holed, 1-based) perimeter:
+/// `from_index(to_index(id)) == id` and `to_index(id) < node_bound()`.
+#[test]
+fn node_indexable_roundtrip_on_holed_graph() {
+    let g = weighted_holed();
+    for id in [1, 2, 3, 4] {
+        assert_eq!(g.from_index(g.to_index(id)), id);
+        assert!(g.to_index(id) < g.node_bound());
+    }
+    // node_bound = max id + 1 = 5, not the node count (4).
+    assert_eq!(g.node_bound(), 5);
+}
+
+/// Directed non-regression + repeatability: sorting the iterators must not
+/// change directed results, and repeated runs must give identical output.
+#[test]
+fn directed_algorithms_unchanged_and_repeatable() {
+    let g = weighted_holed();
+
+    // toposort: valid (parent before child) and identical across runs.
+    let first = toposort(&g, None).expect("DAG");
+    let pos: std::collections::HashMap<i64, usize> =
+        first.iter().enumerate().map(|(i, &n)| (n, i)).collect();
+    assert!(pos[&1] < pos[&2] && pos[&2] < pos[&3] && pos[&3] < pos[&4]);
+    assert!(pos[&1] < pos[&3]);
+    for _ in 0..20 {
+        assert_eq!(toposort(&g, None).expect("DAG"), first);
+    }
+
+    // Reachability, directed semantics conserved.
+    assert!(has_path_connecting(&g, 1, 4, None));
+    assert!(!has_path_connecting(&g, 4, 1, None));
+    assert!(has_path_connecting(&g, 2, 4, None));
+    assert!(!has_path_connecting(&g, 4, 2, None));
+
+    // SCC: acyclic → one SCC per node, both algorithms.
+    assert_eq!(tarjan_scc(&g).len(), 4);
+    assert_eq!(kosaraju_scc(&g).len(), 4);
+
+    // Dominators from root 1: idom(4) = 3, idom(3) = 1, idom(2) = 1.
+    let dom = dominators::simple_fast(&g, 1);
+    assert_eq!(dom.immediate_dominator(4), Some(3));
+    assert_eq!(dom.immediate_dominator(3), Some(1));
+    assert_eq!(dom.immediate_dominator(2), Some(1));
+
+    // Dijkstra: shortest 1→4 = 4.0 via 1-2-3-4 (direct 1→3 is 5.0).
+    let scores = dijkstra(&g, 1, None, |e| *e.weight());
+    assert_eq!(scores.get(&4), Some(&4.0));
+    assert_eq!(scores.get(&3), Some(&3.0));
+    assert_eq!(scores.get(&2), Some(&1.0));
+}
+
+/// Flake regression: `greedy_matching` on `weighted_holed()` intermittently
+/// returned an empty matching before the iterators were sorted (HashMap order
+/// visiting sinks first). Now the result is exact and stable across repeated
+/// in-process runs; cross-process determinism is covered by running this
+/// whole suite many times (each run is a fresh process with a fresh hash
+/// seed) — see the MR description.
+#[test]
+fn greedy_matching_deterministic_exact() {
+    let g = weighted_holed();
+    for _ in 0..50 {
+        let m = greedy_matching(&g);
+        assert_eq!(m.len(), 2);
+        assert_eq!(m.mate(1), Some(2));
+        assert_eq!(m.mate(2), Some(1));
+        assert_eq!(m.mate(3), Some(4));
+        assert_eq!(m.mate(4), Some(3));
+        // Valid matching: mates are symmetric and connected by a real edge.
+        for a in [1, 2, 3, 4] {
+            if let Some(b) = m.mate(a) {
+                assert_eq!(m.mate(b), Some(a));
+                assert!(m.contains_edge(a, b) || m.contains_edge(b, a));
+            }
+        }
+    }
 }

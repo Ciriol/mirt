@@ -10,7 +10,7 @@ diamonds) at construction time.
 
 ```toml
 [dependencies]
-mirt-core = { version = "0.16", features = ["petgraph-compat"] }
+mirt-core = { version = "0.17", features = ["petgraph-compat"] }
 ```
 
 ```rust
@@ -45,24 +45,65 @@ Verified on 2026-12-22 by compiling **and running** each algorithm on
 holes allowed), with correctness assertions. Executable counterpart:
 `tests/petgraph_compat.rs`.
 
+**Scope of « verified » (tightened 2026-12-26): directed algorithms only.**
+`&Graph` exposes **outgoing** neighbors via `IntoNeighbors`; algorithms with
+*undirected* semantics therefore do not see a true undirected projection and
+their results can depend on iteration order. They are listed separately below
+and are **not** covered by the « verified » claim until the dedicated
+undirected view lands.
+
 | Algorithm | Notes |
 |---|---|
 | `toposort` | parent-before-child order |
-| `is_cyclic_directed` / `is_cyclic_undirected` | always `false` directed (acyclic by construction); the *undirected projection* may contain cycles |
-| `has_path_connecting` | reachability |
+| `is_cyclic_directed` | always `false` on a valid mirt graph (acyclic by construction) |
+| `has_path_connecting` | reachability, directed |
 | `tarjan_scc`, `kosaraju_scc` | trivially one SCC per node on acyclic graphs |
-| `is_bipartite_undirected` | undirected semantics |
 | `dominators::simple_fast` | mirt also has its own `dominators` module |
-| `bridges` | undirected semantics; requires `E: Copy` |
-| `greedy_matching`, `maximum_matching` | undirected semantics |
-| `dsatur_coloring` | undirected semantics |
 | `all_simple_paths` | needs `NodeCount` (added 2026-12-22) |
 | `dijkstra`, `bidirectional_dijkstra`, `astar` | hash-map based, safe with holes |
 | `bellman_ford`, `find_negative_cycle` | `node_bound`-indexed, safe with holes; `bellman_ford` requires `E: FloatMeasure` (e.g. `f64` weights) |
 | `spfa` | `node_bound`-indexed, safe with holes |
 | `johnson` | **all-pairs shortest paths**, `node_bound`-indexed, safe with holes |
-| `min_spanning_tree`, `min_spanning_tree_prim` | undirected semantics |
 | `petgraph::dot::Dot` | DOT export (see also mirt's own `to_dot()`) |
+
+### Undirected semantics — not verified on `&Graph` (pending undirected view)
+
+These algorithms compile and run on `&Graph`, but they treat the input **as
+if undirected** while `IntoNeighbors` only yields **outgoing** neighbors. The
+result is therefore not a true undirected computation and could historically
+depend on `HashMap` iteration order (a `greedy_matching` flake was reproduced
+on v0.17.0). They are smoke-tested in `tests/petgraph_compat.rs` but **removed
+from the « verified » table** until a dedicated fail-closed undirected view
+(planned) provides correct semantics with differential tests against a
+`petgraph::Graph<_, _, Undirected>` reference:
+
+| Algorithm | Status |
+|---|---|
+| `is_cyclic_undirected`, `is_bipartite_undirected` | undirected semantics — not verified on `&Graph` |
+| `bridges` | undirected semantics; requires `E: Copy` — not verified |
+| `greedy_matching`, `maximum_matching` | undirected semantics — not verified |
+| `dsatur_coloring` | undirected semantics — not verified |
+| `min_spanning_tree`, `min_spanning_tree_prim` | undirected semantics — not verified |
+| `articulation_points` | undirected semantics **and** compact-ids requirement — not verified |
+
+## Iterator order contract (determinism, since 2026-12-26)
+
+All iterators exposed on `&Graph` yield items in a **canonical sorted order**,
+independent of insertion order and of the per-process `HashMap` seed:
+
+- `node_identifiers()`, `node_references()`: ascending node id;
+- `edge_references()`: lexicographic `(source, target)`;
+- `neighbors(a)`, `neighbors_directed(a, Outgoing)`: ascending child id;
+  `neighbors_directed(a, Incoming)`: ascending parent id;
+- `edges(a)`, `edges_directed(a, Outgoing)`: ascending target;
+  `edges_directed(a, Incoming)`: ascending source.
+
+This makes directed algorithms that enumerate nodes/neighbors deterministic
+across processes. The contract covers **mirt's iterators only** — petgraph's
+own internal `HashMap`s are not sorted. Petgraph's `UndirectedAdaptor` chains
+`Incoming` then `Outgoing` neighbors/edges, each half following the order
+above. Executable counterpart: `iterator_order_contract_canonical` in
+`tests/petgraph_compat.rs`.
 
 ## Requires compact ids (0..n) — sharp edge
 
@@ -76,7 +117,7 @@ Verified working on a compact graph (`tests/petgraph_compat.rs`):
 |---|---|
 | `page_rank` | ranks vector indexed by `to_index` |
 | `k_shortest_path` | counter vector indexed by `to_index` |
-| `articulation_points` | discovery/low arrays indexed by `to_index` |
+| `articulation_points` | **also undirected semantics** — see the caveat above; compact ids required, not verified |
 
 ## Not available on `&Graph` (deliberate or out of scope)
 
@@ -96,9 +137,13 @@ native ones overlap by design; pick either.
 
 ## Caveats
 
-- **Directed semantics**: mirt graphs are directed; algorithms with undirected
-  semantics (`bridges`, `greedy_matching`, `is_bipartite_undirected`,
-  `is_cyclic_undirected`) operate on the undirected projection.
+- **Directed semantics**: mirt graphs are directed and `IntoNeighbors` yields
+  **outgoing** neighbors only. Algorithms with undirected semantics
+  (`bridges`, `greedy_matching`, `maximum_matching`, `is_bipartite_undirected`,
+  `is_cyclic_undirected`, `dsatur_coloring`, `min_spanning_tree`,
+  `articulation_points`) do **not** operate on a true undirected projection
+  on `&Graph` — see the dedicated section above; a fail-closed undirected
+  view is planned.
 - **Acyclic by construction**: SCC/cycle-detection algorithms always return
   the trivial answer on a valid mirt graph — they are mainly useful on
   imported data before validation (see the import router, issue #7).

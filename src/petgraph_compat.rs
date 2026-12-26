@@ -6,10 +6,39 @@
 //! `IntoNeighborsDirected`, `IntoNodeIdentifiers`, `IntoNodeReferences`,
 //! `IntoEdgeReferences`, `IntoEdges`, `IntoEdgesDirected`), so the petgraph
 //! algorithms whose trait bounds these satisfy — toposort, SCC, reachability,
-//! dominators, bridges, matchings, coloring, DOT export, and shortest paths
-//! (`dijkstra`, `astar`, `bellman_ford`, `spfa`, `johnson` all-pairs, …) — run
-//! directly on a constrained multitree, while the `Constraints` type still
-//! guarantees the structural invariants at construction time.
+//! dominators, DOT export, and shortest paths (`dijkstra`, `astar`,
+//! `bellman_ford`, `spfa`, `johnson` all-pairs, …) — run directly on a
+//! constrained multitree, while the `Constraints` type still guarantees the
+//! structural invariants at construction time.
+//!
+//! **Scope limit**: `IntoNeighbors` yields **outgoing** neighbors only, so
+//! algorithms with *undirected* semantics (`bridges`, matchings, coloring,
+//! `is_bipartite_undirected`, `min_spanning_tree`, `articulation_points`, …)
+//! compile and run but do **not** see a true undirected projection — they are
+//! not covered by the « verified working » claim in `docs/petgraph-compat.md`
+//! until a dedicated fail-closed undirected view lands.
+//!
+//! ## Iterator order contract (determinism)
+//!
+//! Every iterator this module exposes yields items in a **canonical sorted
+//! order**, independent of the internal `HashMap` iteration order (which is
+//! randomized per process):
+//!
+//! - [`IntoNodeIdentifiers::node_identifiers`] and
+//!   [`IntoNodeReferences::node_references`]: ascending node id;
+//! - [`IntoEdgeReferences::edge_references`]: lexicographic `(source, target)`;
+//! - [`IntoNeighbors::neighbors`] and `neighbors_directed(_, Outgoing)`:
+//!   ascending child id; `neighbors_directed(_, Incoming)`: ascending parent id;
+//! - [`IntoEdges::edges`] and `edges_directed(_, Outgoing)`: ascending target;
+//!   `edges_directed(_, Incoming)`: ascending source.
+//!
+//! This makes petgraph algorithms that enumerate nodes or neighbors (e.g.
+//! `greedy_matching`) deterministic across processes. The contract covers
+//! **mirt's iterators only**: petgraph's own internal `HashMap`s are not
+//! sorted, so an algorithm's output is guaranteed deterministic only when its
+//! result does not depend on iterating such internal maps. When petgraph's
+//! `UndirectedAdaptor` combines both directions, it chains `Incoming` then
+//! `Outgoing` neighbors/edges — each half follows the order above.
 //!
 //! Caveats (verified by compile + run against petgraph 0.8.3 on 2026-12-22,
 //! see `tests/petgraph_compat.rs` and `docs/petgraph-compat.md`):
@@ -132,11 +161,16 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> NodeIndexable for Graph<
 
 impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> IntoNeighbors for &Graph<C, N, E, Ix> {
     type Neighbors = std::vec::IntoIter<Ix>;
+    /// Outgoing neighbors (children) of `a`, in **ascending id order**
+    /// (canonical order contract, see module docs). Unknown nodes yield an
+    /// empty iterator.
     fn neighbors(self, a: Ix) -> std::vec::IntoIter<Ix> {
-        self.get(a)
+        let mut children = self
+            .get(a)
             .map(|n| n.children().to_vec())
-            .unwrap_or_default()
-            .into_iter()
+            .unwrap_or_default();
+        children.sort_unstable();
+        children.into_iter()
     }
 }
 
@@ -144,18 +178,18 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> IntoNeighborsDirected
     for &Graph<C, N, E, Ix>
 {
     type NeighborsDirected = std::vec::IntoIter<Ix>;
+    /// Neighbors of `a` in the given direction, in **ascending id order**
+    /// (children for `Outgoing`, parents for `Incoming`; canonical order
+    /// contract, see module docs).
     fn neighbors_directed(self, a: Ix, dir: petgraph::Direction) -> std::vec::IntoIter<Ix> {
         let n = self.get(a);
-        match dir {
-            petgraph::Direction::Outgoing => n
-                .map(|x| x.children().to_vec())
-                .unwrap_or_default()
-                .into_iter(),
-            petgraph::Direction::Incoming => n
-                .map(|x| x.parents().to_vec())
-                .unwrap_or_default()
-                .into_iter(),
+        let mut ids = match dir {
+            petgraph::Direction::Outgoing => n.map(|x| x.children().to_vec()),
+            petgraph::Direction::Incoming => n.map(|x| x.parents().to_vec()),
         }
+        .unwrap_or_default();
+        ids.sort_unstable();
+        ids.into_iter()
     }
 }
 
@@ -163,8 +197,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> IntoNodeIdentifiers
     for &Graph<C, N, E, Ix>
 {
     type NodeIdentifiers = std::vec::IntoIter<Ix>;
+    /// All node ids in **ascending order** (canonical order contract, see
+    /// module docs) — not the raw `HashMap` key order.
     fn node_identifiers(self) -> Self::NodeIdentifiers {
-        self.nodes().keys().copied().collect::<Vec<_>>().into_iter()
+        let mut ids: Vec<Ix> = self.nodes().keys().copied().collect();
+        ids.sort_unstable();
+        ids.into_iter()
     }
 }
 
@@ -202,12 +240,16 @@ impl<'a, C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> IntoNodeReferences
 {
     type NodeRef = MirtNodeRef<'a, N, Ix>;
     type NodeReferences = Box<dyn Iterator<Item = MirtNodeRef<'a, N, Ix>> + 'a>;
+    /// Node references in **ascending id order** (canonical order contract,
+    /// see module docs).
     fn node_references(self) -> Self::NodeReferences {
-        Box::new(
-            self.nodes()
-                .iter()
-                .map(|(&id, n)| MirtNodeRef { id, weight: n }),
-        )
+        let mut refs: Vec<MirtNodeRef<'a, N, Ix>> = self
+            .nodes()
+            .iter()
+            .map(|(&id, n)| MirtNodeRef { id, weight: n })
+            .collect();
+        refs.sort_unstable_by_key(|r| r.id);
+        Box::new(refs.into_iter())
     }
 }
 
@@ -216,13 +258,21 @@ impl<'a, C: Constraints, N: NodeData<Ix>, E: Copy, Ix: IndexType> IntoEdgeRefere
 {
     type EdgeRef = MirtEdgeRef<E, Ix>;
     type EdgeReferences = Box<dyn Iterator<Item = MirtEdgeRef<E, Ix>> + 'a>;
+    /// Edge references in **lexicographic `(source, target)` order**
+    /// (canonical order contract, see module docs).
     fn edge_references(self) -> Self::EdgeReferences {
-        Box::new(self.weights().iter().map(|(&(u, v), w)| MirtEdgeRef {
-            id: (u, v),
-            source: u,
-            target: v,
-            weight: *w,
-        }))
+        let mut refs: Vec<MirtEdgeRef<E, Ix>> = self
+            .weights()
+            .iter()
+            .map(|(&(u, v), w)| MirtEdgeRef {
+                id: (u, v),
+                source: u,
+                target: v,
+                weight: *w,
+            })
+            .collect();
+        refs.sort_unstable_by_key(|r| (r.source, r.target));
+        Box::new(refs.into_iter())
     }
 }
 
@@ -237,11 +287,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> NodeCount for Graph<C, N
 
 impl<C: Constraints, N: NodeData<Ix>, E: Copy, Ix: IndexType> IntoEdges for &Graph<C, N, E, Ix> {
     type Edges = std::vec::IntoIter<MirtEdgeRef<E, Ix>>;
-    /// Outgoing edges of `a`. Best-effort, mirroring [`IntoNeighbors`]:
+    /// Outgoing edges of `a`, in **ascending target order** (canonical order
+    /// contract, see module docs). Best-effort, mirroring [`IntoNeighbors`]:
     /// unknown nodes yield an empty iterator and children without a weight
     /// entry (incoherent graphs) are skipped — no panic.
     fn edges(self, a: Ix) -> Self::Edges {
-        self.get(a)
+        let mut edges = self
+            .get(a)
             .map(|n| {
                 n.children()
                     .iter()
@@ -255,8 +307,9 @@ impl<C: Constraints, N: NodeData<Ix>, E: Copy, Ix: IndexType> IntoEdges for &Gra
                     })
                     .collect::<Vec<_>>()
             })
-            .unwrap_or_default()
-            .into_iter()
+            .unwrap_or_default();
+        edges.sort_unstable_by_key(|e| e.target);
+        edges.into_iter()
     }
 }
 
@@ -264,28 +317,33 @@ impl<C: Constraints, N: NodeData<Ix>, E: Copy, Ix: IndexType> IntoEdgesDirected
     for &Graph<C, N, E, Ix>
 {
     type EdgesDirected = std::vec::IntoIter<MirtEdgeRef<E, Ix>>;
-    /// Edges of `a` in the given direction: outgoing (children) or incoming
-    /// (parents). Same best-effort semantics as [`IntoEdges::edges`].
+    /// Edges of `a` in the given direction: outgoing (children, ascending
+    /// target) or incoming (parents, ascending source). Canonical order
+    /// contract, see module docs. Same best-effort semantics as
+    /// [`IntoEdges::edges`].
     fn edges_directed(self, a: Ix, dir: Direction) -> Self::EdgesDirected {
         match dir {
             Direction::Outgoing => self.edges(a),
-            Direction::Incoming => self
-                .get(a)
-                .map(|n| {
-                    n.parents()
-                        .iter()
-                        .filter_map(|&p| {
-                            self.weights().get(&(p, a)).map(|w| MirtEdgeRef {
-                                id: (p, a),
-                                source: p,
-                                target: a,
-                                weight: *w,
+            Direction::Incoming => {
+                let mut edges = self
+                    .get(a)
+                    .map(|n| {
+                        n.parents()
+                            .iter()
+                            .filter_map(|&p| {
+                                self.weights().get(&(p, a)).map(|w| MirtEdgeRef {
+                                    id: (p, a),
+                                    source: p,
+                                    target: a,
+                                    weight: *w,
+                                })
                             })
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default()
-                .into_iter(),
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                edges.sort_unstable_by_key(|e| e.source);
+                edges.into_iter()
+            }
         }
     }
 }
