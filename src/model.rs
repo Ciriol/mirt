@@ -2873,6 +2873,32 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
     }
 }
 
+/// Classifies a raw node/link list without building a graph.
+///
+/// This is the public raw-input counterpart of [`Graph::classify_constraints`].
+/// It returns whether the structure satisfies [`crate::constraints::Multitree`],
+/// only [`crate::constraints::Dag`], or contains a directed cycle, with a
+/// deterministic witness for the latter two cases. A self-loop is reported as
+/// a cyclic singleton.
+///
+/// Unlike [`crate::builder::GraphBuilder`], this classifier is **tolerant**:
+/// link endpoints outside `nodes` are added to the structure, and duplicate
+/// node ids and links are deduplicated. It only classifies the supplied
+/// structure; it does not validate payloads or construct a validated graph.
+/// Use `GraphBuilder` when fail-closed construction is required.
+///
+/// Nodes and adjacency lists are processed in ascending id order, so the result
+/// is deterministic and independent of input ordering. The cycle check is
+/// `O(n + e)`; diamond detection additionally computes ancestor sets in
+/// topological order, as documented on [`Graph::classify_constraints`].
+#[must_use]
+pub fn classify_raw_structure<Ix: IndexType>(
+    nodes: &[Ix],
+    links: &[(Ix, Ix)],
+) -> ConstraintClass<Ix> {
+    classify_structure(nodes, links)
+}
+
 /// Structural constraint classification over a raw node/link list:
 /// which constraint set the structure satisfies, with a witness when it
 /// does not satisfy the strict multitree invariants.

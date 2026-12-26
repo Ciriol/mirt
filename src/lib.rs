@@ -19,7 +19,10 @@
 //! general-purpose library: `Graph<C = Multitree, N = Node, E = ()>` is generic
 //! over the link constraints, the node payload ([`model::NodeData`]) and the
 //! edge weight, and the optional `petgraph-compat` feature plugs `&Graph` into
-//! the petgraph algorithm ecosystem. The crate was originally extracted from
+//! the petgraph algorithm ecosystem. The same feature provides owned
+//! `petgraph::Graph` conversions and induced projections with `IdMap` mapping
+//! in the `conversion` module. Raw node/link classification is available
+//! through [`classify_raw_structure`]. The crate was originally extracted from
 //! the `grit-rs` task manager, whose domain model is the default [`model::Node`] —
 //! including its "date nodes stay rooted" rule, which is **opt-in** here via
 //! [`constraints::DateRooted`] (`Graph<DateRooted<Multitree>>`).
@@ -42,6 +45,8 @@ pub mod builder;
 pub mod centrality;
 pub mod community;
 pub mod constraints;
+#[cfg(feature = "petgraph-compat")]
+pub mod conversion;
 #[cfg(feature = "dates")]
 pub mod date;
 pub mod dominators;
@@ -63,6 +68,11 @@ pub mod validation;
 pub use builder::{BuildError, BuildOp, GraphBuilder};
 pub use community::ModularityError;
 pub use constraints::{Constraints, Dag, DateRooted, GlobalConstraints, Multitree, UniquePath};
+#[cfg(feature = "petgraph-compat")]
+pub use conversion::{
+    BoundaryEdge, ConversionError, IdMap, MirtConversion, PetgraphConversion, Projection,
+    from_petgraph, project_petgraph, to_petgraph,
+};
 pub use index::IndexType;
 #[cfg(any(feature = "node-link-json", feature = "graphml"))]
 pub use io::AutoImport;
@@ -77,7 +87,7 @@ pub use io::NodeLinkError;
 pub use io::RoutedImport;
 pub use model::{
     ConstraintClass, ContractError, Graph, LinkError, Node, NodeData, NodeId, Status,
-    TopologicalSortsError, UnionError,
+    TopologicalSortsError, UnionError, classify_raw_structure,
 };
 pub use shortest_path::ShortestPaths;
 pub use transaction::{GraphTransaction, TxError};

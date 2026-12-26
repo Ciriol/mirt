@@ -105,6 +105,25 @@ native ones overlap by design; pick either.
 - `E: Copy` is required for algorithms consuming edge references
   (`bridges`, `Dot` with edge labels…).
 
+## Owned conversions and projections (Unreleased)
+
+The `conversion` module complements the visit-trait surface for owned
+`petgraph::Graph` values:
+
+- `from_petgraph` and `to_petgraph` convert in both directions with a
+  bidirectional `IdMap`; payload ids define mirt ids and weights are cloned.
+- `project_petgraph` builds an induced subgraph and returns crossing edges in
+  `BoundaryEdge` values, preserving their original endpoints and weights.
+- Construction is fail-closed. Internal parallel edges, constraint violations
+  and adjacency links without weights are rejected rather than silently lost.
+- `petgraph::StableGraph` is not covered yet. Mappings and projections are
+  snapshots and must be rebuilt after id-changing operations or source edits.
+
+`classify_raw_structure(nodes, links)` is also public for tolerant raw-input
+classification; it is distinct from the fail-closed conversion/build path.
+See [`src/conversion.rs`](../src/conversion.rs) and
+[`tests/conversion.rs`](../tests/conversion.rs).
+
 ## See also
 
 - [`src/petgraph_compat.rs`](../src/petgraph_compat.rs) — the implementation

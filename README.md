@@ -72,6 +72,16 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   `routed_from_graphml`, feature `petgraph-compat`, issue #7 complete) —
   same as above, but cyclic data is routed to a `petgraph::Graph` instead
   of a bare witness
+- **Raw structure classification** (`classify_raw_structure`) — public
+  deterministic classification of raw node/link lists, with witnesses;
+  undeclared endpoints are added and duplicates deduplicated. Use
+  `GraphBuilder` when fail-closed construction is required
+- **Mapped petgraph conversions & projections** (`from_petgraph`,
+  `to_petgraph`, `project_petgraph`, `IdMap`, feature `petgraph-compat`) —
+  fail-closed owned `petgraph::Graph` conversions in both directions and
+  induced projections with bidirectional ID mapping and crossing-edge
+  reporting; weights are preserved and internal parallel edges or missing
+  weights are rejected
 - **Modularity score** (`modularity`, module `community`) — Newman-Girvan Q of
   a user partition on the undirected projection (networkx semantics);
   the objective maximized by the detectors below
@@ -294,8 +304,8 @@ panics on incoherent imported graphs. 53 tests.
 ## mirt-core vs petgraph
 
 mirt-core is not a petgraph competitor — it is a **constrained** layer on top of
-the same ideas, and the `petgraph-compat` feature lets every petgraph algorithm
-run on a `&Graph`. When to pick which:
+the same ideas, and the `petgraph-compat` feature lets supported petgraph
+algorithms run on a `&Graph`. When to pick which:
 
 | Criterion | mirt-core | petgraph |
 |---|---|---|
@@ -303,7 +313,7 @@ run on a `&Graph`. When to pick which:
 | Constraint sets | pluggable: `Multitree` (strict), `Dag`, combinators like `DateRooted<C>` | — (one graph type) |
 | Node payload | generic `N: NodeData` (adjacency owned through the payload) | generic `N` too |
 | Built-in algorithms | LCA / plural LCA, dominators, Dijkstra/A*, canonical hashes, meld, random generation, subtree diff/duplicate | wider algorithm catalogue (max flow, matchings, SCC, …) |
-| Ecosystem bridge | `petgraph-compat`: all petgraph `visit` traits on `&Graph` | native, mature |
+| Ecosystem bridge | `petgraph-compat`: supported `visit` traits + owned conversions/projections with `IdMap` | native, mature |
 | Typical use | hierarchical structures with hard constraints, temporal trees (genealogy, phylogeny, chronologies) | general-purpose graphs |
 
 ## Generic payloads, weights, petgraph (v0.4.0)
@@ -326,13 +336,20 @@ let mut g: Graph<Multitree, Task, f64> = Graph::new();
 ```
 
 With the `petgraph-compat` feature, `&Graph` implements petgraph's `visit`
-traits, so petgraph's own algorithms run on the constrained graph:
+traits, so algorithms whose bounds are satisfied run on the constrained graph:
 
 ```rust
 // cargo build --features petgraph-compat
 // use petgraph::algo::toposort;
 // let order = toposort(&g, None).unwrap();
 ```
+
+For owned `petgraph::Graph` values, the `conversion` module adds
+`from_petgraph`, `to_petgraph` and `project_petgraph`, with bidirectional
+`IdMap` mapping and crossing-edge reporting. Annotate the constraint type when
+calling `from_petgraph` or `project_petgraph`. Internal parallel edges and
+adjacency links without weights are rejected; `petgraph::StableGraph` is not
+covered by this first API.
 
 ## License
 
