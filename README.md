@@ -90,11 +90,17 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   Louvain (local moving + aggregation) on the undirected projection,
   deterministic given a seed, partitions compatible with `modularity`
 - `petgraph-compat` feature: `&Graph` implements petgraph's `visit` traits, so
-  the algorithms whose bounds are satisfied (toposort, SCC, reachability,
-  dominators, bridges, matchings, coloring, DOT export, shortest paths:
-  dijkstra/astar/bellman-ford/spfa/johnson…) run directly on a constrained
-  multitree — [verified surface](docs/petgraph-compat.md) (some algorithms
-  require compact ids 0..n, cf. `compact_ids()`)
+  directed algorithms whose bounds are satisfied (toposort, SCC, reachability,
+  dominators, DOT export, shortest paths: dijkstra/astar/bellman-ford/spfa/
+  johnson…) run directly on a constrained multitree —
+  [verified surface](docs/petgraph-compat.md) (some algorithms require compact
+  ids 0..n, cf. `compact_ids()`)
+- **Undirected petgraph algorithms**: `Graph::try_undirected()` returns a
+  fail-closed `UndirectedAdaptor` after checking compact ids `0..n`, coherent
+  adjacency/weights and a simple undirected graph. Bridges, matchings,
+  coloring, spanning trees and articulation points are differential-tested
+  against a native petgraph `Undirected` reference; direct undirected calls on
+  `&Graph` are not supported semantics
 - Manipulation: `duplicate_subtree`, `induced_subtree`, `filter`, `diff_subtrees`, `meld`,
   `link_weighted`/`edge_weight`/`unlink`, `remove_node` (stable ids, holes kept —
   like petgraph's `StableGraph`) / `compact_ids` (optional dense renumbering)
@@ -343,6 +349,12 @@ traits, so algorithms whose bounds are satisfied run on the constrained graph:
 // use petgraph::algo::toposort;
 // let order = toposort(&g, None).unwrap();
 ```
+
+For undirected algorithms, do not call them directly on `&Graph`: use
+`g.try_undirected()` to obtain a validated `UndirectedAdaptor`. The view
+refuses non-compact ids, incoherent adjacency/weights and non-simple graphs
+before any petgraph algorithm runs; see the
+[compatibility guide](docs/petgraph-compat.md#undirected-algorithms--verified-through-try_undirected).
 
 For owned `petgraph::Graph` values, the `conversion` module adds
 `from_petgraph`, `to_petgraph` and `project_petgraph`, with bidirectional

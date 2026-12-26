@@ -264,3 +264,23 @@ Findings:
 - `try_compact_ids()` added: strict variant refusing incoherent input
   (dangling references, weights with unknown endpoints) instead of silently
   dropping them; `compact_ids` unchanged for compatibility.
+
+## Undirected view validation (MR 3, 2026-12-26)
+
+Cost of `Graph::try_undirected()` on compact `Dag` graphs built with
+`GraphBuilder`: a chain plus forward skip-10 links, `u64` weights. Command:
+`cargo bench --bench undirected --features petgraph-compat -- --quick`
+(Criterion quick mode, same noisy machine — indicative, not a performance
+gate).
+
+| Nodes | Directed edges | Validation time (median) |
+|---:|---:|---:|
+| 100 | 189 | ~94 µs |
+| 1 000 | 1 989 | ~1.24 ms |
+| 5 000 | 9 989 | ~6.91 ms |
+
+The implementation sorts ids/edges for deterministic witnesses and checks
+coherence plus normalized undirected pairs: expected **O(V log V + E log E)**
+time and O(V + E) temporary memory. Compactness is checked before any
+node-indexed allocation, so invalid large ids never cause O(max_id) memory
+use. The benchmark source is `benches/undirected.rs`.

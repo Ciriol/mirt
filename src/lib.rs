@@ -18,10 +18,11 @@
 //! the `node-link-json` feature. It is a
 //! general-purpose library: `Graph<C = Multitree, N = Node, E = ()>` is generic
 //! over the link constraints, the node payload ([`model::NodeData`]) and the
-//! edge weight, and the optional `petgraph-compat` feature plugs `&Graph` into
-//! the petgraph algorithm ecosystem. The same feature provides owned
-//! `petgraph::Graph` conversions and induced projections with `IdMap` mapping
-//! in the `conversion` module. Raw node/link classification is available
+//! edge weight, and the optional `petgraph-compat` feature plugs directed
+//! `&Graph` traversal into the petgraph algorithm ecosystem and provides
+//! fail-closed undirected views through `Graph::try_undirected()`. The same
+//! feature provides owned `petgraph::Graph` conversions and induced projections
+//! with `IdMap` mapping in the `conversion` module. Raw node/link classification is available
 //! through [`classify_raw_structure`]. The crate was originally extracted from
 //! the `grit-rs` task manager, whose domain model is the default [`model::Node`] —
 //! including its "date nodes stay rooted" rule, which is **opt-in** here via
@@ -89,6 +90,8 @@ pub use model::{
     ConstraintClass, ContractError, Graph, LinkError, Node, NodeData, NodeId, Status,
     TopologicalSortsError, UnionError, classify_raw_structure,
 };
+#[cfg(feature = "petgraph-compat")]
+pub use petgraph_compat::UndirectedError;
 pub use shortest_path::ShortestPaths;
 pub use transaction::{GraphTransaction, TxError};
 pub use validation::ValidationError;

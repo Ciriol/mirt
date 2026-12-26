@@ -1,4 +1,4 @@
-# petgraph-compat — l'écosystème d'algorithmes petgraph sur `&Graph`
+# petgraph-compat — petgraph sur `&Graph` et vues non orientées validées
 
 🇬🇧 [English version](petgraph-compat.md)
 
@@ -47,13 +47,12 @@ sur un `Graph<Dag>` avec des **ids 1-based à trous** (la convention mirt —
 ids stables, trous autorisés), avec assertions de correction. Contrepartie
 exécutable : `tests/petgraph_compat.rs`.
 
-**Périmètre du « vérifié » (resserré le 2026-12-26) : algorithmes orientés
-uniquement.** `&Graph` n'expose que les voisins **sortants** via
-`IntoNeighbors` ; les algorithmes à sémantique *non orientée* ne voient donc
-pas une vraie projection non orientée et leurs résultats pouvaient dépendre
-de l'ordre d'itération. Ils sont listés séparément ci-dessous et **ne sont
-pas** couverts par la mention « vérifié » tant que la vue non orientée
-dédiée n'est pas livrée.
+**Périmètre du « vérifié » sur `&Graph` : algorithmes orientés uniquement.**
+`&Graph` n'expose que les voisins **sortants** via `IntoNeighbors` ; les
+algorithmes à sémantique *non orientée* n'y voient donc pas une vraie
+projection non orientée. Leur surface vérifiée est la vue fail-closed
+`try_undirected()` présentée séparément ci-dessous, pas les appels directs
+sur `&Graph`.
 
 | Algorithme | Notes |
 |---|---|
@@ -69,26 +68,69 @@ dédiée n'est pas livrée.
 | `johnson` | **plus courts chemins all-pairs**, indexé par `node_bound`, sûr avec trous |
 | `petgraph::dot::Dot` | export DOT (voir aussi `to_dot()` de mirt) |
 
-### Sémantique non orientée — non vérifiés sur `&Graph` (vue dédiée en attente)
+### Algorithmes non orientés — vérifiés via `try_undirected()`
 
-Ces algorithmes compilent et s'exécutent sur `&Graph`, mais ils traitent
-l'entrée **comme si elle était non orientée** alors qu'`IntoNeighbors` ne
-fournit que les voisins **sortants**. Le résultat n'est donc pas un vrai
-calcul non orienté et pouvait historiquement dépendre de l'ordre d'itération
-des `HashMap` (un flake de `greedy_matching` a été reproduit sur v0.17.0).
-Ils sont testés en fumée dans `tests/petgraph_compat.rs` mais **retirés de la
-table « vérifiés »** tant qu'une vue non orientée fail-closed dédiée (prévue)
-ne fournira pas une sémantique correcte avec tests différentiels contre une
-référence `petgraph::Graph<_, _, Undirected>` :
+Appeler ces algorithmes directement sur `&Graph` n'est **pas** un calcul non
+orienté vérifié : `IntoNeighbors` ne fournit que les voisins sortants.
+Utiliser `Graph::try_undirected()` à la place. Cette méthode retourne
+l'`UndirectedAdaptor<&Graph>` **Copy** de petgraph après validation
+fail-closed :
 
-| Algorithme | Statut |
-|---|---|
-| `is_cyclic_undirected`, `is_bipartite_undirected` | sémantique non orientée — non vérifié sur `&Graph` |
-| `bridges` | sémantique non orientée ; requiert `E: Copy` — non vérifié |
-| `greedy_matching`, `maximum_matching` | sémantique non orientée — non vérifiés |
-| `dsatur_coloring` | sémantique non orientée — non vérifié |
-| `min_spanning_tree`, `min_spanning_tree_prim` | sémantique non orientée — non vérifiés |
-| `articulation_points` | sémantique non orientée **et** ids compacts requis — non vérifié |
+```rust
+use mirt_core::{Dag, Graph, Node};
+use petgraph::algo::{bridges::bridges, maximum_matching};
+
+let mut g: Graph<Dag, Node, ()> = Graph::new();
+for id in 0..3 {
+    g.add_node(Node::new(id, format!("n{id}")));
+}
+g.link(0, 1).unwrap();
+g.link(1, 2).unwrap();
+
+let view = g.try_undirected().expect("graphe compact, cohérent et simple");
+assert_eq!(maximum_matching(view).len(), 1);
+assert_eq!(bridges(view).count(), 2);
+```
+
+La validation refuse, avec une `UndirectedError` structurée :
+
+- des ids différents de exactement `0..n` (utiliser d'abord `compact_ids()`
+  sur une copie) ;
+- les ids de nœuds incohérents, adjacences dangling ou asymétriques, poids
+  orphelins ou manquants ;
+- les boucles sur soi, liens dupliqués et paires de liens réciproques, qui
+  se projetteraient sur la même arête non orientée.
+
+La direction n'est ignorée qu'après ces contrôles. Un cycle orienté de
+longueur supérieure à deux est accepté si le graphe non orienté normalisé
+est simple ; une paire réciproque est refusée. La validation prend un temps
+expected **O(V log V + E log E)** et une mémoire temporaire O(V + E), jamais
+une allocation O(max_id). Voir [le coût mesuré](benchmarks.fr.md).
+
+| Algorithme | Bornes et limites petgraph | Oracle différentiel dans `tests/undirected.rs` |
+|---|---|---|
+| `is_cyclic_undirected` | `E: Copy` | Booléen identique à la référence `Undirected` |
+| `is_bipartite_undirected` | tout `E` ; **seule la composante du start** | Comparé depuis chaque nœud, donc chaque composante |
+| `bridges` | `E: Copy` ; graphe simple requis | Ensembles exacts de paires canoniques |
+| `greedy_matching` | tout `E` ; heuristique, cardinalité max non garantie | Matching valide symétrique et sortie répétée déterministe |
+| `maximum_matching` | `E: Copy` | Cardinalité de référence, force brute indépendante, validité du matching |
+| `dsatur_coloring` | `E: Copy` ; heuristique, pas généralement minimal | Coloration propre et sortie répétée déterministe |
+| `min_spanning_tree` (Kruskal) | `N: Clone`, `E: Copy + Clone + PartialOrd` | Même poids total et forêt couvrante minimale valide ; arêtes exactes à poids uniques |
+| `min_spanning_tree_prim` | mêmes bornes ; **une seule composante** | Itérateur entièrement consommé ; même poids total sur graphe connexe |
+| `articulation_points` | `N: Clone`, `E: Copy + Clone + PartialOrd` | Ensembles exacts d'ids après mapping des index |
+
+`page_rank` et `k_shortest_path` ne font **pas** partie de cette surface de
+vue vérifiée : leur usage documenté reste `&Graph` direct avec sémantique
+orientée. Le simple fait de compiler sur l'adaptateur ne garantit pas la
+sémantique de l'algorithme.
+
+La suite vérifie exhaustivement les 64 graphes simples à quatre nœuds avec
+poids distincts puis égaux (128 cas), 24 graphes seedés déterministes à
+cinq/six nœuds et des formes limites nommées (vide, singleton, isolats,
+chaînes, étoiles, triangles, graphes disjoints, complets et bipartis, cycles
+impairs). Elle contrôle aussi l'ordre et les `size_hint` des itérateurs, le
+refus structuré des entrées invalides et les ids génériques/poids non-`Copy`
+lorsque petgraph les autorise.
 
 ## Contrat d'ordre des itérateurs (déterminisme, depuis le 2026-12-26)
 
@@ -110,20 +152,24 @@ mirt** — les `HashMap` internes de petgraph ne sont pas triées.
 `Outgoing`, chaque moitié suivant l'ordre ci-dessus. Contrepartie exécutable :
 `iterator_order_contract_canonical` dans `tests/petgraph_compat.rs`.
 
-## Requiert des ids compacts (0..n) — piège documenté
+## Requiert des ids compacts (0..n) — piège sur `&Graph` direct
 
-Ces algorithmes allouent par `node_count()` et indexent par `to_index()` :
-ils ne sont corrects que lorsque les ids sont exactement `0..n` (par ex.
-après [`compact_ids()`](../src/model.rs)), et **peuvent paniquer sinon**
+`page_rank`, `k_shortest_path` et un appel direct
+`articulation_points(&graph)` allouent par `node_count()` et indexent par
+`to_index()` : ils exigent des ids exactement `0..n` (par ex. après
+[`compact_ids()`](../src/model.rs)) et **peuvent paniquer sur des trous**
 (index hors limites). C'est le même piège que petgraph a avec son propre
-`StableGraph`. Vérifiés fonctionnels sur graphe compact
-(`tests/petgraph_compat.rs`) :
+`StableGraph`.
 
-| Algorithme | Notes |
+| Algorithme sur `&Graph` direct | Statut |
 |---|---|
-| `page_rank` | vecteur de rangs indexé par `to_index` |
-| `k_shortest_path` | vecteur compteur indexé par `to_index` |
-| `articulation_points` | **aussi sémantique non orientée** — voir la section ci-dessus ; ids compacts requis, non vérifié |
+| `page_rank` | Orienté ; vérifié sur graphe compact |
+| `k_shortest_path` | Orienté ; vérifié sur graphe compact |
+| `articulation_points` | Compile mais **n'est pas un calcul non orienté valide** sur `&Graph` ; peut paniquer sur des trous — utiliser la vue ci-dessous |
+
+Les algorithmes indexés par nœud sur la vue non orientée, dont
+`articulation_points`, sont protégés par `try_undirected()` : les ids non
+compacts et les graphes non simples sont refusés avant tout algorithme.
 
 ## Non disponible sur `&Graph` (délibéré ou hors scope)
 
@@ -146,11 +192,10 @@ l'autre.
 
 - **Sémantique orientée** : les graphes mirt sont orientés et
   `IntoNeighbors` ne fournit que les voisins **sortants**. Les algorithmes à
-  sémantique non orientée (`bridges`, `greedy_matching`, `maximum_matching`,
-  `is_bipartite_undirected`, `is_cyclic_undirected`, `dsatur_coloring`,
-  `min_spanning_tree`, `articulation_points`) n'opèrent **pas** sur une vraie
-  projection non orientée sur `&Graph` — voir la section dédiée ci-dessus ;
-  une vue non orientée fail-closed est prévue.
+  sémantique non orientée doivent utiliser `Graph::try_undirected()` ; les
+  appels directs sur `&Graph` ne constituent pas une projection non orientée
+  vérifiée. Un algorithme orienté qui compile sur l'adaptateur non orienté
+  n'est pas pour autant sémantiquement valide.
 - **Acyclique par construction** : les algorithmes SCC/détection de cycles
   renvoient toujours la réponse triviale sur un graphe mirt valide — ils
   servent surtout sur des données importées avant validation (voir le

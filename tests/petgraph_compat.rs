@@ -7,20 +7,18 @@
 //! Since 2026-12-26 (determinism MR), all mirt iterators follow a canonical
 //! sorted order (see the module docs of `src/petgraph_compat.rs`), so the
 //! directed algorithms below are deterministic across processes. Algorithms
-//! with **undirected semantics** (`greedy_matching`, `bridges`,
-//! `dsatur_coloring`, …) are still only smoke-tested here: `&Graph` exposes
-//! outgoing neighbors only, which is not a true undirected view — they are
-//! excluded from the doc's « verified » table until the dedicated undirected
-//! view lands.
+//! with **undirected semantics** are tested only through
+//! `Graph::try_undirected()` in `tests/undirected.rs`: calling them directly
+//! on `&Graph` would expose outgoing neighbors only and is not a verified
+//! undirected projection.
 //!
 //! Two graph shapes are exercised:
 //! - **holed / 1-based ids** ({1, 2, 3, 4}): the mirt convention — stable
-//!   ids, holes allowed. Algorithms allocating by `node_bound()` or using
-//!   hash maps run correctly here.
+//!   ids, holes allowed. Directed algorithms allocating by `node_bound()` or
+//!   using hash maps run correctly here.
 //! - **compact ids** (0..n, e.g. after `compact_ids()`): required by the
-//!   `node_count`-indexed algorithms (`page_rank`, `k_shortest_path`,
-//!   `articulation_points`), which may panic otherwise — same sharp edge as
-//!   petgraph's own `StableGraph`.
+//!   `node_count`-indexed directed algorithms (`page_rank`,
+//!   `k_shortest_path`) and enforced by `try_undirected()` for the view.
 
 #![cfg(all(feature = "petgraph-compat", not(feature = "unchecked")))]
 #![allow(clippy::unwrap_used)]
@@ -67,8 +65,6 @@ fn traversal_and_structure_on_holed_graph() {
     let order = toposort(&g, None).expect("DAG");
     assert_eq!(order.len(), 4);
     assert!(!is_cyclic_directed(&g));
-    // Undirected projection has a triangle (1-2-3): cycle expected there.
-    assert!(is_cyclic_undirected(&g));
 
     assert!(has_path_connecting(&g, 1, 4, None));
     assert!(!has_path_connecting(&g, 4, 1, None));
@@ -77,22 +73,8 @@ fn traversal_and_structure_on_holed_graph() {
     assert_eq!(tarjan_scc(&g).len(), 4);
     assert_eq!(kosaraju_scc(&g).len(), 4);
 
-    let _ = is_bipartite_undirected(&g, 1);
-
     let dom = dominators::simple_fast(&g, 1);
     assert_eq!(dom.immediate_dominator(4), Some(3));
-
-    let _ = bridges(&g).count();
-    // Regression (flake pre-2026-12-26): with unsorted HashMap iteration,
-    // `greedy_matching` intermittently returned an empty matching on this
-    // graph. Canonical sorted iterators make the result exact and stable:
-    // {(1,2), (3,4)} — see `greedy_matching_deterministic_exact` below.
-    let m = greedy_matching(&g);
-    assert_eq!(m.len(), 2);
-    assert_eq!(m.mate(1), Some(2));
-    assert_eq!(m.mate(2), Some(1));
-    assert_eq!(m.mate(3), Some(4));
-    assert_eq!(m.mate(4), Some(3));
 
     let dot = format!(
         "{:?}",
@@ -132,22 +114,13 @@ fn into_edges_unlocks_shortest_paths_on_holed_graph() {
 }
 
 #[test]
-fn into_edges_unlocks_all_pairs_and_structure_on_holed_graph() {
+fn into_edges_unlocks_all_pairs_on_holed_graph() {
     let g = weighted_holed();
 
     // All-pairs shortest paths, node_bound-indexed: safe with holes.
     let john = johnson(&g, |e| *e.weight()).expect("no negative cycle");
     assert_eq!(john.get(&(1, 4)), Some(&4.0));
     assert_eq!(john.get(&(2, 4)), Some(&3.0));
-
-    let _mst = min_spanning_tree(&g);
-    let _mst_prim = min_spanning_tree_prim(&g);
-
-    let (coloring, _) = dsatur_coloring(&g);
-    assert_eq!(coloring.len(), 4);
-
-    let mm = maximum_matching(&g);
-    assert!(!mm.is_empty());
 }
 
 #[test]
@@ -166,7 +139,12 @@ fn node_count_indexed_algorithms_require_compact_ids() {
     let ksp = k_shortest_path(&g, 0, Some(3), 2, |e| *e.weight());
     assert!(!ksp.is_empty());
 
-    let _aps = petgraph::algo::articulation_points::articulation_points(&g);
+    // Undirected algorithms use the validated view, never `&Graph` directly.
+    // Triangle 0-1-2 plus bridge 2-3 has exactly one articulation point: 2.
+    let view = g.try_undirected().unwrap();
+    let aps = petgraph::algo::articulation_points::articulation_points(view);
+    assert_eq!(aps.len(), 1);
+    assert!(aps.contains(&2));
 }
 
 /// Graph built with **deliberately non-sorted insertion order** (nodes added
@@ -292,27 +270,27 @@ fn directed_algorithms_unchanged_and_repeatable() {
     assert_eq!(scores.get(&2), Some(&1.0));
 }
 
-/// Flake regression: `greedy_matching` on `weighted_holed()` intermittently
-/// returned an empty matching before the iterators were sorted (HashMap order
-/// visiting sinks first). Now the result is exact and stable across repeated
-/// in-process runs; cross-process determinism is covered by running this
-/// whole suite many times (each run is a fresh process with a fresh hash
-/// seed) — see the MR description.
+/// Flake regression on the supported undirected view: before the iterators
+/// were sorted, `greedy_matching` intermittently returned an empty matching
+/// (HashMap order visiting sinks first). The compact view now gives the exact
+/// stable matching {(0,1), (2,3)}; cross-process determinism is covered by
+/// running the whole suite repeatedly with a fresh hash seed each time.
 #[test]
-fn greedy_matching_deterministic_exact() {
-    let g = weighted_holed();
+fn greedy_matching_deterministic_exact_on_undirected_view() {
+    let g = weighted_compact();
+    let view = g.try_undirected().unwrap();
     for _ in 0..50 {
-        let m = greedy_matching(&g);
+        let m = greedy_matching(view);
         assert_eq!(m.len(), 2);
-        assert_eq!(m.mate(1), Some(2));
-        assert_eq!(m.mate(2), Some(1));
-        assert_eq!(m.mate(3), Some(4));
-        assert_eq!(m.mate(4), Some(3));
+        assert_eq!(m.mate(0), Some(1));
+        assert_eq!(m.mate(1), Some(0));
+        assert_eq!(m.mate(2), Some(3));
+        assert_eq!(m.mate(3), Some(2));
         // Valid matching: mates are symmetric and connected by a real edge.
-        for a in [1, 2, 3, 4] {
+        for a in 0..4 {
             if let Some(b) = m.mate(a) {
                 assert_eq!(m.mate(b), Some(a));
-                assert!(m.contains_edge(a, b) || m.contains_edge(b, a));
+                assert!(g.has_child(a.min(b), a.max(b)));
             }
         }
     }
