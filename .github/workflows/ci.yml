@@ -13,13 +13,26 @@ permissions:
   contents: read
   id-token: write
 
+# Features optionnelles exercées SANS `unchecked` (qui exclut par `cfg`
+# plusieurs suites d'intégration). Variable unique pour que tous les jobs
+# restent synchronisés. Ne pas y ajouter `unchecked`.
+env:
+  CHECKED_FEATURES: dates,node-link-json,graphml,petgraph-compat
+
 # ==========================================================================
 # mirt-core CI
 #
-# Three complementary jobs:
-#   1. test    — code quality (fmt, clippy, tests, doc)
-#   2. msrv    — compatibility with minimum supported Rust version (1.89)
-#   3. quality — supply-chain, semver, code coverage
+# Four complementary jobs:
+#   1. test             — code quality (fmt, clippy, tests, doc)
+#   2. checked-features — optional-feature suites gated on not(unchecked),
+#                         invisible to every other job (io, graphml, model,
+#                         petgraph_compat) + zero-test guard
+#   3. msrv             — compatibility with minimum supported Rust version (1.89)
+#   4. quality          — supply-chain, semver, code coverage
+#
+# Required status checks on master (ruleset « Main Protected ») must keep
+# matching the `name:` of the existing jobs; the new `test / checked features`
+# check is added to the ruleset when this workflow lands.
 # ==========================================================================
 
 jobs:
@@ -41,7 +54,13 @@ jobs:
       # Covers: dead code, bad practices, unwrap() forbidden (deny in Cargo.toml)
       - run: cargo clippy --all-targets --all-features -- -D warnings
 
-      # All tests (unit + integration + doctests) with all features
+      # Default-feature tests (unit + integration + doctests). The MSRV job
+      # also runs them; here they catch default-only regressions on stable.
+      - run: cargo test
+
+      # All-features tests — also exercises the `unchecked` configuration
+      # (kept as its own configuration; it cfg-gates several suites out,
+      # which is why the checked-features job below exists).
       - run: cargo test --all-features
 
       # Example tests (vault_health, shared demos modules) — the default
@@ -49,11 +68,54 @@ jobs:
       # their #[test] functions.
       - run: cargo test --examples --all-features
 
-      # Verify documentation compiles without errors (intra-doc links, examples)
+      # Verify documentation compiles without errors (intra-doc links,
+      # examples), under default features and under the checked features.
       - run: cargo doc --no-deps
+      - run: cargo doc --no-deps --features "$CHECKED_FEATURES"
 
   # ------------------------------------------------------------------
-  # Job 2: MSRV (Minimum Supported Rust Version)
+  # Job 2: Checked features (stable)
+  # The integration suites gated on an optional feature AND
+  # `not(feature = "unchecked")` — tests/io.rs, tests/graphml.rs,
+  # tests/model.rs, tests/petgraph_compat.rs — run in NO other job:
+  # `--all-features` activates `unchecked` and cfg-gates them out, and the
+  # default configuration does not enable the optional features. This job
+  # is their only CI coverage.
+  # ------------------------------------------------------------------
+  checked-features:
+    name: test / checked features
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
+      - run: cargo test --features "$CHECKED_FEATURES"
+      - run: cargo test --examples --features "$CHECKED_FEATURES"
+
+      # Guard against a suite silently compiling to ZERO tests (e.g. a
+      # feature-gate typo): each historically gated suite must list at
+      # least one test under CHECKED_FEATURES. Counts are deliberately not
+      # frozen — only presence is asserted. Add `undirected` here when the
+      # tests/undirected.rs suite lands.
+      # `--color never` is required: GitHub Actions sets
+      # CARGO_TERM_COLOR=always, which makes nextest inject ANSI escape
+      # codes even into redirected output and would break the ^ anchors.
+      - name: guard — no silent zero-test suite
+        run: |
+          cargo nextest list --color never --features "$CHECKED_FEATURES" > nextest-list.txt
+          for suite in io graphml model petgraph_compat; do
+            if ! grep -qE "^mirt-core::${suite} " nextest-list.txt; then
+              echo "::error::suite 'mirt-core::${suite}' lists zero tests under CHECKED_FEATURES — check its feature gates"
+              exit 1
+            fi
+            echo "ok: suite 'mirt-core::${suite}' lists tests"
+          done
+
+  # ------------------------------------------------------------------
+  # Job 3: MSRV (Minimum Supported Rust Version)
   # Guarantees the library compiles with Rust 1.89, our minimum supported
   # version. Prevents accidentally using features stabilized in newer versions.
   # ------------------------------------------------------------------
@@ -66,9 +128,11 @@ jobs:
       # Cargo.lock is gitignored (library convention): generate it,
       # don't use --locked
       - run: cargo test
+      # Same checked-feature configuration as stable, on the MSRV toolchain.
+      - run: cargo test --features "$CHECKED_FEATURES"
 
   # ------------------------------------------------------------------
-  # Job 3: Supply-chain, SemVer, and coverage
+  # Job 4: Supply-chain, SemVer, and coverage
   # - cargo-deny         : licenses, bans, RustSec advisories
   # - cargo-audit        : known vulnerabilities in dependencies
   # - cargo-semver-checks: detects accidental breaking changes
@@ -106,11 +170,14 @@ jobs:
 
       # Code coverage with llvm-cov (LLVM-based, more accurate than
       # tarpaulin) and nextest (next-gen test runner, faster).
-      # Result is sent to Codecov for tracking over time.
+      # Measured on CHECKED_FEATURES (not --all-features): under
+      # `unchecked` several suites are cfg-gated out, which biased the
+      # coverage (e.g. io.rs appeared at 0 %). Result is sent to Codecov
+      # for tracking over time.
       - name: test coverage (llvm-cov + nextest)
         run: |
-          cargo nextest run --all-features
-          cargo llvm-cov --all-features --lcov --output-path lcov.info
+          cargo nextest run --features "$CHECKED_FEATURES"
+          cargo llvm-cov --features "$CHECKED_FEATURES" --lcov --output-path lcov.info
 
       # Upload coverage report to Codecov.
       # fail_ci_if_error: false — don't fail CI if Codecov
