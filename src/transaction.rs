@@ -245,7 +245,7 @@ mod tests {
         // that hold under every feature configuration (cycle detection is
         // skipped under `unchecked`).
         let mut g = chain(3);
-        g.rebuild_closure();
+        g.try_rebuild_closure().unwrap();
         let before = g.clone();
 
         // Failure on the FIRST operation.

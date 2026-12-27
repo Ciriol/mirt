@@ -119,9 +119,12 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   whole-graph validation, with witnesses), `has_back_edge`/`has_diamond`,
   `topological_order`, `transitive_reduction`, `canonical_hash` /
   `canonical_hash_fast` / `dfs_sequence_hash`, `random_multitree`,
-  `rebuild_closure` (incremental transitive closure behind the O(1) link checks)
-- Robust import: algorithms never panic on an incoherent deserialized graph
-  (dangling links are reported by `check_invariants`)
+  `try_rebuild_closure` (fail-closed incremental transitive closure behind
+  the O(1) link checks — validates the graph first, P0 MR 2)
+- Robust import: algorithms are hardened on audited paths against incoherent
+  deserialized graphs (no panic — security audit lots A+B + P0 MRs; not a
+  blanket guarantee). On untrusted input run `validate_global`, then
+  `try_rebuild_closure` (fail-closed) — `check_invariants` alone is weaker
 - Domain helpers on the default `Node`: `status`/`backprop`, `sort_children`,
   `date` module (parsing/formatting, behind the opt-in `dates` feature —
   without it the `time` dependency is gone entirely). The grit-rs rule
@@ -285,7 +288,8 @@ adding it violate the constraint?" — built-in sets use local reachability chec
 (no per-link clone). Custom constraint impls must adapt. New APIs: `remove_node`
 (stable ids, holes kept) / `compact_ids` (dense renumbering), `dag_longest_path`
 / `dag_longest_path_length` / `dag_longest_path_weighted` (O(V+E), negative costs
-allowed), `rebuild_closure` (incremental transitive closure). Perf: link
+allowed), `rebuild_closure` (incremental transitive closure — renamed to
+fail-closed `try_rebuild_closure` by P0 MR 2). Perf: link
 validation ~1 ms -> 164 ns/link, DAG n=1000 build 665 ms -> 39 ms wall
 (hyperfine, vs petgraph 10 ms).
 

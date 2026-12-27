@@ -129,9 +129,12 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   structurée, avec témoins), `has_back_edge`/`has_diamond`,
   `topological_order`, `transitive_reduction`, `canonical_hash` /
   `canonical_hash_fast` / `dfs_sequence_hash`, `random_multitree`,
-  `rebuild_closure` (fermeture transitive incrémentale derrière les checks O(1))
-- Import robuste : aucun panic sur un graphe désérialisé incohérent (liens
-  dangling rapportés par `check_invariants`)
+  `try_rebuild_closure` (fermeture transitive incrémentale **fail-closed**
+  derrière les checks O(1) — valide le graphe d'abord, P0 MR 2)
+- Import robuste : algorithmes durcis sur les chemins audités contre les
+  graphes désérialisés incohérents (pas de panic — audit lots A+B + MR P0 ;
+  pas une garantie absolue). Sur entrée non fiable : `validate_global`, puis
+  `try_rebuild_closure` (fail-closed) — `check_invariants` seul est plus faible
 - Helpers de domaine sur le `Node` par défaut : `status`/`backprop`,
   `sort_children`, module `date` (parsing/formatage, derrière la feature
   optionnelle `dates` — sans elle la dépendance `time` disparaît
@@ -302,7 +305,8 @@ reachabilité locaux (plus de clone par lien). Les impls custom doivent s'adapte
 Nouvelles API : `remove_node` (ids stables, trous conservés) / `compact_ids`
 (renumérotation dense), `dag_longest_path` / `dag_longest_path_length` /
 `dag_longest_path_weighted` (O(V+E), coûts négatifs admis), `rebuild_closure`
-(fermeture transitive incrémentale). Perf : validation de lien ~1 ms -> 164 ns/lien,
+(fermeture transitive incrémentale — renommée en `try_rebuild_closure`
+fail-closed par la MR 2 du P0). Perf : validation de lien ~1 ms -> 164 ns/lien,
 build DAG n=1000 : 665 ms -> 39 ms en wall (hyperfine, petgraph 10 ms).
 
 Patch 0.7.1 (2026-12-20) : le chiffre 164 ns/lien ci-dessus était mesuré avec un

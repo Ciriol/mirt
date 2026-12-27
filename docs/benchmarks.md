@@ -168,7 +168,7 @@ Same noisy machine as above — only large ratios are meaningful.
 |---|---|---|
 | build link-by-link, forward order | 888 µs | 806 µs |
 | build link-by-link, **reverse order** | **82 ms** | 854 µs |
-| `rebuild_closure()` (random DAG p=0.03) | 176 ms | 179 ms |
+| `try_rebuild_closure()` (random DAG p=0.03) | 176 ms | 179 ms |
 | `validate_new_link`, dormant closure | 22.8 µs | 23.1 µs |
 | `validate_new_link`, fresh closure | **119 ns** | 117 ns |
 | `is_ancestor`, dormant vs fresh closure | 23.1 µs vs 23.0 µs | 22.7 µs vs 23.0 µs |
@@ -186,12 +186,13 @@ Findings:
   trivial) vs **82 ms in reverse order** (~92x). The `unchecked` feature erases
   the difference (806 vs 854 µs) — its "~100x faster build" claim only
   materializes for deep-validation orders.
-- `rebuild_closure()` on a dense-ish n=1000 DAG (p=0.03, ~15k edges) costs
+- `try_rebuild_closure()` on a dense-ish n=1000 DAG (p=0.03, ~15k edges) costs
   **~176 ms** (O(V·(V+E))) — a future `GraphBuilder` doing one rebuild at
   `build()` must budget for it.
 - Decision (phase 0): `Graph::default()` **keeps `closure_valid = false`**
   (dormant closure); the incremental path stays opt-in via an explicit
-  `rebuild_closure()` call.
+  `try_rebuild_closure()` call (P0 MR 2: now includes the fail-closed
+  `validate_global` pass — see the A/B note below).
 
 ## GraphBuilder baseline (phase 2, 2026-12-21)
 
@@ -227,7 +228,7 @@ Findings:
   builder wins by **~57x**; on forward orders (where per-link validation is
   trivial) link-by-link stays ~2.7x faster. That cost is assumed and
   documented; link-by-link remains the default path.
-- `build_with_closure` ≈ builder + one `rebuild_closure()` (~176 ms,
+- `build_with_closure` ≈ builder + one `try_rebuild_closure()` (~176 ms,
   phase-0 baseline) — the opt-in price for O(1) link checks.
 - `validate_new_link` on an eager-closure graph is **~190x faster** than on a
   deferred one (22.8 µs → 119 ns), consistent with phase 0: the closure's

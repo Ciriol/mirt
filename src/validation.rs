@@ -17,7 +17,7 @@
 //!
 //! The checks never panic on incoherent input (e.g. deserialized without
 //! validation) and do **not** touch the incremental closure (phase-0
-//! decision: dormant by default, explicit `rebuild_closure()` opt-in); the
+//! decision: dormant by default, explicit `try_rebuild_closure()` opt-in); the
 //! future `GraphBuilder` will apply the closure policy at `build()` time.
 
 use std::collections::HashSet;

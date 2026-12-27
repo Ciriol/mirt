@@ -177,7 +177,7 @@ ratios sont significatifs.
 |---|---|---|
 | build lien par lien, ordre forward | 888 µs | 806 µs |
 | build lien par lien, **ordre inverse** | **82 ms** | 854 µs |
-| `rebuild_closure()` (DAG aléatoire p=0.03) | 176 ms | 179 ms |
+| `try_rebuild_closure()` (DAG aléatoire p=0.03) | 176 ms | 179 ms |
 | `validate_new_link`, closure dormante | 22,8 µs | 23,1 µs |
 | `validate_new_link`, closure fraîche | **119 ns** | 117 ns |
 | `is_ancestor`, closure dormante vs fraîche | 23,1 µs vs 23,0 µs | 22,7 µs vs 23,0 µs |
@@ -196,12 +196,13 @@ Constats :
   (~92x). La feature `unchecked` efface la différence (806 vs 854 µs) — son
   « ~100x plus rapide » ne se matérialise que pour les ordres à validation
   profonde.
-- `rebuild_closure()` sur un DAG dense n=1000 (p=0.03, ~15k arêtes) coûte
+- `try_rebuild_closure()` sur un DAG dense n=1000 (p=0.03, ~15k arêtes) coûte
   **~176 ms** (O(V·(V+E))) — un futur `GraphBuilder` faisant un seul rebuild
   à `build()` doit le budgéter.
 - Décision (phase 0) : `Graph::default()` **garde `closure_valid = false`**
   (closure dormante) ; le chemin incrémental reste opt-in via un appel
-  explicite à `rebuild_closure()`.
+  explicite à `try_rebuild_closure()` (P0 MR 2 : inclut désormais la passe
+  `validate_global` fail-closed — voir la note A/B ci-dessous).
 
 ## Baseline GraphBuilder (phase 2, 2026-12-21)
 
@@ -239,7 +240,7 @@ Constats :
   forward (validation par lien triviale) le lien-par-lien reste ~2,7x plus
   rapide. Ce coût est assumé et documenté ; le lien-par-lien reste le chemin
   par défaut.
-- `build_with_closure` ≈ builder + un `rebuild_closure()` (~176 ms, baseline
+- `build_with_closure` ≈ builder + un `try_rebuild_closure()` (~176 ms, baseline
   phase 0) — le prix opt-in des checks de lien O(1).
 - `validate_new_link` sur un graphe à closure eager est **~190x plus rapide**
   que sur un graphe différé (22,8 µs → 119 ns), cohérent avec la phase 0 :

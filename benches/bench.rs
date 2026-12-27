@@ -232,7 +232,7 @@ fn bench_v09_v010(c: &mut Criterion) {
 
 /// Phase 0 baseline (2026-12-21, builder/validation plan): cost of the
 /// closure policy — link-by-link build as compiled (checked by default,
-/// validation skipped with the `unchecked` feature), full `rebuild_closure()`,
+/// validation skipped with the `unchecked` feature), full `try_rebuild_closure()`,
 /// and queries on a dormant vs fresh closure.
 /// Run: `cargo bench -- closure` and
 /// `cargo bench --features unchecked -- closure`.
@@ -254,7 +254,7 @@ fn bench_closure_baseline(c: &mut Criterion) {
         static G: OnceLock<Dag1000> = OnceLock::new();
         G.get_or_init(|| {
             let mut g = dag1000_dormant().clone();
-            g.rebuild_closure();
+            g.try_rebuild_closure().expect("valid DAG in bench");
             g
         })
     }
@@ -303,10 +303,10 @@ fn bench_closure_baseline(c: &mut Criterion) {
     );
 
     // 2. Full closure rebuild on the random DAG (setup clone untimed).
-    c.bench_function("closure: rebuild_closure (n=1000 DAG)", |b| {
+    c.bench_function("closure: try_rebuild_closure (n=1000 DAG)", |b| {
         b.iter_batched(
             || dag1000_dormant().clone(),
-            |mut g| g.rebuild_closure(),
+            |mut g| g.try_rebuild_closure().expect("valid DAG in bench"),
             BatchSize::SmallInput,
         )
     });

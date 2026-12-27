@@ -82,6 +82,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `&Graph`; the new `Graph::try_undirected()` view above is their verified
   entry point.
 
+- *(model)* **BREAKING — fail-closed closure** (P0 plan, MR 2
+  `agent/fix-p0-closure-integrity`): `Graph::rebuild_closure()` is replaced
+  by `Graph::try_rebuild_closure() -> Result<(), ValidationError>` (requires
+  `C: GlobalConstraints`): the graph is validated first and the closure is
+  marked fresh only after a complete success — an incoherent graph never gets
+  a fresh (or partial) closure. **`add_node` and `get_mut` now invalidate the
+  incremental closure** (conservatively, even for payload-only `get_mut`
+  mutations): a fresh closure can no longer stay authoritative on a
+  desynchronized graph — this fixes the reproduced P0 defect where `link()`
+  accepted a cycle after a `get_mut` bypass (and the symmetric over-refusal
+  after an `add_node` replacement). Queries fall back to on-the-fly BFS
+  reachability while the closure is stale. `GraphBuilder::build_with_closure`
+  migrates to the fail-closed rebuild (no double validation). Security docs
+  updated: `validate_global` + `try_rebuild_closure` replace the
+  `check_invariants`-alone recommendation, and the blanket « no panic » claim
+  is nuanced (audited paths only; `get_mut` remains a documented low-level
+  bypass, P1). **Migration**: replace `g.rebuild_closure()` with
+  `g.try_rebuild_closure()?` (or `.unwrap()`/`.expect()` in tests and
+  benches). *SemVer note: verification deferred to release time (maintainer
+  decision 2026-12-27 — no release planned until an external user appears);
+  the CI semver step runs with `continue-on-error` until then.*
+
 ### Fixed
 - *(validation)* **P0 — bidirectional weight validation** (corrective plan
   « P0 », MR 1 `agent/fix-p0-weight-integrity`): `validate_global` /

@@ -664,7 +664,7 @@ fn incremental_closure_stays_correct_across_mutations() {
 }
 
 #[test]
-fn rebuild_closure_is_idempotent_and_keeps_checks_correct() {
+fn try_rebuild_closure_is_idempotent_and_keeps_checks_correct() {
     let mut g: Graph = Graph::new();
     for (id, name) in [(1, "a"), (2, "b"), (3, "c"), (4, "d")] {
         g.add_node(node(id, name));
@@ -672,8 +672,10 @@ fn rebuild_closure_is_idempotent_and_keeps_checks_correct() {
     g.link(1, 2).unwrap();
     g.link(1, 3).unwrap();
     g.link(2, 4).unwrap();
-    // explicit rebuild on a live graph: same answers as the incremental closure
-    g.rebuild_closure();
+    // explicit fail-closed rebuild on a live graph: same answers as the
+    // incremental closure, and idempotent (P0 MR 2 API)
+    g.try_rebuild_closure().unwrap();
+    g.try_rebuild_closure().unwrap();
     assert_eq!(g.link(3, 4), Err(LinkError::Diamond)); // common ancestor 1
     assert_eq!(g.link(4, 1), Err(LinkError::Cycle));
     assert!(g.check_invariants().is_empty());

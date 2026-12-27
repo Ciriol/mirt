@@ -216,8 +216,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> GraphBuilder<C, N, E, Ix
 
     /// Same as [`GraphBuilder::build`], but rebuilds the transitive closure
     /// before returning: the O(1) link checks (`reaches`) are then active.
-    /// Opt-in cost: one `rebuild_closure()`, O(V·(V+E)) — ~176 ms on a dense
-    /// n=1000 DAG (phase-0 baseline, `docs/benchmarks.md`).
+    /// Opt-in cost: one fail-closed [`Graph::try_rebuild_closure`]
+    /// (validation + O(V·(V+E)) rebuild — ~176 ms on a dense n=1000 DAG,
+    /// phase-0 baseline, `docs/benchmarks.md`); the whole-graph validation is
+    /// performed by the rebuild itself, so nothing is validated twice.
     ///
     /// # Errors
     /// Same as [`GraphBuilder::build`].
@@ -282,15 +284,22 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> GraphBuilder<C, N, E, Ix
             g.apply_link_raw(origin, dest, weight);
         }
 
-        // Fail-closed: nothing is returned until the whole graph validates.
-        g.validate_global()
-            .map_err(|source| BuildError::Validation {
-                index: None,
-                source,
-            })?;
-
         if fresh_closure {
-            g.rebuild_closure();
+            // Fail-closed rebuild: try_rebuild_closure runs the whole-graph
+            // validation itself before marking the closure fresh — the same
+            // check as the dormant path below, so nothing is validated twice.
+            g.try_rebuild_closure()
+                .map_err(|source| BuildError::Validation {
+                    index: None,
+                    source,
+                })?;
+        } else {
+            // Fail-closed: nothing is returned until the whole graph validates.
+            g.validate_global()
+                .map_err(|source| BuildError::Validation {
+                    index: None,
+                    source,
+                })?;
         }
         Ok(g)
     }
