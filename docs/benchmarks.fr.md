@@ -204,6 +204,34 @@ Constats :
   explicite à `try_rebuild_closure()` (P0 MR 2 : inclut désormais la passe
   `validate_global` fail-closed — voir la note A/B ci-dessous).
 
+### Note A/B — P0 MR 2 (2026-12-27, `agent/fix-p0-closure-integrity`)
+
+A/B ciblé sur master `d59effa` vs la branche MR 2 (Criterion, même répertoire
+target, `--sample-size 10 --warm-up-time 1 --measurement-time 2`, machine
+partagée — **petits échantillons, bruit dominant pour les benches à l'échelle
+µs**) :
+
+| Bench | master | MR 2 | delta |
+|---|---|---|---|
+| `closure: rebuild_closure` → `try_rebuild_closure` (DAG n=1000) | 176,0 ms | 188,1 ms | **+6,9 %** (attendu : la passe `validate_global` fail-closed est désormais incluse) |
+| `closure: build link-by-link` (n=1000) | 890,6 µs | 965,8 µs | +9,5 % (échelle du bruit, voir ci-dessous) |
+| `closure: build link-by-link, ordre inverse` | 82,3 ms | 83,9 ms | +1,9 % (échelle du bruit) |
+| `closure: validate_new_link`, dormante / fraîche | 21,7 µs / 115,6 ns | 22,6 µs / 118,6 ns | +5,0 % / +2,7 % (échelle du bruit) |
+| `closure: is_ancestor`, dormante / fraîche | 21,6 µs / 22,5 µs | 22,6 µs / 22,7 µs | +3,4 % / +0,7 % (fraîche : p=0,51, non significatif) |
+| `meld (n=100 + n=100)` | 18,5 ms | 17,9 ms | −4,0 % (bruit : MR 2 ne touche pas le chemin meld) |
+
+Lecture : la **seule régression structurelle attendue est la reconstruction de
+la closure** (+~7 %), qui budgète désormais la passe `validate_global`
+fail-closed — le prix de ne jamais marquer fraîche un graphe incohérent.
+L'invalidation `add_node`/`get_mut` elle-même est un simple store de bool par
+appel (coût non mesurable quand la closure est déjà dormante) ; son vrai coût
+est *voulu* : après invalidation d'une closure fraîche, les opérations
+suivantes basculent sur le BFS à la volée jusqu'au prochain
+`try_rebuild_closure()` explicite. Tous les autres deltas (≤ ~10 % sur benches
+à l'échelle µs, et l'« amélioration » meld) sont dans le bruit de machine
+partagée à cette taille d'échantillon — re-mesurer sur un runner dédié avant
+toute conclusion de performance.
+
 ## Baseline GraphBuilder (phase 2, 2026-12-21)
 
 Benchmarks du `GraphBuilder` déclaratif (branche `feat/graph-builder`) :

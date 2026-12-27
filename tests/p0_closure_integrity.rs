@@ -16,9 +16,12 @@
 
 #![allow(clippy::unwrap_used)]
 
-use mirt_core::{Dag, Graph, LinkError, Node, NodeData, ValidationError};
+#[cfg(not(feature = "unchecked"))]
+use mirt_core::LinkError;
+use mirt_core::{Dag, Graph, Node, NodeData, ValidationError};
 
 /// Chain 1 -> 2 -> ... -> n built through the public API.
+#[cfg(not(feature = "unchecked"))]
 fn chain(n: i64) -> Graph<Dag> {
     let mut g: Graph<Dag> = Graph::new();
     for id in 1..=n {

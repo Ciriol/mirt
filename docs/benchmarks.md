@@ -194,6 +194,32 @@ Findings:
   `try_rebuild_closure()` call (P0 MR 2: now includes the fail-closed
   `validate_global` pass — see the A/B note below).
 
+### A/B note — P0 MR 2 (2026-12-27, `agent/fix-p0-closure-integrity`)
+
+Targeted A/B on master `d59effa` vs the MR 2 branch (Criterion, same target
+dir, `--sample-size 10 --warm-up-time 1 --measurement-time 2`, shared
+machine — **small samples, noise-dominated for µs-scale benches**):
+
+| Bench | master | MR 2 | delta |
+|---|---|---|---|
+| `closure: rebuild_closure` → `try_rebuild_closure` (n=1000 DAG) | 176.0 ms | 188.1 ms | **+6.9 %** (expected: the fail-closed `validate_global` pass is now included) |
+| `closure: build link-by-link` (n=1000) | 890.6 µs | 965.8 µs | +9.5 % (noise-scale, see below) |
+| `closure: build link-by-link, reverse order` | 82.3 ms | 83.9 ms | +1.9 % (noise-scale) |
+| `closure: validate_new_link`, dormant / fresh | 21.7 µs / 115.6 ns | 22.6 µs / 118.6 ns | +5.0 % / +2.7 % (noise-scale) |
+| `closure: is_ancestor`, dormant / fresh | 21.6 µs / 22.5 µs | 22.6 µs / 22.7 µs | +3.4 % / +0.7 % (fresh: p=0.51, not significant) |
+| `meld (n=100 + n=100)` | 18.5 ms | 17.9 ms | −4.0 % (noise: MR 2 does not touch the meld path) |
+
+Reading: the **only structural, expected regression is the closure rebuild**
+(+~7 %), which now budgets the fail-closed `validate_global` pass — the price
+of never marking an incoherent graph fresh. The `add_node`/`get_mut`
+invalidation itself is a single bool store per call (no measurable cost when
+the closure is already dormant); its real cost is *by design*: after
+invalidating a fresh closure, subsequent operations fall back to on-the-fly
+BFS until the next explicit `try_rebuild_closure()`. All other deltas
+(≤ ~10 % on µs-scale benches, and the meld « improvement ») are within
+shared-machine noise at this sample size — re-measure on a dedicated runner
+before drawing performance conclusions.
+
 ## GraphBuilder baseline (phase 2, 2026-12-21)
 
 Benchmarks for the declarative `GraphBuilder` (branch `feat/graph-builder`):
