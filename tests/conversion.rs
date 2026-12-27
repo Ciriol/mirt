@@ -251,9 +251,13 @@ fn to_petgraph_rejects_an_adjacency_link_without_weight() {
     graph.get_mut(1).unwrap().add_child(2);
     graph.get_mut(2).unwrap().add_parent(1);
 
-    // Current whole-graph validation checks weight -> link, but not the
-    // reverse direction. Conversion must not silently lose this link.
-    assert_eq!(graph.validate_global(), Ok(()));
+    // Whole-graph validation now checks both weight directions: the
+    // weightless link is refused with the structured error...
+    assert_eq!(
+        graph.validate_global(),
+        Err(ValidationError::MissingWeight { from: 1, to: 2 })
+    );
+    // ...and conversion maps it to its own public variant (exact contract).
     let error = to_petgraph(&graph).unwrap_err();
     assert_eq!(
         error,

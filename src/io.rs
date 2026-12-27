@@ -36,6 +36,11 @@ pub enum NodeLinkError<Ix: IndexType = i64> {
     /// unknown endpoint — the import is rejected (fail-closed).
     #[error("imported link rejected: {0}")]
     InvalidLink(#[from] LinkError<Ix>),
+    /// The payload built by `make_payload` violates the insertion contract
+    /// (id different from the file id, or pre-filled adjacency) — the
+    /// import is rejected (fail-closed).
+    #[error("invalid node payload: {0}")]
+    InvalidPayload(#[source] crate::validation::ValidationError<Ix>),
 }
 
 /// Serde mirror of the node-link JSON format written by
@@ -81,6 +86,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Node::new(id, label)` for the default payload (structural
     /// round-trip: ids and links are preserved, labels are the Debug
     /// strings), or map real-data attributes to your domain payload.
+    /// The constructed payload must report the file id and carry no
+    /// pre-filled adjacency ([`NodeLinkError::InvalidPayload`] otherwise):
+    /// links are declared by the `links` array only.
     ///
     /// **Fail-closed**: nodes are added in file order (duplicate ids are
     /// rejected with [`NodeLinkError::DuplicateNode`]) and every link goes
@@ -109,7 +117,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 return Err(NodeLinkError::DuplicateNode(id));
             }
             let label = node.label.as_deref().unwrap_or("");
-            g.add_node(make_payload(id, label));
+            let payload = make_payload(id, label);
+            crate::validation::check_fresh_payload(id, &payload)
+                .map_err(NodeLinkError::InvalidPayload)?;
+            g.add_node(payload);
         }
         for link in &doc.links {
             let source = Ix::from_usize(link.source);
@@ -155,6 +166,11 @@ pub enum GraphMlError<Ix: IndexType = i64> {
     /// rejected (fail-closed).
     #[error("imported link rejected: {0}")]
     InvalidLink(#[from] LinkError<Ix>),
+    /// The payload built by `make_payload` violates the insertion contract
+    /// (id different from the internal id, or pre-filled adjacency) — the
+    /// import is rejected (fail-closed).
+    #[error("invalid node payload: {0}")]
+    InvalidPayload(#[source] crate::validation::ValidationError<Ix>),
 }
 
 /// Parsed GraphML document: nodes in declaration order (original string id
@@ -344,7 +360,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// `<data key="label">` (defaulting to `""`). Pass e.g.
     /// `|ix, original, _label| Node::new(ix, original)` to keep the
     /// original ids as node names, or map real-data attributes to your
-    /// domain payload.
+    /// domain payload. The constructed payload must report the internal id
+    /// and carry no pre-filled adjacency ([`GraphMlError::InvalidPayload`]
+    /// otherwise): links are declared by the `<edge>` elements only.
     ///
     /// Only **directed** graphs are accepted: a document declaring
     /// `edgedefault="undirected"` is rejected with
@@ -375,7 +393,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         for (index, (original_id, label)) in doc.nodes.iter().enumerate() {
             let ix = Ix::from_usize(index);
             id_map.insert(original_id.clone(), ix);
-            g.add_node(make_payload(ix, original_id, label));
+            let payload = make_payload(ix, original_id, label);
+            crate::validation::check_fresh_payload(ix, &payload)
+                .map_err(GraphMlError::InvalidPayload)?;
+            g.add_node(payload);
         }
         for (source, target) in &doc.edges {
             let Some(&s) = id_map.get(source) else {

@@ -36,6 +36,11 @@ pub enum TxError<Ix: IndexType = i64> {
     /// what [`Graph::add_node`] replaces silently.
     #[error("duplicate node id {0} in transaction")]
     DuplicateNodeId(Ix),
+    /// A payload presented for insertion violates the insertion contract
+    /// (mismatched id or pre-filled adjacency); the transaction is aborted
+    /// and the original graph is unchanged.
+    #[error("invalid node payload: {0}")]
+    InvalidNode(#[source] ValidationError<Ix>),
     /// The final validator rejected the working copy at commit time; the
     /// original graph is unchanged.
     #[error("transaction commit rejected: {0}")]
@@ -92,16 +97,20 @@ impl<'a, C: Constraints, N: NodeData<Ix> + Clone, E: Clone, Ix: IndexType>
     }
 
     /// Add a node to the working copy. Unlike [`Graph::add_node`], a duplicate
-    /// id is **refused** (fail-fast) instead of silently replaced.
+    /// id is **refused** (fail-fast) instead of silently replaced, and the
+    /// payload must satisfy the insertion contract (no pre-filled adjacency:
+    /// adjacency is built through the validated link operations only).
     ///
     /// # Errors
     /// [`TxError::DuplicateNodeId`] if the id already exists in the working
-    /// copy.
+    /// copy, [`TxError::InvalidNode`] if the payload carries pre-filled
+    /// adjacency.
     pub fn add_node(&mut self, node: N) -> Result<&mut Self, TxError<Ix>> {
         let id = node.id();
         if self.working.nodes().contains_key(&id) {
             return Err(TxError::DuplicateNodeId(id));
         }
+        crate::validation::check_fresh_payload(id, &node).map_err(TxError::InvalidNode)?;
         self.working.add_node(node);
         Ok(self)
     }

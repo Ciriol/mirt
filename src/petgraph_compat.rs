@@ -224,11 +224,23 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // Reuse the global coherence checks, but not their acyclicity step:
         // direction is meaningless for this view. In particular, a directed
         // three-cycle is a valid simple undirected triangle.
-        crate::validation::validate_coherence(self)?;
+        // `validate_coherence` checks weights in both directions; its
+        // MissingWeight is mapped to this error's own MissingWeight variant
+        // to preserve the public error contract.
+        match crate::validation::validate_coherence(self) {
+            Ok(()) => {}
+            Err(crate::validation::ValidationError::MissingWeight { from, to }) => {
+                return Err(UndirectedError::MissingWeight {
+                    origin: from,
+                    destination: to,
+                });
+            }
+            Err(other) => return Err(UndirectedError::Validation(other)),
+        }
 
-        // `validate_coherence` checks orphan weights (weight without link);
-        // check the converse here so `IntoEdges` can never silently skip an
-        // adjacency link. Sort first to keep the error witness deterministic.
+        // Adjacency links, sorted to keep the error witness deterministic
+        // (coherence already rejected self-loops, duplicate directed links
+        // and weightless links).
         let mut links: Vec<(Ix, Ix)> = self
             .nodes()
             .iter()
@@ -239,16 +251,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             })
             .collect();
         links.sort_unstable();
-        for &(origin, destination) in &links {
-            if !self.weights().contains_key(&(origin, destination)) {
-                return Err(UndirectedError::MissingWeight {
-                    origin,
-                    destination,
-                });
-            }
-        }
 
-        // Coherence already rejected self-loops and duplicate directed links.
         // After normalization, only reciprocal directed pairs can still
         // collapse two edges onto one undirected edge.
         let mut undirected_pairs = HashSet::with_capacity(links.len());

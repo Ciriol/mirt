@@ -82,6 +82,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `&Graph`; the new `Graph::try_undirected()` view above is their verified
   entry point.
 
+### Fixed
+- *(validation)* **P0 — bidirectional weight validation** (corrective plan
+  « P0 », MR 1 `agent/fix-p0-weight-integrity`): `validate_global` /
+  `validate_coherence` now check weights in **both** directions. New
+  `ValidationError::MissingWeight { from, to }` — a link present in the
+  adjacency lists with no entry in the weight table — reported after the
+  existing orphan-weight check, with a deterministic witness (edges sorted,
+  O(E log E), no allocation from `max_id`). **Behavior change**: graphs
+  built through the documented `get_mut` bypass or raw deserialization with
+  links but no weight entries are now **refused** (previously accepted).
+  Note that JSON cannot carry weights at all (tuple-keyed maps are not
+  JSON-deserializable), so raw `serde_json` imports with links must re-apply
+  them through `link_weighted` — a validated `Deserialize` remains P1 debt.
+  Public error contracts preserved by explicit mapping:
+  `ConversionError::MissingWeight` (`to_petgraph`) and
+  `UndirectedError::MissingWeight` (`try_undirected` /
+  `try_undirected_compacted`, whose now-redundant second pass was removed).
+- *(model)* **`meld` / `duplicate_subtree` preserve edge weights** — links
+  are collected sorted with their cloned weights **before** the transaction
+  and re-applied via `link_weighted` (previously `tx.link` replaced every
+  weight with `E::default()`: a weight of 42 came out as 0). A weightless
+  link of the source graph is refused with the new
+  `LinkError::MissingWeight { origin, destination }` (witness in the source
+  id space, deterministic); the operation stays atomic (original strictly
+  unchanged on error). `duplicate_subtree` reads adjacency and weights from
+  the original graph rather than the induced subgraph, and only the **new
+  graft edge** carries `E::default()` (documented). `duplicate_subtree`
+  with an unknown source returns `LinkError::NodeNotFound` instead of
+  panicking on an empty id map.
+- *(model)* **`unlink` never panics** — unknown endpoints return
+  `LinkError::NodeNotFound`, an absent link `LinkError::NotFound`; the
+  `.expect("origin/dest in graph")` calls that panicked on incoherent
+  graphs (e.g. a dangling adjacency created through `get_mut`) are gone.
+  Weight removal and closure invalidation on the normal path are preserved.
+- *(builder/transaction/io)* **Insertion payload contract** — new
+  `ValidationError::UnexpectedAdjacency { id }`: a payload presented for
+  insertion must report its own id and carry **no** pre-filled adjacency
+  (adjacency is built through the validated link operations only).
+  Enforced by `GraphBuilder::add_node` (`BuildError::Validation` with the
+  operation index), `GraphTransaction::add_node` (new
+  `TxError::InvalidNode`), `from_node_link_json` (new
+  `NodeLinkError::InvalidPayload`) and `from_graphml` (new
+  `GraphMlError::InvalidPayload`). No new `C: GlobalConstraints` bound on
+  the readers; `Graph::add_node` remains a documented low-level path (P1
+  debt).
+- *(model)* **Bounded sweep of neighbouring transformations** — `union`,
+  `intersection`, `difference` and `contract_nodes` now enumerate links
+  from adjacency (the link source of truth) and refuse a weightless link
+  with `LinkError::MissingWeight` through their existing `InvalidLink`
+  wrappers, instead of silently dropping it or inventing `E::default()`;
+  edges are sorted before any check so the first error is deterministic.
+  `filter` and `transitive_reduction` keep their infallible signatures:
+  their defaulting behaviour on incoherent input is now documented in their
+  rustdoc and tracked as P1 (fallible variants).
+- *(tests)* **Fixture migration + P0 regression suite** — the
+  cycle/diamond/domain-rule/deep-chain tests that built weightless links
+  through the `get_mut` bypass moved to `src/validation.rs`, where the
+  crate-private `apply_link_raw` builds *weighted* incoherent graphs (the
+  public API cannot: `link_weighted` validates, the bypass creates
+  weightless links, JSON cannot carry weights). The deep JSON import test
+  now asserts the fail-closed `MissingWeight` refusal. New suite
+  `tests/p0_weight_integrity.rs` (21 tests): the six review probes with
+  exact error-variant assertions, atomicity on error, `Clone` non-`Copy`
+  weights, deterministic witnesses and bounded-sweep characterization.
+
 ## [0.17.0] — 2026-12-25
 
 ### Changed

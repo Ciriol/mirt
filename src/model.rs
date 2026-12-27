@@ -236,6 +236,17 @@ pub enum LinkError<Ix: IndexType = i64> {
     #[error("{}", format!("node not found: {}", .0))]
     /// A referenced node id does not exist in the graph.
     NodeNotFound(Ix),
+    /// A link of a source graph has no entry in its weight table.
+    /// Returned by the transformations that re-apply links with their
+    /// weights ([`Graph::meld`], [`Graph::duplicate_subtree`]) instead of
+    /// inventing a default weight or dropping the link.
+    #[error("{}", format!("missing weight for link {} -> {}", .origin, .destination))]
+    MissingWeight {
+        /// Link origin (in the source graph's id space).
+        origin: Ix,
+        /// Link destination (in the source graph's id space).
+        destination: Ix,
+    },
 }
 
 /// Error returned by [`Graph::all_topological_sorts`] when the enumeration
@@ -1197,6 +1208,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Sub-multitree induced by a node predicate: keeps the nodes for which
     /// `pred` holds and the links whose both endpoints are kept (edge weights
     /// are preserved).
+    ///
+    /// Known limit (P1 debt, plan note 106 MR 1 bounded sweep): this
+    /// infallible signature cannot refuse incoherent input. A kept link
+    /// without a weight entry receives `E::default()` and a rejected
+    /// re-application is ignored, where fail-closed would require a
+    /// `Result`. Use [`Graph::validate_global`] on the source graph first
+    /// when the input may be incoherent; a fallible variant is tracked as
+    /// P1.
     /// Ref: Furnas & Zacks, CHI'94 (reusing hierarchical structure).
     #[must_use]
     pub fn filter(&self, pred: impl Fn(&N) -> bool) -> Graph<C, N, E, Ix>
@@ -1737,6 +1756,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// enumerating paths: `paths_between` materializes all paths, which is
     /// exponential (2^k) on stacked diamonds of a general DAG (code-scanning
     /// alert #6). This keeps the reduction polynomial on any input.
+    ///
+    /// Known limit (P1 debt, plan note 106 MR 1 bounded sweep): like
+    /// [`Graph::filter`], this infallible signature cannot refuse
+    /// incoherent input — a kept link without a weight entry receives
+    /// `E::default()` and a rejected re-application is ignored. Validate
+    /// the source graph first when the input may be incoherent; a fallible
+    /// variant is tracked as P1.
     #[must_use]
     pub fn transitive_reduction(&self) -> Graph<C, N, E, Ix>
     where
@@ -2110,14 +2136,30 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     }
 
     /// Removes an existing directed link (and its weight).
+    ///
+    /// Never panics, including on an incoherent graph (e.g. a dangling
+    /// adjacency created through the documented `get_mut` bypass): unknown
+    /// endpoints are reported as [`LinkError::NodeNotFound`] and an absent
+    /// link as [`LinkError::NotFound`].
     pub fn unlink(&mut self, origin: Ix, dest: Ix) -> Result<(), LinkError<Ix>> {
+        if !self.nodes.contains_key(&origin) {
+            return Err(LinkError::NodeNotFound(origin));
+        }
+        if !self.nodes.contains_key(&dest) {
+            return Err(LinkError::NodeNotFound(dest));
+        }
         if !self.has_child(origin, dest) {
             return Err(LinkError::NotFound);
         }
-        let o = self.nodes.get_mut(&origin).expect("origin in graph");
-        o.remove_child(dest);
-        let d = self.nodes.get_mut(&dest).expect("dest in graph");
-        d.remove_parent(origin);
+        // Endpoints exist and the link is present: the removals below
+        // cannot fail. A one-sided (asymmetric) adjacency is still cleaned
+        // on both sides when present.
+        if let Some(o) = self.nodes.get_mut(&origin) {
+            o.remove_child(dest);
+        }
+        if let Some(d) = self.nodes.get_mut(&dest) {
+            d.remove_parent(origin);
+        }
         self.weights.remove(&(origin, dest));
         self.closure_valid = false; // closure now stale; checks fall back
         Ok(())
@@ -2173,8 +2215,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// and every redirected link is validated with the graph's `Constraints`
     /// (a contraction can create a cycle or a diamond); on any violation
     /// [`ContractError::InvalidLink`] is returned and `self` is left
-    /// **unchanged**. O(V + E) plus the validation cost of the redirected
-    /// links.
+    /// **unchanged**. An incident link without a weight entry (incoherent
+    /// input) is also refused ([`LinkError::MissingWeight`]) instead of
+    /// being silently dropped. O(V + E) plus the validation cost of the
+    /// redirected links.
     pub fn contract_nodes(&mut self, keep: Ix, merge: Ix) -> Result<(), ContractError<Ix>>
     where
         N: Clone,
@@ -2190,7 +2234,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             return Err(ContractError::NodeNotFound(merge));
         }
         // capture merge's incident edges (sorted for determinism) before
-        // removal, weights included
+        // removal, weights included. Fail-closed: an incident link without
+        // a weight entry (incoherent input) is refused instead of being
+        // silently skipped. Edges between `keep` and `merge` are dropped by
+        // semantics (self-loops) and need no weight lookup.
         let Some(mnode) = self.get(merge) else {
             return Err(ContractError::NodeNotFound(merge));
         };
@@ -2198,22 +2245,37 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let mut children: Vec<Ix> = mnode.children().to_vec();
         parents.sort_unstable();
         children.sort_unstable();
-        let parent_weights: Vec<(Ix, E)> = parents
-            .iter()
-            .filter_map(|&p| self.weights.get(&(p, merge)).map(|w| (p, w.clone())))
-            .collect();
-        let child_weights: Vec<(Ix, E)> = children
-            .iter()
-            .filter_map(|&c| self.weights.get(&(merge, c)).map(|w| (c, w.clone())))
-            .collect();
+        let mut parent_weights: Vec<(Ix, E)> = Vec::with_capacity(parents.len());
+        for &p in &parents {
+            if p == keep {
+                continue; // keep↔merge edge: self-loop, dropped
+            }
+            let Some(w) = self.weights.get(&(p, merge)) else {
+                return Err(ContractError::InvalidLink(LinkError::MissingWeight {
+                    origin: p,
+                    destination: merge,
+                }));
+            };
+            parent_weights.push((p, w.clone()));
+        }
+        let mut child_weights: Vec<(Ix, E)> = Vec::with_capacity(children.len());
+        for &c in &children {
+            if c == keep {
+                continue; // self-loop, dropped
+            }
+            let Some(w) = self.weights.get(&(merge, c)) else {
+                return Err(ContractError::InvalidLink(LinkError::MissingWeight {
+                    origin: merge,
+                    destination: c,
+                }));
+            };
+            child_weights.push((c, w.clone()));
+        }
 
         // clone-on-write: any validation failure leaves self unchanged
         let mut g = self.clone();
         g.remove_node(merge).map_err(ContractError::InvalidLink)?;
         for (p, w) in parent_weights {
-            if p == keep {
-                continue; // keep↔merge edge: self-loop, dropped
-            }
             match g.link_weighted(p, keep, w) {
                 Ok(()) => {}
                 Err(LinkError::AlreadyExists) => {} // duplicate: keep existing
@@ -2221,9 +2283,6 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             }
         }
         for (c, w) in child_weights {
-            if c == keep {
-                continue; // self-loop, dropped
-            }
             match g.link_weighted(keep, c, w) {
                 Ok(()) => {}
                 Err(LinkError::AlreadyExists) => {} // duplicate: keep existing
@@ -2242,7 +2301,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// (specialized to `Node` payloads under `UniquePath`). Every link of
     /// `other` is re-applied through the usual validation on the combined
     /// graph: the union is **fail-closed** ([`UnionError::InvalidLink`], no
-    /// partial result). With disjoint id sets and individually valid inputs
+    /// partial result), including a link of `other` without a weight entry
+    /// ([`LinkError::MissingWeight`]) — never silently dropped or given a
+    /// default weight. With disjoint id sets and individually valid inputs
     /// the combined graph is always valid (no path can span both graphs),
     /// so the validation mainly protects against incoherent (e.g.
     /// unvalidated-import) inputs.
@@ -2270,13 +2331,28 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             n2.set_id(id);
             g.add_node(n2);
         }
-        // deterministic link order (ascending endpoints)
-        let mut links: Vec<(Ix, Ix, E)> = other
-            .weights()
-            .iter()
-            .map(|(&(a, b), w)| (a, b, w.clone()))
-            .collect();
-        links.sort_unstable_by_key(|&(a, b, _)| (a, b));
+        // deterministic link order (ascending endpoints); adjacency is the
+        // link source of truth and every link must carry its weight entry —
+        // a weightless link of `other` (incoherent input) is refused with
+        // LinkError::MissingWeight instead of being silently dropped. Edges
+        // are sorted before any check so the first error is deterministic.
+        let mut edge_list: Vec<(Ix, Ix)> = Vec::new();
+        for (&a, n) in other.nodes() {
+            for &b in n.children() {
+                edge_list.push((a, b));
+            }
+        }
+        edge_list.sort_unstable();
+        let mut links: Vec<(Ix, Ix, E)> = Vec::with_capacity(edge_list.len());
+        for (a, b) in edge_list {
+            let Some(w) = other.weights().get(&(a, b)) else {
+                return Err(UnionError::InvalidLink(LinkError::MissingWeight {
+                    origin: a,
+                    destination: b,
+                }));
+            };
+            links.push((a, b, w.clone()));
+        }
         for (a, b, w) in links {
             g.link_weighted(a, b, w).map_err(UnionError::InvalidLink)?;
         }
@@ -2321,14 +2397,30 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             n2.set_id(id);
             g.add_node(n2);
         }
-        // common links (same endpoint pair in both graphs), weights from self
-        let mut links: Vec<(Ix, Ix, E)> = self
-            .weights()
-            .iter()
-            .filter(|(ab, _)| other.weights().contains_key(*ab))
-            .map(|(&(a, b), w)| (a, b, w.clone()))
-            .collect();
-        links.sort_unstable_by_key(|&(a, b, _)| (a, b));
+        // common links (same endpoint pair in both graphs), weights from self.
+        // Adjacency is the link source of truth on both sides; a common link
+        // without a weight entry in `self` (incoherent input) is refused
+        // instead of being silently dropped. Edges are sorted before any
+        // check so the first error is deterministic.
+        let mut edge_list: Vec<(Ix, Ix)> = Vec::new();
+        for (&a, n) in self.nodes() {
+            for &b in n.children() {
+                if other.has_child(a, b) {
+                    edge_list.push((a, b));
+                }
+            }
+        }
+        edge_list.sort_unstable();
+        let mut links: Vec<(Ix, Ix, E)> = Vec::with_capacity(edge_list.len());
+        for (a, b) in edge_list {
+            let Some(w) = self.weights().get(&(a, b)) else {
+                return Err(LinkError::MissingWeight {
+                    origin: a,
+                    destination: b,
+                });
+            };
+            links.push((a, b, w.clone()));
+        }
         for (a, b, w) in links {
             g.link_weighted(a, b, w)?;
         }
@@ -2386,17 +2478,33 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             n2.set_id(id);
             g.add_node(n2);
         }
-        // links of self with both endpoints surviving (see doc note above)
-        let mut links: Vec<(Ix, Ix, E)> = self
-            .weights()
-            .iter()
-            .filter(|(ab, _)| {
-                let &(a, b) = *ab;
-                !other.nodes().contains_key(&a) && !other.nodes().contains_key(&b)
-            })
-            .map(|(&(a, b), w)| (a, b, w.clone()))
-            .collect();
-        links.sort_unstable_by_key(|&(a, b, _)| (a, b));
+        // links of self with both endpoints surviving (see doc note above).
+        // Adjacency is the link source of truth; a surviving link without a
+        // weight entry (incoherent input) is refused instead of being
+        // silently dropped. Edges are sorted before any check so the first
+        // error is deterministic.
+        let mut edge_list: Vec<(Ix, Ix)> = Vec::new();
+        for (&a, n) in self.nodes() {
+            if other.nodes().contains_key(&a) {
+                continue;
+            }
+            for &b in n.children() {
+                if !other.nodes().contains_key(&b) {
+                    edge_list.push((a, b));
+                }
+            }
+        }
+        edge_list.sort_unstable();
+        let mut links: Vec<(Ix, Ix, E)> = Vec::with_capacity(edge_list.len());
+        for (a, b) in edge_list {
+            let Some(w) = self.weights().get(&(a, b)) else {
+                return Err(LinkError::MissingWeight {
+                    origin: a,
+                    destination: b,
+                });
+            };
+            links.push((a, b, w.clone()));
+        }
         for (a, b, w) in links {
             g.link_weighted(a, b, w)?;
         }
@@ -2593,13 +2701,56 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
     /// (max id + 1, ...), keeps names/aliases but not completion state (a copied
     /// task starts incomplete). The graft link is validated like any other
     /// (`validate_new_link`): cycle/diamond errors are returned unchanged.
+    ///
+    /// Internal links of the copy keep their **original weights**, read from
+    /// `self` (not from an induced subgraph): a link without a weight entry
+    /// (incoherent input) is refused with [`LinkError::MissingWeight`]
+    /// instead of silently receiving `E::default()`. The only `E::default()`
+    /// weight in this operation is the **new graft edge** `new_parent ->
+    /// copy(src)`, which has no original weight to preserve.
     /// Ref: Furnas & Zacks, CHI'94 ("enriching and reusing hierarchical
     /// structure" — sharing subtrees between parents).
     pub fn duplicate_subtree(&mut self, src: Ix, new_parent: Ix) -> Result<Ix, LinkError<Ix>>
     where
         E: Clone + Default,
     {
-        let members = self.induced_subtree(src);
+        if self.get(src).is_none() {
+            return Err(LinkError::NodeNotFound(src));
+        }
+        // Member ids: src plus its exact (on-the-fly) descendant set,
+        // sorted — the fresh ids are assigned in this order, as before.
+        let mut member_ids: Vec<Ix> = vec![src];
+        member_ids.extend(self.descendant_ids(src));
+        member_ids.sort_unstable();
+        member_ids.dedup();
+        let member_set: HashSet<Ix> = member_ids.iter().copied().collect();
+
+        // Collect the internal links with their weights from the ORIGINAL
+        // graph. Member ids are sorted and children are sorted before any
+        // check, so the first reported error is deterministic, with the
+        // witness in the original id space. Fail-closed on a weightless
+        // link; children outside the member set (only possible on an
+        // incoherent graph) are skipped, like the previous induced-subgraph
+        // behaviour.
+        let mut links: Vec<(Ix, Ix, E)> = Vec::new();
+        for &old in &member_ids {
+            let Some(n) = self.get(old) else { continue };
+            let mut children: Vec<Ix> = n.children().to_vec();
+            children.sort_unstable();
+            for c in children {
+                if !member_set.contains(&c) {
+                    continue;
+                }
+                let Some(w) = self.weights().get(&(old, c)) else {
+                    return Err(LinkError::MissingWeight {
+                        origin: old,
+                        destination: c,
+                    });
+                };
+                links.push((old, c, w.clone()));
+            }
+        }
+
         let mut id_map: HashMap<Ix, Ix> = HashMap::new();
         let first_new = Ix::from_usize(
             self.nodes
@@ -2610,54 +2761,104 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
                 .unwrap_or(0)
                 + 1,
         );
-        for (k, old) in members.all_ids().into_iter().enumerate() {
+        for (k, old) in member_ids.iter().enumerate() {
             let new_id = Ix::from_usize(first_new.to_usize() + k);
-            id_map.insert(old, new_id);
+            id_map.insert(*old, new_id);
         }
         // The copy gets fresh ids, so the graft link cannot create a cycle or a
         // diamond; only check that the parent exists (final link() validates).
         if self.get(new_parent).is_none() {
             return Err(LinkError::NodeNotFound(new_parent));
         }
+        // Snapshot the payloads to copy BEFORE the transaction starts
+        // (the transaction mutably borrows self): (fresh id, name, alias,
+        // created). Completion state is deliberately not copied.
+        let mut copies: Vec<(Ix, String, Option<String>, i64)> =
+            Vec::with_capacity(member_ids.len());
+        for old in &member_ids {
+            let Some(n) = self.get(*old) else { continue };
+            copies.push((id_map[old], n.name.clone(), n.alias.clone(), n.created));
+        }
+
         // Atomic since the transaction MVP (phase 3): copies and links are
         // applied to a working clone and committed only if every link
         // validates — a mid-operation failure (e.g. the graft link rejected
         // by DateRooted on a date-named copy) leaves `self` unchanged.
         let mut tx = self.transaction();
-        for old in members.all_ids() {
-            let n = &members.nodes[&old];
+        for (new_id, name, alias, created) in copies {
             tx.add_node_raw(Node {
-                id: id_map[&old],
-                name: n.name.clone(),
-                alias: n.alias.clone(),
-                created: n.created,
+                id: new_id,
+                name,
+                alias,
+                created,
                 completed: None,
                 parents: Vec::new(),
                 children: Vec::new(),
             });
         }
-        for old in members.all_ids() {
-            let n = &members.nodes[&old];
-            for &c in &n.children {
-                tx.link(id_map[&old], id_map[&c])?;
-            }
+        for (a, b, w) in links {
+            // Both endpoints are members by construction: the mapping is
+            // total, but stay panic-free on incoherent input.
+            let (Some(&ma), Some(&mb)) = (id_map.get(&a), id_map.get(&b)) else {
+                return Err(LinkError::NodeNotFound(a));
+            };
+            tx.link_weighted(ma, mb, w)?;
         }
-        tx.link(new_parent, id_map[&src])?;
+        // The graft edge is new: it carries E::default() (documented above).
+        let Some(&copy_root) = id_map.get(&src) else {
+            return Err(LinkError::NodeNotFound(src));
+        };
+        tx.link(new_parent, copy_root)?;
         tx.commit();
-        Ok(id_map[&src])
+        Ok(copy_root)
     }
 
     /// Union of `self` with `other`, staying a strict multitree: nodes of
     /// `other` are added (keeping their id, or a fresh id on conflict), then
-    /// its links are applied through the usual validation. Atomic: on any
-    /// link error, `self` is left unchanged and the error is returned.
+    /// its links are applied through the usual validation **with their
+    /// original weights**. Atomic: on any link error, `self` is left
+    /// unchanged and the error is returned.
+    ///
+    /// A link of `other` without a weight entry (incoherent input, e.g. an
+    /// unvalidated import) is refused with [`LinkError::MissingWeight`]
+    /// rather than silently receiving `E::default()`; the witness is
+    /// reported in `other`'s original id space. Links are collected sorted
+    /// before the transaction starts, so the first reported error is
+    /// deterministic.
     /// Ref: Demaine et al., "Confluently Persistent Tries" (meld operation),
     /// here constrained to keep the no-diamond property.
     pub fn meld(&mut self, other: &Graph<C, Node<Ix>, E, Ix>) -> Result<(), LinkError<Ix>>
     where
         C: UniquePath,
-        E: Clone + Default,
+        E: Clone,
     {
+        // Collect the links of `other` with their weights BEFORE creating
+        // the transaction. Edges are sorted first so the first reported
+        // error is deterministic, with the witness in the original id
+        // space. Fail-closed on incoherent input: a dangling endpoint is
+        // NodeNotFound (existing contract), an existing link without a
+        // weight entry is MissingWeight.
+        let mut edge_list: Vec<(Ix, Ix)> = Vec::new();
+        for (&id, n) in other.nodes() {
+            for &c in n.children() {
+                edge_list.push((id, c));
+            }
+        }
+        edge_list.sort_unstable();
+        let mut links: Vec<(Ix, Ix, E)> = Vec::with_capacity(edge_list.len());
+        for (a, b) in edge_list {
+            if !other.nodes().contains_key(&b) {
+                return Err(LinkError::NodeNotFound(b));
+            }
+            let Some(w) = other.weights().get(&(a, b)) else {
+                return Err(LinkError::MissingWeight {
+                    origin: a,
+                    destination: b,
+                });
+            };
+            links.push((a, b, w.clone()));
+        }
+
         // Clone-on-write via the transaction MVP (phase 3): identical
         // behaviour to the previous hand-rolled clone — atomic on any link
         // error — now expressed through GraphTransaction.
@@ -2704,15 +2905,17 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
             };
             id_map.insert(id, new_id);
         }
-        for (&id, n) in other.nodes() {
-            for &c in &n.children {
-                // get(), not indexing: a dangling child id in `other`
-                // (incoherent import) must return an error, not panic.
-                let Some(&mapped_c) = id_map.get(&c) else {
-                    return Err(LinkError::NodeNotFound(c));
-                };
-                tx.link(id_map[&id], mapped_c)?;
-            }
+        for (a, b, w) in links {
+            // get(), not indexing: a dangling endpoint id in `other`
+            // (incoherent import) must return an error, not panic. The
+            // witness stays in `other`'s original id space.
+            let Some(&mapped_a) = id_map.get(&a) else {
+                return Err(LinkError::NodeNotFound(a));
+            };
+            let Some(&mapped_b) = id_map.get(&b) else {
+                return Err(LinkError::NodeNotFound(b));
+            };
+            tx.link_weighted(mapped_a, mapped_b, w)?;
         }
         tx.commit();
         Ok(())

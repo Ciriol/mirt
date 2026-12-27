@@ -75,9 +75,10 @@ Trois modules issus du plan d'intégration « Radiate » (PR #20–#23) :
 
 - **`src/validation.rs` — `validate_global` + `GlobalConstraints`** :
   `Graph::validate_global()` vérifie la structure complète (cohérence
-  clé/charge utile, adjacency symétrique, poids orphelins, acyclicité) puis
-  délègue à `C::check_global` — `Multitree` y détecte les diamants
-  (`find_diamond`), `Dag` se contente de l'acyclicité. Les erreurs
+  clé/charge utile, adjacency symétrique, poids dans **les deux sens** —
+  poids orphelins *et* liens sans entrée de poids, `MissingWeight` —
+  acyclicité) puis délègue à `C::check_global` — `Multitree` y détecte les
+  diamants (`find_diamond`), `Dag` se contente de l'acyclicité. Les erreurs
   `ValidationError` portent des **témoins structurés** (nœuds/arêtes fautifs,
   ordre déterministe).
 - **`src/builder.rs` — `GraphBuilder<C, N, E, Ix>`** : construction
