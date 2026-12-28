@@ -46,6 +46,22 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
   sur une fixture à trous contre une référence `Undirected` native, plus les
   témoins de refus, les ids génériques, les poids `Clone` non-`Copy` et les
   entrées compactes/vides.
+- *(model)* **`try_filter` / `try_transitive_reduction` — variantes
+  fail-closed** (plan P1, MR P1-3 `agent/feat-p1-fallible-variants`) :
+  contreparties faillibles des `filter` / `transitive_reduction`
+  infaillibles, dont le comportement de défaut sur entrée incohérente
+  était une dette documentée du balayage borné de la MR 1. Un lien conservé
+  sans entrée de poids retourne `LinkError::MissingWeight { origin,
+  destination }` et une ré-application refusée propage son `LinkError`
+  (`Cycle`, `NodeNotFound`, …) au lieu d'inventer `E::default()` ou
+d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
+  donc le premier témoin d'erreur est déterministe. Les signatures
+  infaillibles sont inchangées (contrat documenté) ; les variantes try_
+  n'ajoutent aucune borne `C: GlobalConstraints` et ne remplacent pas
+  `validate_global` (les contrôles structurels restent son rôle). Tests :
+  `tests/p1_fallible_variants.rs` (probes via le bypass public `get_mut`)
+  plus des tests unitaires crate-internes (fixtures cycle pondéré et
+  enfant dangling, vérification du témoin déterministe).
 
 ### Modifié
 - *(ci)* **Matrice de tests à features cochées** — nouveau job

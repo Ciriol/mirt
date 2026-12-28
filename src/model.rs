@@ -1280,8 +1280,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// without a weight entry receives `E::default()` and a rejected
     /// re-application is ignored, where fail-closed would require a
     /// `Result`. Use [`Graph::validate_global`] on the source graph first
-    /// when the input may be incoherent; a fallible variant is tracked as
-    /// P1.
+    /// when the input may be incoherent; the fail-closed variant is
+    /// [`Graph::try_filter`] (P1 MR 3).
     /// Ref: Furnas & Zacks, CHI'94 (reusing hierarchical structure).
     #[must_use]
     pub fn filter(&self, pred: impl Fn(&N) -> bool) -> Graph<C, N, E, Ix>
@@ -1312,6 +1312,57 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             }
         }
         out
+    }
+
+    /// Fail-closed variant of [`Graph::filter`] (P1 MR 3, plan note 111
+    /// item F): same node/link selection, but incoherent input is **refused**
+    /// instead of silently defaulted — a kept link without a weight entry
+    /// returns [`LinkError::MissingWeight`] and a rejected re-application
+    /// propagates its [`LinkError`] (e.g. `Cycle` on an incoherent source),
+    /// where [`Graph::filter`] would invent `E::default()` or ignore the
+    /// error. Nodes and children are re-applied in sorted order so the
+    /// first error witness is deterministic.
+    ///
+    /// Boundary: this does not replace [`Graph::validate_global`] —
+    /// structural checks (dangling references, asymmetry) remain its job;
+    /// no new `C: GlobalConstraints` bound is introduced.
+    pub fn try_filter(&self, pred: impl Fn(&N) -> bool) -> Result<Graph<C, N, E, Ix>, LinkError<Ix>>
+    where
+        N: Clone,
+        E: Clone + Default,
+    {
+        let mut out = Graph::new();
+        for n in self.nodes.values() {
+            if pred(n) {
+                let mut copy = n.clone();
+                copy.clear_links();
+                out.add_node(copy);
+            }
+        }
+        let mut ids: Vec<Ix> = self.nodes.keys().copied().collect();
+        ids.sort_unstable();
+        for id in ids {
+            if !out.nodes.contains_key(&id) {
+                continue;
+            }
+            let mut children: Vec<Ix> = self.nodes[&id].children().to_vec();
+            children.sort_unstable();
+            for c in children {
+                if !out.nodes.contains_key(&c) {
+                    continue;
+                }
+                match self.weights.get(&(id, c)) {
+                    Some(w) => out.link_weighted(id, c, w.clone())?,
+                    None => {
+                        return Err(LinkError::MissingWeight {
+                            origin: id,
+                            destination: c,
+                        });
+                    }
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Difference between the subtrees rooted at `a` and `b` (by node/edge sets).
@@ -1827,8 +1878,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// [`Graph::filter`], this infallible signature cannot refuse
     /// incoherent input — a kept link without a weight entry receives
     /// `E::default()` and a rejected re-application is ignored. Validate
-    /// the source graph first when the input may be incoherent; a fallible
-    /// variant is tracked as P1.
+    /// the source graph first when the input may be incoherent; the
+    /// fail-closed variant is [`Graph::try_transitive_reduction`] (P1 MR 3).
     #[must_use]
     pub fn transitive_reduction(&self) -> Graph<C, N, E, Ix>
     where
@@ -1856,6 +1907,56 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             }
         }
         out
+    }
+
+    /// Fail-closed variant of [`Graph::transitive_reduction`] (P1 MR 3,
+    /// plan note 111 item F): same redundancy check (early-exit BFS
+    /// reachability, polynomial on any input), but incoherent input is
+    /// **refused** instead of silently defaulted — a kept link without a
+    /// weight entry returns [`LinkError::MissingWeight`] and a rejected
+    /// re-application (e.g. `NodeNotFound` on a dangling child, `Cycle` on
+    /// an incoherent source) propagates its [`LinkError`]. Nodes and
+    /// children are re-applied in sorted order so the first error witness
+    /// is deterministic.
+    ///
+    /// Boundary: like [`Graph::try_filter`], this does not replace
+    /// [`Graph::validate_global`] and adds no `C: GlobalConstraints` bound.
+    pub fn try_transitive_reduction(&self) -> Result<Graph<C, N, E, Ix>, LinkError<Ix>>
+    where
+        N: Clone,
+        E: Clone + Default,
+    {
+        let mut out = Graph::new();
+        for n in self.nodes.values() {
+            let mut copy = n.clone();
+            copy.clear_links();
+            out.add_node(copy);
+        }
+        let mut ids: Vec<Ix> = self.nodes.keys().copied().collect();
+        ids.sort_unstable();
+        for id in ids {
+            let n = &self.nodes[&id];
+            let mut children: Vec<Ix> = n.children().to_vec();
+            children.sort_unstable();
+            for c in children {
+                // keep edge id->c only if no other path id->...->c exists,
+                // i.e. no other child w of id reaches c
+                let redundant = n.children().iter().any(|&w| w != c && self.reachable(w, c));
+                if redundant {
+                    continue;
+                }
+                match self.weights.get(&(id, c)) {
+                    Some(w) => out.link_weighted(id, c, w.clone())?,
+                    None => {
+                        return Err(LinkError::MissingWeight {
+                            origin: id,
+                            destination: c,
+                        });
+                    }
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Audit of the multitree invariants; returns the list of problems found
@@ -4742,5 +4843,94 @@ mod try_compact_ids_tests {
         assert!(g.state_eq(&h));
         assert_eq!(g.edge_weight(0, 1), Some(&1.5));
         assert_eq!(g.edge_weight(1, 2), Some(&2.5));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod p1_fallible_variant_tests {
+    //! Crate-internal probes for the P1 MR 3 fail-closed variants
+    //! (`try_filter` / `try_transitive_reduction`): fixtures that the public
+    //! API cannot build (weighted incoherent graphs via `apply_link_raw`,
+    //! private weight table) — the integration probes in
+    //! `tests/p1_fallible_variants.rs` cover the public-bypass cases.
+    use super::*;
+    use crate::constraints::Dag;
+    #[cfg(not(feature = "unchecked"))]
+    use crate::constraints::Multitree;
+
+    /// Weighted cycle 1 -> 2 -> 1 built crate-internally: the fail-closed
+    /// re-application must propagate `Cycle` (deterministic witness: ids
+    /// sorted, 1 re-applied before 2) where the infallible `filter`
+    /// silently ignores the rejected re-application.
+    #[cfg(not(feature = "unchecked"))]
+    #[test]
+    fn try_filter_propagates_cycle_on_incoherent_source() {
+        let mut g: Graph<Multitree, Node, i32> = Graph::new();
+        for id in 1..=2 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.apply_link_raw(1, 2, 42);
+        g.apply_link_raw(2, 1, 7); // weighted backlink: closes the cycle
+        match g.try_filter(|_| true) {
+            Err(LinkError::Cycle) => {}
+            other => panic!("expected Cycle, got {other:?}"),
+        }
+        // the infallible version does not panic but drops the refused link
+        // (which one survives depends on HashMap iteration order)
+        let out = g.filter(|_| true);
+        assert_ne!(
+            out.has_child(1, 2),
+            out.has_child(2, 1),
+            "exactly one of the two cycle links survives the infallible filter"
+        );
+    }
+
+    /// Dangling child 1 -> 99 with a weight entry (crate-internal fixture):
+    /// `try_transitive_reduction` propagates `NodeNotFound(99)` where the
+    /// infallible version ignores the rejected re-application.
+    #[test]
+    fn try_transitive_reduction_propagates_node_not_found_on_dangling_child() {
+        let mut g: Graph<Dag, Node, i32> = Graph::new();
+        for id in 1..=2 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.apply_link_raw(1, 2, 42);
+        // dangling adjacency 1 -> 99 with a weight entry (99 does not exist)
+        if let Some(o) = g.nodes.get_mut(&1) {
+            o.add_child(99);
+        }
+        g.weights.insert((1, 99), 5);
+        match g.try_transitive_reduction() {
+            Err(LinkError::NodeNotFound(99)) => {}
+            other => panic!("expected NodeNotFound(99), got {other:?}"),
+        }
+    }
+
+    /// Determinism of the error witness: the same incoherent input yields
+    /// the same first error across repeated runs (sorted re-application).
+    #[test]
+    fn try_filter_error_witness_is_deterministic() {
+        let mut g: Graph<Dag, Node, i32> = Graph::new();
+        for id in 1..=4 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.apply_link_raw(1, 2, 42);
+        // two weightless links: 1 -> 3 and 1 -> 4 (children sorted: 3 < 4)
+        if let Some(o) = g.nodes.get_mut(&1) {
+            o.add_child(4);
+            o.add_child(3);
+        }
+        for _ in 0..8 {
+            match g.try_filter(|_| true) {
+                Err(LinkError::MissingWeight {
+                    origin,
+                    destination,
+                }) => assert_eq!((origin, destination), (1, 3)),
+                other => {
+                    panic!("expected MissingWeight {{ origin: 1, destination: 3 }}, got {other:?}")
+                }
+            }
+        }
     }
 }

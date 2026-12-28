@@ -44,6 +44,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   witnesses stay in the original id space. Differential-tested on a holed
   fixture against a native `Undirected` reference, plus refusal witnesses,
   generic ids, `Clone` non-`Copy` weights and compact/empty inputs.
+- *(model)* **`try_filter` / `try_transitive_reduction` — fail-closed
+  variants** (P1 plan, MR P1-3 `agent/feat-p1-fallible-variants`): fallible
+  counterparts of the infallible `filter` / `transitive_reduction`, whose
+  defaulting behaviour on incoherent input was documented debt from the
+  MR 1 bounded sweep. A kept link without a weight entry returns
+  `LinkError::MissingWeight { origin, destination }` and a rejected
+  re-application propagates its `LinkError` (`Cycle`, `NodeNotFound`, …)
+  instead of inventing `E::default()` or ignoring the error. Nodes and
+  children are re-applied in sorted order so the first error witness is
+  deterministic. The infallible signatures are unchanged (documented
+  contract); the try_ variants add no `C: GlobalConstraints` bound and do
+  not replace `validate_global` (structural checks remain its job). Tests:
+  `tests/p1_fallible_variants.rs` (public `get_mut`-bypass probes) plus
+  crate-internal unit tests (weighted-cycle and dangling-child fixtures,
+  deterministic-witness check).
 
 ### Changed
 - *(ci)* **Checked-feature test matrix** — new `test / checked features`
