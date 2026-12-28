@@ -177,7 +177,7 @@ ratios sont significatifs.
 |---|---|---|
 | build lien par lien, ordre forward | 888 µs | 806 µs |
 | build lien par lien, **ordre inverse** | **82 ms** | 854 µs |
-| `rebuild_closure()` (DAG aléatoire p=0.03) | 176 ms | 179 ms |
+| `try_rebuild_closure()` (DAG aléatoire p=0.03) | 176 ms | 179 ms |
 | `validate_new_link`, closure dormante | 22,8 µs | 23,1 µs |
 | `validate_new_link`, closure fraîche | **119 ns** | 117 ns |
 | `is_ancestor`, closure dormante vs fraîche | 23,1 µs vs 23,0 µs | 22,7 µs vs 23,0 µs |
@@ -196,12 +196,41 @@ Constats :
   (~92x). La feature `unchecked` efface la différence (806 vs 854 µs) — son
   « ~100x plus rapide » ne se matérialise que pour les ordres à validation
   profonde.
-- `rebuild_closure()` sur un DAG dense n=1000 (p=0.03, ~15k arêtes) coûte
+- `try_rebuild_closure()` sur un DAG dense n=1000 (p=0.03, ~15k arêtes) coûte
   **~176 ms** (O(V·(V+E))) — un futur `GraphBuilder` faisant un seul rebuild
   à `build()` doit le budgéter.
 - Décision (phase 0) : `Graph::default()` **garde `closure_valid = false`**
   (closure dormante) ; le chemin incrémental reste opt-in via un appel
-  explicite à `rebuild_closure()`.
+  explicite à `try_rebuild_closure()` (P0 MR 2 : inclut désormais la passe
+  `validate_global` fail-closed — voir la note A/B ci-dessous).
+
+### Note A/B — P0 MR 2 (2026-12-27, `agent/fix-p0-closure-integrity`)
+
+A/B ciblé sur master `d59effa` vs la branche MR 2 (Criterion, même répertoire
+target, `--sample-size 10 --warm-up-time 1 --measurement-time 2`, machine
+partagée — **petits échantillons, bruit dominant pour les benches à l'échelle
+µs**) :
+
+| Bench | master | MR 2 | delta |
+|---|---|---|---|
+| `closure: rebuild_closure` → `try_rebuild_closure` (DAG n=1000) | 176,0 ms | 188,1 ms | **+6,9 %** (attendu : la passe `validate_global` fail-closed est désormais incluse) |
+| `closure: build link-by-link` (n=1000) | 890,6 µs | 965,8 µs | +9,5 % (échelle du bruit, voir ci-dessous) |
+| `closure: build link-by-link, ordre inverse` | 82,3 ms | 83,9 ms | +1,9 % (échelle du bruit) |
+| `closure: validate_new_link`, dormante / fraîche | 21,7 µs / 115,6 ns | 22,6 µs / 118,6 ns | +5,0 % / +2,7 % (échelle du bruit) |
+| `closure: is_ancestor`, dormante / fraîche | 21,6 µs / 22,5 µs | 22,6 µs / 22,7 µs | +3,4 % / +0,7 % (fraîche : p=0,51, non significatif) |
+| `meld (n=100 + n=100)` | 18,5 ms | 17,9 ms | −4,0 % (bruit : MR 2 ne touche pas le chemin meld) |
+
+Lecture : la **seule régression structurelle attendue est la reconstruction de
+la closure** (+~7 %), qui budgète désormais la passe `validate_global`
+fail-closed — le prix de ne jamais marquer fraîche un graphe incohérent.
+L'invalidation `add_node`/`get_mut` elle-même est un simple store de bool par
+appel (coût non mesurable quand la closure est déjà dormante) ; son vrai coût
+est *voulu* : après invalidation d'une closure fraîche, les opérations
+suivantes basculent sur le BFS à la volée jusqu'au prochain
+`try_rebuild_closure()` explicite. Tous les autres deltas (≤ ~10 % sur benches
+à l'échelle µs, et l'« amélioration » meld) sont dans le bruit de machine
+partagée à cette taille d'échantillon — re-mesurer sur un runner dédié avant
+toute conclusion de performance.
 
 ## Baseline GraphBuilder (phase 2, 2026-12-21)
 
@@ -239,7 +268,7 @@ Constats :
   forward (validation par lien triviale) le lien-par-lien reste ~2,7x plus
   rapide. Ce coût est assumé et documenté ; le lien-par-lien reste le chemin
   par défaut.
-- `build_with_closure` ≈ builder + un `rebuild_closure()` (~176 ms, baseline
+- `build_with_closure` ≈ builder + un `try_rebuild_closure()` (~176 ms, baseline
   phase 0) — le prix opt-in des checks de lien O(1).
 - `validate_new_link` sur un graphe à closure eager est **~190x plus rapide**
   que sur un graphe différé (22,8 µs → 119 ns), cohérent avec la phase 0 :

@@ -86,6 +86,30 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
   non supportés sur `&Graph` direct ; la nouvelle vue
   `Graph::try_undirected()` ci-dessus est leur point d'entrée vérifié.
 
+- *(model)* **BREAKING — closure fail-closed** (plan P0, MR 2
+  `agent/fix-p0-closure-integrity`) : `Graph::rebuild_closure()` est remplacée
+  par `Graph::try_rebuild_closure() -> Result<(), ValidationError>` (requiert
+  `C: GlobalConstraints`) : le graphe est validé d'abord et la closure n'est
+  marquée fraîche qu'après un succès complet — un graphe incohérent ne reçoit
+  jamais une closure fraîche (ou partielle). **`add_node` et `get_mut`
+  invalident désormais la closure incrémentale** (conservativement, même pour
+  une mutation `get_mut` limitée au payload) : une closure fraîche ne peut
+  plus rester autoritaire sur un graphe désynchronisé — cela corrige le défaut
+  P0 reproduit où `link()` acceptait un cycle après un bypass `get_mut` (et le
+  sur-refus symétrique après un remplacement `add_node`). Les requêtes
+  basculent sur la reachabilité BFS à la volée tant que la closure est
+  périmée. `GraphBuilder::build_with_closure` migre vers la reconstruction
+  fail-closed (sans double validation). Docs de sécurité mises à jour :
+  `validate_global` + `try_rebuild_closure` remplacent la recommandation
+  `check_invariants` seul, et l'affirmation générale « no panic » est nuancée
+  (chemins audités uniquement ; `get_mut` reste un bypass low-level documenté,
+  P1). **Migration** : remplacer `g.rebuild_closure()` par
+  `g.try_rebuild_closure()?` (ou `.unwrap()`/`.expect()` dans les tests et
+  benches). *Note SemVer : vérification différée à la publication (décision
+  mainteneur 2026-12-27 — pas de release prévue avant l'apparition d'un
+  utilisateur externe) ; le step semver CI tourne en `continue-on-error`
+  jusqu'à là.*
+
 ### Corrigé
 - *(validation)* **P0 — validation bidirectionnelle des poids** (plan
   correctif « P0 », MR 1 `agent/fix-p0-weight-integrity`) :

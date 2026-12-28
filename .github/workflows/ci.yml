@@ -166,8 +166,17 @@ jobs:
 
       # cargo-semver-checks: compares public API with the latest published
       # crates.io release and detects accidental breaking changes
-      # (function removal, signature changes, etc.)
-      - name: cargo semver-checks (vs latest crates.io release)
+      # (function removal, signature changes, etc.).
+      #
+      # DEFERRED TO RELEASE (maintainer decision 2026-12-27, vault mirt
+      # "Journal des sessions"): no release is planned until an external
+      # user appears, so semver verification is postponed to publication
+      # time. `continue-on-error` keeps the step informative (it still
+      # runs and reports) without blocking PRs on the intentional P0
+      # breaking changes (MR 2 closure, MR 3 dates). RE-ENABLE at release
+      # time: remove `continue-on-error` below.
+      - name: cargo semver-checks (vs latest crates.io release) — deferred to release
+        continue-on-error: true
         run: cargo semver-checks check-release
 
       # Code coverage with llvm-cov (LLVM-based, more accurate than

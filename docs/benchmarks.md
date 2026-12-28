@@ -168,7 +168,7 @@ Same noisy machine as above — only large ratios are meaningful.
 |---|---|---|
 | build link-by-link, forward order | 888 µs | 806 µs |
 | build link-by-link, **reverse order** | **82 ms** | 854 µs |
-| `rebuild_closure()` (random DAG p=0.03) | 176 ms | 179 ms |
+| `try_rebuild_closure()` (random DAG p=0.03) | 176 ms | 179 ms |
 | `validate_new_link`, dormant closure | 22.8 µs | 23.1 µs |
 | `validate_new_link`, fresh closure | **119 ns** | 117 ns |
 | `is_ancestor`, dormant vs fresh closure | 23.1 µs vs 23.0 µs | 22.7 µs vs 23.0 µs |
@@ -186,12 +186,39 @@ Findings:
   trivial) vs **82 ms in reverse order** (~92x). The `unchecked` feature erases
   the difference (806 vs 854 µs) — its "~100x faster build" claim only
   materializes for deep-validation orders.
-- `rebuild_closure()` on a dense-ish n=1000 DAG (p=0.03, ~15k edges) costs
+- `try_rebuild_closure()` on a dense-ish n=1000 DAG (p=0.03, ~15k edges) costs
   **~176 ms** (O(V·(V+E))) — a future `GraphBuilder` doing one rebuild at
   `build()` must budget for it.
 - Decision (phase 0): `Graph::default()` **keeps `closure_valid = false`**
   (dormant closure); the incremental path stays opt-in via an explicit
-  `rebuild_closure()` call.
+  `try_rebuild_closure()` call (P0 MR 2: now includes the fail-closed
+  `validate_global` pass — see the A/B note below).
+
+### A/B note — P0 MR 2 (2026-12-27, `agent/fix-p0-closure-integrity`)
+
+Targeted A/B on master `d59effa` vs the MR 2 branch (Criterion, same target
+dir, `--sample-size 10 --warm-up-time 1 --measurement-time 2`, shared
+machine — **small samples, noise-dominated for µs-scale benches**):
+
+| Bench | master | MR 2 | delta |
+|---|---|---|---|
+| `closure: rebuild_closure` → `try_rebuild_closure` (n=1000 DAG) | 176.0 ms | 188.1 ms | **+6.9 %** (expected: the fail-closed `validate_global` pass is now included) |
+| `closure: build link-by-link` (n=1000) | 890.6 µs | 965.8 µs | +9.5 % (noise-scale, see below) |
+| `closure: build link-by-link, reverse order` | 82.3 ms | 83.9 ms | +1.9 % (noise-scale) |
+| `closure: validate_new_link`, dormant / fresh | 21.7 µs / 115.6 ns | 22.6 µs / 118.6 ns | +5.0 % / +2.7 % (noise-scale) |
+| `closure: is_ancestor`, dormant / fresh | 21.6 µs / 22.5 µs | 22.6 µs / 22.7 µs | +3.4 % / +0.7 % (fresh: p=0.51, not significant) |
+| `meld (n=100 + n=100)` | 18.5 ms | 17.9 ms | −4.0 % (noise: MR 2 does not touch the meld path) |
+
+Reading: the **only structural, expected regression is the closure rebuild**
+(+~7 %), which now budgets the fail-closed `validate_global` pass — the price
+of never marking an incoherent graph fresh. The `add_node`/`get_mut`
+invalidation itself is a single bool store per call (no measurable cost when
+the closure is already dormant); its real cost is *by design*: after
+invalidating a fresh closure, subsequent operations fall back to on-the-fly
+BFS until the next explicit `try_rebuild_closure()`. All other deltas
+(≤ ~10 % on µs-scale benches, and the meld « improvement ») are within
+shared-machine noise at this sample size — re-measure on a dedicated runner
+before drawing performance conclusions.
 
 ## GraphBuilder baseline (phase 2, 2026-12-21)
 
@@ -227,7 +254,7 @@ Findings:
   builder wins by **~57x**; on forward orders (where per-link validation is
   trivial) link-by-link stays ~2.7x faster. That cost is assumed and
   documented; link-by-link remains the default path.
-- `build_with_closure` ≈ builder + one `rebuild_closure()` (~176 ms,
+- `build_with_closure` ≈ builder + one `try_rebuild_closure()` (~176 ms,
   phase-0 baseline) — the opt-in price for O(1) link checks.
 - `validate_new_link` on an eager-closure graph is **~190x faster** than on a
   deferred one (22.8 µs → 119 ns), consistent with phase 0: the closure's
