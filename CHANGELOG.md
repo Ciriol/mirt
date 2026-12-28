@@ -103,6 +103,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   benches). *SemVer note: verification deferred to release time (maintainer
   decision 2026-12-27 — no release planned until an external user appears);
   the CI semver step runs with `continue-on-error` until then.*
+- *(date)* **BREAKING — fail-closed timestamp helpers** (P0 plan, MR 3
+  `agent/fix-p0-date-rng`): `ts_to_local(ts)` now returns
+  `Result<OffsetDateTime, DateError>` and `format_ts_local(ts)` returns
+  `Result<String, DateError>` (feature `dates`). An out-of-range timestamp
+  (e.g. `i64::MIN`/`i64::MAX`) is refused with the new
+  `DateError::InvalidTimestamp { timestamp, source }` instead of silently
+  falling back to the current time, and a formatting failure returns
+  `DateError::Format { source }` instead of an empty string. `DateError`
+  is `#[non_exhaustive]` and exposes the underlying `time` errors through
+  `source()`. **Migration**: handle the `Result` (`?` in fallible
+  contexts, `.unwrap()`/`.expect()` in tests and demos). `format_date`,
+  `local_offset`, `today` and `day_bounds` are unchanged; their UTC
+  fallbacks are audited and tracked as P1 debt. *SemVer note: same
+  deferral as MR 2 (maintainer decision 2026-12-27) — verification at
+  release time; next release from master = 0.18.0.*
 
 ### Fixed
 - *(validation)* **P0 — bidirectional weight validation** (corrective plan
@@ -168,6 +183,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/p0_weight_integrity.rs` (21 tests): the six review probes with
   exact error-variant assertions, atomicity on error, `Clone` non-`Copy`
   weights, deterministic witnesses and bounded-sweep characterization.
+- *(random)* **P0 — PRNG seed collisions removed** (MR 3
+  `agent/fix-p0-date-rng`): the internal xorshift64* generator remapped
+  seeds with `seed | 1`, so every even/odd pair collided — seeds 42 and 43
+  produced identical sequences and identical random DAGs. `Rng::new` now
+  maps distinct nonzero seeds to distinct states; `0` remains aliased to
+  `1` by design (xorshift fixed point at 0 — an alias-free mapping of all
+  `u64` values onto nonzero states is impossible without a fallible API,
+  tracked as P1 debt). **Behavior change**: the sequences of **even**
+  seeds change versus the historical mapping — benchmark inputs generated
+  with seed 42 (`benches/bench.rs`) and any sequence-dependent
+  expectations must be regenerated. The same remapping was fixed in the
+  `cidr` demo example's local PRNG copy (`examples/demos/cidr.rs`).
+  Regression probes: `tests/p0_date_rng.rs` (distinct even/odd pairs,
+  same-seed determinism, zero-alias contract, boundary-seed validity)
+  plus unit tests on the generator states in `src/random.rs`.
 
 ## [0.17.0] — 2026-12-25
 

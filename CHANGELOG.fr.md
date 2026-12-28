@@ -109,6 +109,21 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
   mainteneur 2026-12-27 — pas de release prévue avant l'apparition d'un
   utilisateur externe) ; le step semver CI tourne en `continue-on-error`
   jusqu'à là.*
+- *(date)* **BREAKING — helpers d'horodatage fail-closed** (plan P0, MR 3
+  `agent/fix-p0-date-rng`) : `ts_to_local(ts)` retourne désormais
+  `Result<OffsetDateTime, DateError>` et `format_ts_local(ts)` retourne
+  `Result<String, DateError>` (feature `dates`). Un timestamp hors plage
+  (ex. `i64::MIN`/`i64::MAX`) est refusé avec le nouveau
+  `DateError::InvalidTimestamp { timestamp, source }` au lieu de retomber
+  silencieusement sur l'heure courante, et un échec de formatage retourne
+  `DateError::Format { source }` au lieu d'une chaîne vide. `DateError`
+  est `#[non_exhaustive]` et expose les erreurs `time` sous-jacentes via
+  `source()`. **Migration** : gérer le `Result` (`?` dans les contextes
+  faillibles, `.unwrap()`/`.expect()` dans les tests et démos).
+  `format_date`, `local_offset`, `today` et `day_bounds` sont inchangés ;
+  leurs fallbacks UTC sont audités et tracés en dette P1. *Note SemVer :
+  même différé que la MR 2 (décision mainteneur 2026-12-27) — vérification
+  à la publication ; prochain release depuis master = 0.18.0.*
 
 ### Corrigé
 - *(validation)* **P0 — validation bidirectionnelle des poids** (plan
@@ -181,6 +196,24 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
   avec assertions de variantes d'erreur exactes, atomicité sur erreur,
   poids `Clone` non-`Copy`, témoins déterministes et caractérisation du
   balayage borné.
+- *(random)* **P0 — collisions de graines du PRNG supprimées** (MR 3
+  `agent/fix-p0-date-rng`) : le générateur xorshift64* interne remappait
+  les graines avec `seed | 1`, donc chaque paire pair/impair collisionnait
+  — les graines 42 et 43 produisaient des séquences identiques et des DAG
+  aléatoires identiques. `Rng::new` mappe désormais des graines non nulles
+  distinctes vers des états distincts ; `0` reste aliasé à `1` par design
+  (point fixe de xorshift en 0 — un mapping sans aucun alias de tout
+  `u64` vers les états non nuls est impossible sans API faillible, dette
+  P1). **Changement de comportement** : les séquences des graines
+  **paires** changent par rapport au mapping historique — les inputs de
+  benchmark générés avec la graine 42 (`benches/bench.rs`) et toute
+  attente dépendant des séquences doivent être régénérés. Le même
+  remapping a été corrigé dans la copie locale du PRNG de la démo `cidr`
+  (`examples/demos/cidr.rs`). Probes de régression :
+  `tests/p0_date_rng.rs` (paires pair/impair distinctes, déterminisme
+  même graine, contrat d'alias du zéro, validité aux graines bornes)
+  plus des tests unitaires sur les états du générateur dans
+  `src/random.rs`.
 
 ## [0.17.0] — 2026-12-25
 
