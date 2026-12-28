@@ -192,6 +192,33 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   mutators du trait, sémantique préservée).
 
 ### Corrigé
+- *(random)* **génération aléatoire fail-closed** (note de backlog 119,
+  finding F6, preuve capturée par le lot de revue batch 1) : les ids
+  générés sont `1..=n` via `Ix::from_usize` qui **sature**, donc un `n`
+  au-delà de l'espace d'adressage de `Ix` collapsait silencieusement des
+  nœuds distincts sur l'id max (`add_node` remplace les doublons) pendant
+  que la boucle de génération O(n²) hangait effectivement — observé à
+  97,6 % CPU pendant ≥ 8 min sur `random_multitree::<u16>(70_000, 0.5, 42)`.
+  Les `p` invalides étaient aussi acceptés silencieusement (NaN → graphe
+  sans arêtes, `p <= 0` → aucun lien, `p >= 1` → toutes les paires
+  tentées). Nouvelle API fail-closed : `try_random_multitree` /
+  `try_random_dag` valident `n` contre l'espace d'adressage de `Ix` et `p`
+  contre une valeur finie strictement dans ]0, 1[ **avant** toute
+  génération, et retournent le nouveau `RandomGenError`
+  (`NodeCountExceedsIndexSpace { n, max_id }` /
+  `InvalidProbability { p }`). **Changement de comportement** : les
+  wrappers infaillibles `random_multitree` / `random_dag` (signatures
+  inchangées) paniquent désormais avec un message lisible sur paramètres
+  invalides au lieu de hanger ou de retourner de faux graphes — utiliser
+  les variantes `try_` pour traiter l'erreur. `random_dag` partageait
+  exactement la même classe de bug (même `from_usize` saturant, même
+  boucle O(n²)) et est corrigé dans la même MR. La génération reste en
+  O(n²) : prévue pour tests, fuzzing et démos, garder `n` modeste. Probes
+  phase-0 : `tests/p0_random_failclosed.rs` — 4/5 probes échouaient sur le
+  code non corrigé (2 HANG détectés par watchdog sur `random_multitree` et
+  `random_dag` en `u16` n=70 000, 2 acceptations silencieuses avec les
+  listes de witnesses `(p, arêtes)` complètes dont NaN → 0 arête), 8/8
+  vertes après le fix.
 - *(petgraph-compat, conversion, index)* **ids de nœuds fail-closed**
   (note de backlog 119, finding F5, arbitrage de conception « validateur +
   fail-fast ») : un id signé négatif **wrappait** à l'élargissement
