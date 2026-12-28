@@ -118,7 +118,7 @@ fn bench_new_ops(c: &mut Criterion) {
             }
             let mut w = 0.0f64;
             for id in src.all_ids() {
-                for &c in &src.get(id).expect("node exists").children {
+                for &c in src.get(id).expect("node exists").children() {
                     w = (w * 1.1 + 0.7) % 9.0 - 4.0;
                     g.link_weighted(id, c, w).expect("forward link ok");
                 }
@@ -169,7 +169,7 @@ fn bench_v09_v010(c: &mut Criterion) {
             }
             let mut w = 0.0f64;
             for id in src.all_ids() {
-                for &child in &src.get(id).expect("node exists").children {
+                for &child in src.get(id).expect("node exists").children() {
                     w = (w * 1.1 + 0.7) % 9.0 - 4.0;
                     g.link_weighted(id, child, w).expect("forward link ok");
                 }
@@ -206,7 +206,12 @@ fn bench_v09_v010(c: &mut Criterion) {
                 .take(100)
                 .flat_map(|&id| {
                     g.get(id)
-                        .map(|n| n.children.iter().map(move |&c| (id, c)).collect::<Vec<_>>())
+                        .map(|n| {
+                            n.children()
+                                .iter()
+                                .map(move |&c| (id, c))
+                                .collect::<Vec<_>>()
+                        })
                         .unwrap_or_default()
                 })
                 .collect();
@@ -363,7 +368,7 @@ fn bench_builder(c: &mut Criterion) {
             let mut weighted_edges = Vec::new();
             let mut w = 0.0f64;
             for &id in &nodes {
-                for &child in &g.get(id).expect("node exists").children {
+                for &child in g.get(id).expect("node exists").children() {
                     edges.push((id, child));
                     w = (w * 1.1 + 0.7) % 9.0 - 4.0;
                     weighted_edges.push((id, child, w));
@@ -387,7 +392,7 @@ fn bench_builder(c: &mut Criterion) {
             let nodes = g.all_ids();
             let mut edges = Vec::new();
             for &id in &nodes {
-                for &child in &g.get(id).expect("node exists").children {
+                for &child in g.get(id).expect("node exists").children() {
                     edges.push((id, child));
                 }
             }

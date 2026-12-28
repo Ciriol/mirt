@@ -17,7 +17,7 @@
 #![allow(clippy::unwrap_used)]
 
 use mirt_core::constraints::{Dag, Multitree};
-use mirt_core::model::{Graph, LinkError, Node};
+use mirt_core::model::{Graph, LinkError, Node, NodeData};
 
 fn node(id: i64, name: &str) -> Node {
     Node::new(id, name)
@@ -44,7 +44,9 @@ fn weightless_link_graph() -> Graph<Dag, Node, i32> {
         g.add_node(node(id, &format!("n{id}")));
     }
     g.link_weighted(1, 2, 42).unwrap();
-    g.get_mut(1).unwrap().children.push(3);
+    // weightless link via the public bypass: trait mutator (fields are
+    // private since P1 chantier A1, note 116)
+    g.get_mut(1).unwrap().add_child(3);
     g
 }
 

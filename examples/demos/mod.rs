@@ -110,7 +110,7 @@ pub fn write_svg<C: mirt_core::Constraints>(g: &Graph<C, Node, (), i64>, title: 
         next_x += 1.0;
         let y = margin + g.depth(id) as f64 * v_gap;
         pos.insert(id, (x, y));
-        let mut children: Vec<i64> = g.get(id).unwrap().children.to_vec();
+        let mut children: Vec<i64> = g.get(id).unwrap().children().to_vec();
         children.sort_by_key(|c| g.get(*c).unwrap().to_string());
         children.reverse();
         stack.extend(children);
