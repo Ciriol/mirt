@@ -121,7 +121,8 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
 - Validation/ops: `check_invariants`, `validate_global` (structured
   whole-graph validation, with witnesses), `has_back_edge`/`has_diamond`,
   `topological_order`, `transitive_reduction`, `canonical_hash` /
-  `canonical_hash_fast` / `dfs_sequence_hash`, `random_multitree`,
+  `canonical_hash_fast` / `dfs_sequence_hash`, `random_multitree` /
+  `try_random_multitree` (fail-closed generation params),
   `try_rebuild_closure` (fail-closed incremental transitive closure behind
   the O(1) link checks — validates the graph first, P0 MR 2)
 - Robust import: algorithms are hardened on audited paths against incoherent

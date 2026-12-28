@@ -183,6 +183,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mechanical getter / trait-mutator rewrites, semantics preserved).
 
 ### Fixed
+- *(random)* **fail-closed random generation** (backlog note 119, finding
+  F6, proof captured by the batch review lot 1): generated ids are `1..=n`
+  built with the **saturating** `Ix::from_usize`, so an `n` beyond the id
+  space of `Ix` silently collapsed distinct nodes onto the max id
+  (`add_node` replaces duplicates) while the O(n²) generation loop
+  effectively hung — observed at 97.6 % CPU for ≥ 8 min on
+  `random_multitree::<u16>(70_000, 0.5, 42)`. Invalid `p` was silently
+  accepted too (NaN → edgeless graph, `p <= 0` → no links, `p >= 1` → every
+  pair attempted). New fail-closed API: `try_random_multitree` /
+  `try_random_dag` validate `n` against the id space of `Ix` and `p`
+  against a finite value strictly inside ]0, 1[ **before** generating
+  anything, returning the new `RandomGenError`
+  (`NodeCountExceedsIndexSpace { n, max_id }` /
+  `InvalidProbability { p }`). **Behavior change**: the infallible
+  `random_multitree` / `random_dag` wrappers (signatures unchanged) now
+  panic with a readable message on invalid parameters instead of hanging or
+  returning wrong graphs — use the `try_` variants to handle the error.
+  `random_dag` shared the exact same bug class (same saturating
+  `from_usize`, same O(n²) loop) and is fixed in the same MR. Generation
+  stays O(n²): intended for tests, fuzzing and demos, keep `n` modest.
+  Phase-0 probes: `tests/p0_random_failclosed.rs` — 4/5 probes failed on
+  the unfixed code (2 watchdog-detected hangs on `random_multitree` and
+  `random_dag` in `u16` n=70 000, 2 silent acceptances with the full
+  `(p, edges)` witness lists incl. NaN → 0 edges), 8/8 green after the fix.
 - *(petgraph-compat, conversion, index)* **fail-closed node ids** (backlog
   note 119, finding F5, design arbitrated « validator + fail-fast »): a
   negative signed node id *wrapped* when widened (`-5i64 as usize` is huge),

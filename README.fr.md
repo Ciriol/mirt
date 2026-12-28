@@ -132,7 +132,8 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
 - Validation/ops : `check_invariants`, `validate_global` (validation globale
   structurée, avec témoins), `has_back_edge`/`has_diamond`,
   `topological_order`, `transitive_reduction`, `canonical_hash` /
-  `canonical_hash_fast` / `dfs_sequence_hash`, `random_multitree`,
+  `canonical_hash_fast` / `dfs_sequence_hash`, `random_multitree` /
+  `try_random_multitree` (paramètres de génération fail-closed),
   `try_rebuild_closure` (fermeture transitive incrémentale **fail-closed**
   derrière les checks O(1) — valide le graphe d'abord, P0 MR 2)
 - Import robuste : algorithmes durcis sur les chemins audités contre les
