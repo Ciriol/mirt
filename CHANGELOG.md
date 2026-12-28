@@ -118,6 +118,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fallbacks are audited and tracked as P1 debt. *SemVer note: same
   deferral as MR 2 (maintainer decision 2026-12-27) — verification at
   release time; next release from master = 0.18.0.*
+- *(api)* **BREAKING — `#[non_exhaustive]` API contract markers** (P1 plan,
+  MR P1-1 `agent/chore-p1-non-exhaustive`): `BuildOp`, `ConstraintClass`,
+  `AutoImport`, `RoutedImport` and `ModularityError` are now
+  `#[non_exhaustive]` — the last public enums without the marker (audit: all
+  other public enums already carried it). Downstream code matching on these
+  enums exhaustively must add a wildcard arm; variant construction is
+  unchanged. `DateError` is also re-exported at the crate root
+  (`mirt_core::DateError`, feature `dates`), uniformly with the other error
+  types. One in-repo test match migrated (wildcard arm in `tests/model.rs`).
+  *SemVer note: same deferral as MR 2/MR 3 — verification at release time;
+  rides the open 0.18.0 train (no release planned before an external user
+  appears).*
 
 ### Fixed
 - *(validation)* **P0 — bidirectional weight validation** (corrective plan

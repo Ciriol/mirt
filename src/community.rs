@@ -33,7 +33,11 @@ use crate::random::Rng;
 
 /// Error returned by [`Graph::modularity`] when the partition does not
 /// match the graph's node set exactly.
+///
+/// `#[non_exhaustive]`: new variants may be added in minor releases
+/// (P1 API contract, plan note 111).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum ModularityError<Ix: IndexType = i64> {
     /// Graph nodes missing from the partition.
     #[error("partition is missing graph nodes: {0:?}")]

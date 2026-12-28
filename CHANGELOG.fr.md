@@ -124,6 +124,18 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
   leurs fallbacks UTC sont audités et tracés en dette P1. *Note SemVer :
   même différé que la MR 2 (décision mainteneur 2026-12-27) — vérification
   à la publication ; prochain release depuis master = 0.18.0.*
+- *(api)* **BREAKING — marqueurs de contrat `#[non_exhaustive]`** (plan P1,
+  MR P1-1 `agent/chore-p1-non-exhaustive`) : `BuildOp`, `ConstraintClass`,
+  `AutoImport`, `RoutedImport` et `ModularityError` sont désormais
+  `#[non_exhaustive]` — les derniers enums publics sans le marqueur (audit :
+  tous les autres en portaient déjà). Le code utilisateur qui matche ces
+  enums de façon exhaustive doit ajouter un bras wildcard ; la construction
+  des variantes est inchangée. `DateError` est aussi re-exporté à la racine
+  (`mirt_core::DateError`, feature `dates`), uniformément avec les autres
+  types d'erreur. Un match de test interne migré (bras wildcard dans
+  `tests/model.rs`). *Note SemVer : même différé que MR 2/MR 3 — vérification
+  à la publication ; monte dans le train 0.18.0 ouvert (pas de release
+  planifiée avant l'apparition d'un utilisateur externe).*
 
 ### Corrigé
 - *(validation)* **P0 — validation bidirectionnelle des poids** (plan

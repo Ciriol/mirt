@@ -30,7 +30,11 @@ use crate::validation::ValidationError;
 /// A typed builder operation, accumulated in the builder's journal.
 /// Also the unit of [`GraphBuilder::extend`] for batch imports, and the
 /// future replay basis of the atomic transactions (phase 3).
+///
+/// `#[non_exhaustive]`: new variants may be added in minor releases
+/// (P1 API contract, plan note 111).
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum BuildOp<N, E, Ix: IndexType = i64> {
     /// Declare a node (its id is read from the payload via [`NodeData::id`]).
     AddNode(N),
