@@ -522,10 +522,13 @@ impl PrefixTable {
 pub struct Rng(u64);
 
 impl Rng {
-    /// Create a PRNG from a seed (`0` is remapped to avoid the all-zero
-    /// fixed point).
+    /// Create a PRNG from a seed. `0` is aliased to `1` (all-zero fixed
+    /// point); distinct nonzero seeds map to distinct states — same
+    /// remapping as the library's internal `random` module since the P0
+    /// fix (MR 3 `agent/fix-p0-date-rng`): the historical `seed | 1`
+    /// collided every even/odd pair (e.g. 42 and 43).
     pub fn new(seed: u64) -> Self {
-        Rng(seed | 1)
+        Rng(if seed == 0 { 1 } else { seed })
     }
 
     /// Next raw `u64`.
