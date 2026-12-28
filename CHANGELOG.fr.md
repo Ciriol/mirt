@@ -192,6 +192,18 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   mutators du trait, sémantique préservée).
 
 ### Corrigé
+- *(entropy, shortest_path)* **algos fail-closed** (note de backlog 119,
+  findings F3+F4, MR-2, trouvés par le lot de revue batch 1) :
+  `Graph::in_degree_entropy` ne fait plus underflower `usize` (panic en debug /
+  résultat faux en release) quand des ids de parents pendants — constructibles
+  via les mutators publics `NodeData::add_parent` + `Graph::get_mut` — gonflent
+  la map des degrés entrants au-delà du nombre de nœuds ; les parents pendants
+  sont désormais ignorés (ce ne sont pas des nœuds), ce qui corrige aussi la
+  sémantique de l'histogramme. `ShortestPaths::path_to` ne boucle plus
+  indéfiniment sur une map `pred` cyclique (champs publics) : la marche est
+  bornée par `dist.len()` pas et retourne `None` sur cycle détecté. Probes
+  phase-0 : `tests/p0_algo_panics.rs` — F3 paniquait à `src/entropy.rs:63` et
+  F4 hangait (watchdog 5 s) sur le code non corrigé ; 4/4 vertes après le fix.
 - *(date)* **panics fail-closed** (note de backlog 119, findings F1+F2, trouvés
   par le lot de revue batch 1) : `ts_to_local` / `format_ts_local` ne paniquent
   plus quand la date-heure locale déborde après application de l'offset UTC

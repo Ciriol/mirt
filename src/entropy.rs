@@ -52,14 +52,24 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let mut indeg: HashMap<Ix, usize> = HashMap::new();
         for n in self.nodes().values() {
             for &p in n.parents() {
-                *indeg.entry(p).or_insert(0) += 1;
+                // Fail-closed (MR-2, backlog note 119 F3) : ne compter que les
+                // parents qui sont eux-mêmes des nœuds. Un id parent pendant
+                // (constructible via les mutators publics NodeData::add_parent
+                // + Graph::get_mut) ne doit ni fausser l'histogramme ni faire
+                // underflower `nodes().len() - indeg.len()` plus bas (panic en
+                // debug, résultat faux en release).
+                if self.nodes().contains_key(&p) {
+                    *indeg.entry(p).or_insert(0) += 1;
+                }
             }
         }
         let mut hist: HashMap<usize, usize> = HashMap::new();
         for &d in indeg.values() {
             *hist.entry(d).or_insert(0) += 1;
         }
-        // nodes with in-degree 0 also count toward the histogram
+        // nodes with in-degree 0 also count toward the histogram.
+        // `indeg` ne contient que des nœuds (filtre ci-dessus) → la
+        // soustraction ne peut pas underflower.
         let zeros = self.nodes().len() - indeg.len();
         if zeros > 0 {
             *hist.entry(0).or_insert(0) += zeros;

@@ -31,7 +31,10 @@ pub struct ShortestPaths<Ix: IndexType = i64> {
 
 impl<Ix: IndexType> ShortestPaths<Ix> {
     /// Reconstruct the path `start -> ... -> target` (both inclusive), or
-    /// `None` if `target` is unreachable.
+    /// `None` if `target` is unreachable. Fail-closed (MR-2, backlog note 119
+    /// F4): also `None` when the `pred` chain is cyclic or incoherent —
+    /// `dist`/`pred` are public fields, so the walk is bounded by
+    /// `dist.len()` steps instead of looping forever.
     #[must_use]
     pub fn path_to(&self, start: Ix, target: Ix) -> Option<Vec<Ix>> {
         if target != start && !self.dist.contains_key(&target) {
@@ -39,7 +42,17 @@ impl<Ix: IndexType> ShortestPaths<Ix> {
         }
         let mut path = vec![target];
         let mut cur = target;
+        // Fail-closed (MR-2, backlog note 119 F4) : `dist`/`pred` sont des
+        // champs publics — une map `pred` cyclique est constructible. Borner
+        // la marche par le nombre de nœuds atteints (un chemin simple ne peut
+        // pas être plus long) et retourner `None` sur cycle détecté, au lieu
+        // de boucler indéfiniment.
+        let mut steps = 0usize;
         while cur != start {
+            steps += 1;
+            if steps > self.dist.len() {
+                return None;
+            }
             cur = *self.pred.get(&cur)?;
             path.push(cur);
         }
