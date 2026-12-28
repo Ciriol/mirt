@@ -183,6 +183,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mechanical getter / trait-mutator rewrites, semantics preserved).
 
 ### Fixed
+- *(petgraph-compat, conversion, index)* **fail-closed node ids** (backlog
+  note 119, finding F5, design arbitrated « validator + fail-fast »): a
+  negative signed node id *wrapped* when widened (`-5i64 as usize` is huge),
+  so `NodeIndexable::node_bound()` returned a huge bound and `to_index()` a
+  huge index — node-indexed petgraph algorithms (`tarjan_scc`,
+  `is_cyclic_undirected`, `bellman_ford`, `spfa`, `johnson`,
+  `min_spanning_tree`, matchings, …) panicked deep inside petgraph with an
+  opaque allocation/bounds error, reachable via the public API
+  (`add_node(Node::new(-5, …))` then `petgraph::algo::tarjan_scc(&g)`). The
+  `NodeIndexable` impl now **fails fast with a readable message** on
+  unrepresentable ids (the trait has no error channel: documented contract
+  violation, not a recoverable error), and `node_bound` panics readably when
+  `max_id + 1` overflows `usize`. New public API to handle the violation
+  without panicking: `Graph::check_petgraph_node_ids()` +
+  `PetgraphNodeIdError` (feature `petgraph-compat`, deterministic witness:
+  first offending id in ascending order) and the provided predicate
+  `IndexType::is_representable_as_index()` (usize round-trip:
+  `from_usize(to_usize(self)) == self`; negative ids wrap, oversized ids
+  truncate). **Behavior change**: `from_petgraph` / `project_petgraph` now
+  reject payload ids not representable as petgraph node indices (new
+  `ConversionError::PetgraphNodeId`) — every graph produced by the
+  conversion path satisfies the node-index contract; only kept nodes are
+  checked in projections. `to_petgraph` is unchanged (dense petgraph
+  indices, mirt ids only in payloads/`IdMap`: immune by construction, now
+  documented). Algorithms that never call `node_bound`/`to_index`
+  (`kosaraju_scc`, `toposort`, `dijkstra`, `has_path_connecting`, …) keep
+  working on any ids. Phase-0 probes: `tests/p0_petgraph_node_ids.rs` —
+  3 probes failed on the unfixed code (opaque « capacity overflow » inside
+  petgraph's allocator; `node_bound()` silently returned
+  18446744073709551612), 10/10 green after the fix.
 - *(entropy, shortest_path)* **fail-closed algos** (backlog note 119, findings
   F3+F4, MR-2, found by the batch review lot 1): `Graph::in_degree_entropy`
   no longer underflows `usize` (panic in debug / wrong result in release)

@@ -42,6 +42,7 @@ use crate::builder::{BuildError, GraphBuilder};
 use crate::constraints::{Constraints, GlobalConstraints, Multitree};
 use crate::index::IndexType;
 use crate::model::{Graph, Node, NodeData};
+use crate::petgraph_compat::PetgraphNodeIdError;
 use crate::validation::ValidationError;
 
 /// Bidirectional mapping between petgraph node indices and mirt node ids.
@@ -170,6 +171,14 @@ pub enum ConversionError<Ix: IndexType = i64> {
     /// The source mirt graph did not pass whole-graph validation.
     #[error(transparent)]
     Validation(#[from] ValidationError<Ix>),
+    /// A payload node id is not representable as a `usize` petgraph node
+    /// index (negative signed id, or id too large for the platform): the
+    /// produced mirt graph would fail fast in petgraph node-indexed
+    /// algorithms (finding F5, vault note 119). Rejected at the conversion
+    /// boundary so every graph produced here satisfies the petgraph
+    /// node-index contract.
+    #[error(transparent)]
+    PetgraphNodeId(#[from] PetgraphNodeIdError<Ix>),
 }
 
 /// Result of [`from_petgraph`]: `(mirt graph, id map)` on success.
@@ -186,8 +195,10 @@ pub type PetgraphConversion<N, E, Ix> =
 /// adjacency is cleared and rebuilt from petgraph edges.
 ///
 /// The function is fail-closed: duplicate payload ids, parallel edges,
-/// self-loops, cycles, diamonds forbidden by `C`, and domain-rule violations
-/// return an error instead of a partial graph.
+/// self-loops, cycles, diamonds forbidden by `C`, domain-rule violations,
+/// and payload ids not representable as petgraph node indices (negative or
+/// too large for `usize` — see [`PetgraphNodeIdError`]) return an error
+/// instead of a partial graph.
 ///
 /// # Examples
 ///
@@ -238,6 +249,13 @@ where
 /// output petgraph graph do not update it. Treat petgraph edges as the source
 /// of truth and call `NodeData::clear_links` before reusing such a payload in
 /// another mirt conversion.
+///
+/// This direction is **not** subject to the petgraph node-index contract:
+/// the output uses dense petgraph indices and mirt ids live only in the
+/// payloads and the [`IdMap`] (hash-map keys), so any mirt id — including
+/// negative ones — converts. The contract applies to the mirt graphs
+/// *produced* by [`from_petgraph`] and [`project_petgraph`], which reject
+/// unrepresentable payload ids ([`ConversionError::PetgraphNodeId`]).
 pub fn to_petgraph<C, N, E, Ix>(graph: &Graph<C, N, E, Ix>) -> PetgraphConversion<N, E, Ix>
 where
     C: GlobalConstraints,
@@ -318,8 +336,11 @@ where
 /// endpoint are omitted.
 ///
 /// As in [`from_petgraph`], mirt ids come from [`NodeData::id`], payload
-/// adjacency is rebuilt from petgraph edges, and any constraint violation or
-/// internal parallel edge rejects the whole projection.
+/// adjacency is rebuilt from petgraph edges, and any constraint violation,
+/// internal parallel edge, or kept payload id not representable as a
+/// petgraph node index ([`ConversionError::PetgraphNodeId`]) rejects the
+/// whole projection. Only kept nodes are id-checked: excluded endpoints
+/// never enter the mirt graph.
 pub fn project_petgraph<C, N, E, Ix>(
     graph: &petgraph::Graph<N, E>,
     keep: &[NodeIndex],
@@ -350,6 +371,15 @@ where
             .node_weight(node)
             .ok_or(ConversionError::UnknownNode(node))?;
         let id = payload.id();
+        // Fail-closed on the petgraph node-index contract (F5, note 119): a
+        // payload id that does not survive the usize round-trip (negative,
+        // or too large for the platform) would make the produced graph fail
+        // fast in petgraph node-indexed algorithms — reject it here, at the
+        // conversion boundary. Only kept nodes are checked: excluded
+        // endpoints never enter the mirt graph.
+        if !id.is_representable_as_index() {
+            return Err(PetgraphNodeIdError::UnrepresentableId { id }.into());
+        }
         let mut payload = payload.clone();
         payload.clear_links();
         builder.add_node(payload)?;

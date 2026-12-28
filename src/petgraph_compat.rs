@@ -48,6 +48,19 @@
 //! Caveats (verified by compile + run against petgraph 0.8.3 on 2026-12-26,
 //! see `tests/petgraph_compat.rs`, `tests/undirected.rs` and
 //! `docs/petgraph-compat.md`):
+//! - **Node ids must be representable as `usize` indices** (finding F5,
+//!   vault note 119): a negative signed id *wraps* when widened
+//!   (`-5i64 as usize` is huge) and an id too large for the platform
+//!   *truncates*; node-indexed algorithms then panicked deep inside
+//!   petgraph with an opaque allocation/bounds error. The [`NodeIndexable`]
+//!   impl now **fails fast with a readable message** on such ids (the trait
+//!   has no error channel, so this is a documented contract violation, not
+//!   a recoverable error); validate beforehand with
+//!   [`Graph::check_petgraph_node_ids`] to handle the violation instead of
+//!   panicking. Only representability is checked — ids with holes are fine.
+//!   Algorithms that never call `node_bound`/`to_index` (`kosaraju_scc`,
+//!   `toposort`, `dijkstra`, `has_path_connecting`, …) key their maps by
+//!   node id and keep working on any ids.
 //! - `page_rank`, `k_shortest_path` and a direct `articulation_points(&graph)`
 //!   call allocate by `node_count()` and index by `to_index()`: they require
 //!   **compact ids** (0..n, e.g. after [`Graph::compact_ids`]) and may panic
@@ -132,6 +145,31 @@ pub enum UndirectedError<Ix: IndexType = i64> {
     },
 }
 
+/// Error returned by [`Graph::check_petgraph_node_ids`]: a node id cannot
+/// serve as a petgraph node index.
+///
+/// petgraph's node-indexed algorithms allocate by
+/// [`NodeIndexable::node_bound`] and index by [`NodeIndexable::to_index`];
+/// an id that does not survive the `usize` round-trip wraps or truncates
+/// and makes those algorithms panic deep inside petgraph with an opaque
+/// allocation/bounds error (finding F5, vault note 119).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum PetgraphNodeIdError<Ix: IndexType = i64> {
+    /// The id does not survive the `usize` round-trip
+    /// (`Ix::from_usize(id.to_usize()) != id`, see
+    /// [`IndexType::is_representable_as_index`]): a negative signed id
+    /// (wraps when widened) or an id too large for the platform's `usize`
+    /// (truncates).
+    #[error(
+        "node id {id} is not representable as a usize node index (negative or too large for this platform); petgraph node-indexed algorithms require representable ids — use non-negative ids or compact them"
+    )]
+    UnrepresentableId {
+        /// The offending node id.
+        id: Ix,
+    },
+}
+
 impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Returns a fail-closed undirected view backed by petgraph's
     /// [`UndirectedAdaptor`].
@@ -212,6 +250,60 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                     expected,
                     actual,
                 });
+            }
+        }
+        Ok(())
+    }
+
+    /// Fail-closed check that every node id can serve as a petgraph node
+    /// index: each id must survive the `usize` round-trip
+    /// (`Ix::from_usize(id.to_usize()) == id`, see
+    /// [`IndexType::is_representable_as_index`]).
+    ///
+    /// Negative signed ids **wrap** when widened to `usize` and ids too
+    /// large for the platform **truncate**; petgraph's node-indexed
+    /// algorithms (which allocate by [`NodeIndexable::node_bound`] and index
+    /// by [`NodeIndexable::to_index`]: `tarjan_scc`, `is_cyclic_undirected`,
+    /// `bellman_ford`, `spfa`, `johnson`, `min_spanning_tree`, matchings,
+    /// …) would then panic deep inside petgraph with an opaque
+    /// allocation/bounds error (finding F5, vault note 119). The
+    /// [`NodeIndexable`] impl on `Graph` fails fast with a readable message
+    /// when this check would fail — the trait has no error channel, so this
+    /// validator is the way to *handle* the violation instead of panicking.
+    ///
+    /// Only representability is checked, not compactness: ids with holes
+    /// (e.g. after [`Graph::remove_node`]) pass. Algorithms that
+    /// additionally require compact ids (`page_rank`, `k_shortest_path`,
+    /// direct `articulation_points`) keep their own documented requirement,
+    /// and a representable but very large id still makes node-indexed
+    /// algorithms allocate up to `max_id + 1` slots — the same sharp edge
+    /// as petgraph's own `StableGraph`. Algorithms that never call
+    /// `node_bound`/`to_index` (`kosaraju_scc`, `toposort`, `dijkstra`, …)
+    /// key their maps by node id and work on any ids, representable or not.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PetgraphNodeIdError::UnrepresentableId`] with the first
+    /// offending id in ascending order (deterministic witness).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mirt_core::model::{Graph, Node};
+    ///
+    /// let mut g: Graph = Graph::new();
+    /// g.add_node(Node::new(-5, "neg"));
+    /// assert!(g.check_petgraph_node_ids().is_err());
+    ///
+    /// let mut ok: Graph = Graph::new();
+    /// ok.add_node(Node::new(1, "a"));
+    /// ok.add_node(Node::new(3, "b")); // hole: representable, not compact
+    /// assert!(ok.check_petgraph_node_ids().is_ok());
+    /// ```
+    pub fn check_petgraph_node_ids(&self) -> Result<(), PetgraphNodeIdError<Ix>> {
+        for &id in self.all_ids().iter() {
+            if !id.is_representable_as_index() {
+                return Err(PetgraphNodeIdError::UnrepresentableId { id });
             }
         }
         Ok(())
@@ -468,20 +560,56 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Visitable for Graph<C, N
     }
 }
 
+/// `usize` node index for `id`, or an immediate, readable panic when the id
+/// is not representable (see [`Graph::check_petgraph_node_ids`]).
+///
+/// petgraph's `NodeIndexable` trait has no error channel, so an
+/// unrepresentable id is a **contract violation**: this fail-fast replaces
+/// the opaque deep panic petgraph would otherwise produce (capacity
+/// overflow / out-of-bounds index inside petgraph's own allocations,
+/// finding F5 — vault note 119).
+fn node_index_or_panic<Ix: IndexType>(id: Ix) -> usize {
+    assert!(
+        id.is_representable_as_index(),
+        "mirt petgraph-compat: node id {id} is not representable as a usize node index (negative or too large for this platform); call Graph::check_petgraph_node_ids() to validate beforehand, or use non-negative/compacted ids — petgraph node-indexed algorithms cannot index this id"
+    );
+    id.to_usize()
+}
+
 impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> NodeIndexable for Graph<C, N, E, Ix> {
     /// Upper bound on node indices: `max_id + 1`, not the node count, so the
     /// petgraph contract `to_index(a) < node_bound()` holds with stable ids
     /// and the holes left by `remove_node`.
+    ///
+    /// **Fail-fast contract** (F5, note 119): panics immediately with a
+    /// readable message when a node id is not representable as a `usize`
+    /// index (negative signed id or too large for the platform) — use
+    /// [`Graph::check_petgraph_node_ids`] to handle the violation without
+    /// panicking. Also panics with a readable message when `max_id + 1`
+    /// overflows `usize`. The trait has no error channel, so these panics
+    /// replace the opaque deep allocation/bounds panics petgraph would
+    /// otherwise produce.
     fn node_bound(&self) -> usize {
-        self.nodes()
-            .keys()
-            .map(|k| k.to_usize())
-            .max()
-            .map_or(0, |m| m.saturating_add(1))
+        let max = self.nodes().keys().map(|&id| node_index_or_panic(id)).max();
+        match max {
+            None => 0,
+            Some(m) => match m.checked_add(1) {
+                Some(bound) => bound,
+                None => panic!(
+                    "mirt petgraph-compat: node_bound overflow — largest node index {m} + 1 does not fit in usize; compact the ids (Graph::compact_ids) before running petgraph node-indexed algorithms"
+                ),
+            },
+        }
     }
+
+    /// `usize` index of `id`. Fail-fast: panics with a readable message when
+    /// `id` is not representable (see [`Graph::check_petgraph_node_ids`])
+    /// instead of wrapping silently and letting petgraph panic opaquely
+    /// downstream.
     fn to_index(&self, id: Ix) -> usize {
-        id.to_usize()
+        node_index_or_panic(id)
     }
+
     fn from_index(&self, ix: usize) -> Ix {
         Ix::from_usize(ix)
     }

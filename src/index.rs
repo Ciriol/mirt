@@ -18,6 +18,19 @@ pub trait IndexType: Copy + Default + Eq + Hash + Ord + Debug + Display + 'stati
     fn from_usize(u: usize) -> Self;
     /// Widen an id to `usize`.
     fn to_usize(self) -> usize;
+    /// Returns `true` when this id survives the `usize` round-trip
+    /// (`from_usize(to_usize(self)) == self`), i.e. it can be widened to a
+    /// `usize` and read back unchanged.
+    ///
+    /// Negative signed ids **wrap** when widened (`-1i64 as usize` is huge)
+    /// and ids too large for the platform's `usize` **truncate**; both
+    /// return `false`. petgraph's node-indexed algorithms require
+    /// representable ids — see `Graph::check_petgraph_node_ids` (feature
+    /// `petgraph-compat`), which validates a whole graph against this
+    /// predicate.
+    fn is_representable_as_index(self) -> bool {
+        Self::from_usize(self.to_usize()) == self
+    }
 }
 
 macro_rules! impl_index_type {
@@ -54,5 +67,37 @@ mod tests {
         assert_eq!(u16::from_usize(70_000), u16::MAX); // saturates
         assert_eq!(i64::from_usize(usize::MAX), i64::MAX);
         assert_eq!(u64::from_usize(usize::MAX).to_usize(), usize::MAX);
+    }
+
+    #[test]
+    fn representability_roundtrip() {
+        // Unsigned ids that fit in `usize` on any target round-trip.
+        assert!(0u16.is_representable_as_index());
+        assert!(u16::MAX.is_representable_as_index());
+        assert!(0u32.is_representable_as_index());
+        assert!(u32::MAX.is_representable_as_index());
+        assert!(42usize.is_representable_as_index());
+        assert!(usize::MAX.is_representable_as_index());
+        // Non-negative signed ids that fit in `usize` round-trip.
+        assert!(0i64.is_representable_as_index());
+        assert!(42i32.is_representable_as_index());
+        // Negative signed ids always wrap when widened (from_usize
+        // saturates at MAX, so the round-trip cannot come back equal).
+        assert!(!(-1i16).is_representable_as_index());
+        assert!(!(-1i32).is_representable_as_index());
+        assert!(!(-5i64).is_representable_as_index());
+        assert!(!i64::MIN.is_representable_as_index());
+        // Platform-dependent extremes.
+        #[cfg(target_pointer_width = "64")]
+        {
+            assert!(i64::MAX.is_representable_as_index());
+            assert!(u64::MAX.is_representable_as_index());
+        }
+        #[cfg(target_pointer_width = "32")]
+        {
+            // i64/u64 ids above u32::MAX truncate on 32-bit targets.
+            assert!(!i64::MAX.is_representable_as_index());
+            assert!(!u64::MAX.is_representable_as_index());
+        }
     }
 }

@@ -100,7 +100,11 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   (tri topologique, SCC, accessibilité, dominateurs, export DOT, plus courts
   chemins : dijkstra/astar/bellman-ford/spfa/johnson…) tournent directement
   sur un multitree contraint — [surface vérifiée](docs/petgraph-compat.fr.md)
-  (certains algorithmes requièrent des ids compacts 0..n, cf. `compact_ids()`)
+  (certains algorithmes requièrent des ids compacts 0..n, cf. `compact_ids()` ;
+  les ids de nœuds doivent aussi être représentables comme index `usize` — les
+  ids négatifs wrappent — vérifié fail-closed par
+  `Graph::check_petgraph_node_ids()`, avec fail-fast lisible dans l'impl
+  `NodeIndexable`)
 - **Algorithmes petgraph non orientés** : `Graph::try_undirected()` retourne un
   `UndirectedAdaptor` fail-closed après contrôle des ids compacts `0..n`, de
   la cohérence adjacences/poids et du graphe simple non orienté. Bridges,
