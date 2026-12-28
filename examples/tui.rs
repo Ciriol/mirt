@@ -12,7 +12,7 @@
 //! ```
 
 #![allow(clippy::unwrap_used)] // examples are allowed to unwrap
-
+#![allow(clippy::expect_used)] // dev code (benches/examples): expect allowed — F7, MR-4
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,

@@ -16,7 +16,7 @@
 //! cargo run --example builder_demo
 //! ```
 
-#![allow(clippy::unwrap_used)] // examples are allowed to unwrap
+#![allow(clippy::unwrap_used, clippy::expect_used)] // examples are allowed to unwrap/expect
 
 use mirt_core::builder::GraphBuilder;
 use mirt_core::constraints::{Dag, Multitree};

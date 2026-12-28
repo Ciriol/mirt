@@ -16,7 +16,7 @@
 //! rend vertes. Les probes de préservation passent avant ET après.
 
 #![cfg(feature = "petgraph-compat")]
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};

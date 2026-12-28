@@ -21,7 +21,7 @@
 //!   `k_shortest_path`) and enforced by `try_undirected()` for the view.
 
 #![cfg(all(feature = "petgraph-compat", not(feature = "unchecked")))]
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use mirt_core::constraints::Dag;
 use mirt_core::model::{Graph, Node};

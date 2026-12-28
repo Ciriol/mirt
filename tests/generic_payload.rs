@@ -1,7 +1,7 @@
 //! Integration test: mirt-core as a general-purpose constrained-multitree
 //! library with a user-defined node payload and edge weights (no domain `Node`).
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use mirt_core::Multitree;
 use mirt_core::model::{Graph, NodeData, NodeId};

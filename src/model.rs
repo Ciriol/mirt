@@ -2288,14 +2288,21 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         #[cfg(not(feature = "unchecked"))]
         C::check_link(self, origin, dest)?;
 
-        self.nodes
-            .get_mut(&origin)
-            .expect("origin in graph")
-            .add_child(dest);
-        self.nodes
-            .get_mut(&dest)
-            .expect("dest in graph")
-            .add_parent(origin);
+        // Node existence is guaranteed by the NodeNotFound check above
+        // (always performed, even with `unchecked`) and `check_link` takes
+        // `&self`, so these `get_mut` calls cannot fail. Written with
+        // let-else instead of `expect()` so the crate-wide
+        // `expect_used = "deny"` lint holds (F7, MR-4): the else branches
+        // are unreachable defense-in-depth and return the error instead of
+        // panicking.
+        let Some(origin_node) = self.nodes.get_mut(&origin) else {
+            return Err(LinkError::NodeNotFound(origin));
+        };
+        origin_node.add_child(dest);
+        let Some(dest_node) = self.nodes.get_mut(&dest) else {
+            return Err(LinkError::NodeNotFound(dest));
+        };
+        dest_node.add_parent(origin);
         self.weights.insert((origin, dest), weight);
         // Closure update is also skipped with `unchecked` — it's the dominant
         // cost during build. The closure is NOT rebuilt lazily on first query:
@@ -3651,7 +3658,7 @@ impl<C: Constraints, N: NodeData<Ix> + PartialEq, E: PartialEq, Ix: IndexType> G
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod hardening_tests {
     use super::*;
 
@@ -3797,7 +3804,7 @@ mod hardening_tests {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod generations_and_dot_tests {
     use super::*;
     use crate::constraints::Dag;
@@ -4013,7 +4020,7 @@ mod generations_and_dot_tests {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod meld_tests {
     use super::*;
 
@@ -4082,7 +4089,7 @@ mod meld_tests {
 }
 
 #[cfg(all(test, feature = "unchecked"))]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod unchecked_tests {
     use super::*;
 
@@ -4131,7 +4138,7 @@ mod unchecked_tests {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod lot_b_regression_tests {
     //! Regression tests for code-scanning audit lot B (alerts #2, #1/#14, #9,
     //! #7, #10, #11, #12): incoherent graphs (hand-crafted or deserialized
@@ -4403,7 +4410,7 @@ mod lot_b_regression_tests {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod lot_c_tests {
     //! Regression tests for code-scanning audit lot C (alerts #4, #6).
     use super::*;
@@ -4481,7 +4488,7 @@ mod lot_c_tests {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod closure_characterization_tests {
     //! Characterization tests for the incremental transitive closure
     //! (`desc` / `anc` / `closure_valid`) — phase 0 of the builder /
@@ -4810,7 +4817,7 @@ mod closure_characterization_tests {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod try_compact_ids_tests {
     //! Unit tests for `try_compact_ids` (phase 3): the orphan-weight case is
     //! not constructible through the public API (weights are private and
@@ -4901,7 +4908,7 @@ mod try_compact_ids_tests {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod p1_fallible_variant_tests {
     //! Crate-internal probes for the P1 MR 3 fail-closed variants
     //! (`try_filter` / `try_transitive_reduction`): fixtures that the public

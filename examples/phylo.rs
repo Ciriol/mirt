@@ -11,7 +11,7 @@
 //! cargo run --example phylo
 //! ```
 
-#![allow(clippy::unwrap_used)] // examples are allowed to unwrap
+#![allow(clippy::unwrap_used, clippy::expect_used)] // examples are allowed to unwrap/expect
 
 use mirt_core::model::{Graph, Node};
 use mirt_core::{Dag, Multitree};

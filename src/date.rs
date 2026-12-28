@@ -323,7 +323,7 @@ pub fn parse_date_flexible(s: &str) -> Option<DateRange> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod fallible_tests {
     use super::*;
 
@@ -383,7 +383,7 @@ mod fallible_tests {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod range_tests {
     use super::*;
 

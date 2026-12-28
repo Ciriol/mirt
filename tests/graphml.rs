@@ -1,7 +1,7 @@
 //! Integration tests for the GraphML reader (issue #42, phase 5).
 
 #![cfg(all(feature = "graphml", not(feature = "unchecked")))]
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use mirt_core::GraphMlError;
 use mirt_core::constraints::Multitree;

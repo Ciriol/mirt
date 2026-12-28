@@ -310,7 +310,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> GraphBuilder<C, N, E, Ix
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     //! Unit tests: fail-closed behavior, error attribution, closure policy.
     //! `closure_fresh` is pub(crate), which makes the closure policy

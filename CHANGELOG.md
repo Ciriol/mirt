@@ -183,6 +183,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mechanical getter / trait-mutator rewrites, semantics preserved).
 
 ### Fixed
+- *(lint, model, sort)* **`expect_used = "deny"` — no `expect()` outside dev
+  code** (backlog note 119, finding F7 — the lint gap left by
+  `unwrap_used = "deny"`): `[lints.clippy]` now denies `clippy::expect_used`
+  crate-wide. The 4 production `expect()` sites are converted to panic-free
+  equivalents with their invariants documented — **no behavior change on any
+  reachable input**: `Graph::link_weighted` expected `origin`/`dest` to be in
+  the node map on `get_mut` calls whose existence is already guaranteed by
+  the `NodeNotFound` check at the top of the function (always performed, even
+  with `unchecked`) — now `let-else` returns of that same error as
+  unreachable defense-in-depth; `natural_cmp` (sort) expected a first char on
+  `split_chunks` output, which never emits empty chunks (transitions at
+  strictly increasing char indices + `start < s.len()` guard) — now
+  `is_some_and`, with new unit tests pinning both the ordering semantics and
+  the never-empty-chunk invariant (also closes the « sort.rs has no unit
+  tests » gap, C3, for this module). Dev code (test modules, `tests/`,
+  benches, examples) carries explicit `allow(clippy::expect_used)`, mirroring
+  the `unwrap_used` pattern. Phase-0 record: with `-W clippy::expect_used`
+  the unfixed code fired **140 times** (4 in production `src/`, the rest in
+  dev code); after the fix, clippy ×3 configs is clean with the lint denied,
+  and a positive control (temporarily removing one test file's allow) makes
+  clippy fail on that file's `expect` — the lint genuinely bites.
 - *(random)* **fail-closed random generation** (backlog note 119, finding
   F6, proof captured by the batch review lot 1): generated ids are `1..=n`
   built with the **saturating** `Ix::from_usize`, so an `n` beyond the id

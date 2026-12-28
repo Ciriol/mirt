@@ -14,7 +14,7 @@
 //! propagation probes (Cycle / NodeNotFound on crate-internal fixtures)
 //! live in `src/model.rs` unit tests (`p1_fallible_variant_tests`).
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use mirt_core::constraints::{Dag, Multitree};
 use mirt_core::model::{Graph, LinkError, Node, NodeData};

@@ -8,13 +8,19 @@ use std::cmp::Ordering;
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     let av: Vec<&str> = split_chunks(a);
     let bv: Vec<&str> = split_chunks(b);
+    // `split_chunks` never emits an empty chunk (transitions happen at
+    // strictly increasing char indices and the final push is guarded by
+    // `start < s.len()`), so the first char always exists. `is_some_and`
+    // keeps that invariant panic-free instead of `expect("non-empty chunk")`
+    // (F7, MR-4 — crate-wide `expect_used = "deny"`); on the unreachable
+    // empty-chunk case it classifies as non-digit instead of panicking.
     let an: Vec<bool> = av
         .iter()
-        .map(|c| c.chars().next().expect("non-empty chunk").is_ascii_digit())
+        .map(|c| c.chars().next().is_some_and(|ch| ch.is_ascii_digit()))
         .collect();
     let bn: Vec<bool> = bv
         .iter()
-        .map(|c| c.chars().next().expect("non-empty chunk").is_ascii_digit())
+        .map(|c| c.chars().next().is_some_and(|ch| ch.is_ascii_digit()))
         .collect();
     for i in 0..av.len().min(bv.len()) {
         match (an[i], bn[i]) {
@@ -58,6 +64,7 @@ fn split_chunks(s: &str) -> Vec<&str> {
     }
     out
 }
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 /// Children ordering mode used by `Graph::sort_children`.
@@ -68,4 +75,61 @@ pub enum SortMode {
     Id,
     /// Inactive first, then in progress, then completed (status sort).
     Status,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Invariant guarding the `is_some_and` in `natural_cmp` (F7, MR-4):
+    /// transitions happen at strictly increasing char indices and the final
+    /// push is guarded by `start < s.len()`, so no input — including empty,
+    /// unicode or emoji — ever yields an empty chunk.
+    #[test]
+    fn split_chunks_never_emits_empty_chunks() {
+        for s in [
+            "",
+            "a",
+            "1",
+            "0",
+            "ab",
+            "a1",
+            "1a",
+            "a1b2",
+            "007",
+            "x0y",
+            "123abc456",
+            "é1è2",
+            "a😀1b",
+            "  42  ",
+        ] {
+            for chunk in split_chunks(s) {
+                assert!(!chunk.is_empty(), "empty chunk emitted from {s:?}");
+            }
+        }
+    }
+
+    /// Behavior guard for the `expect` → `is_some_and` refactor (F7, MR-4):
+    /// ordering semantics must be unchanged on every reachable input.
+    #[test]
+    fn natural_cmp_semantics_unchanged() {
+        // digit runs compare numerically (trimmed length, then lexicographic)
+        assert_eq!(natural_cmp("a2", "a10"), Ordering::Less);
+        assert_eq!(natural_cmp("a10", "a2"), Ordering::Greater);
+        assert_eq!(natural_cmp("a1b2", "a1b10"), Ordering::Less);
+        assert_eq!(natural_cmp("é2", "é10"), Ordering::Less);
+        // numbers sort before text
+        assert_eq!(natural_cmp("1a", "a1"), Ordering::Less);
+        assert_eq!(natural_cmp("a1", "1a"), Ordering::Greater);
+        // text runs compare lexicographically
+        assert_eq!(natural_cmp("b", "a"), Ordering::Greater);
+        // leading zeros are ignored (trimmed comparison)
+        assert_eq!(natural_cmp("a07", "a7"), Ordering::Equal);
+        // fewer chunks first on a shared prefix
+        assert_eq!(natural_cmp("a", "a1"), Ordering::Less);
+        // empty inputs
+        assert_eq!(natural_cmp("", ""), Ordering::Equal);
+        assert_eq!(natural_cmp("", "a"), Ordering::Less);
+        assert_eq!(natural_cmp("a1", "a1"), Ordering::Equal);
+    }
 }

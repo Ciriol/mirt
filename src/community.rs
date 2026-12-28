@@ -426,6 +426,7 @@ fn relabel_partition<Ix: IndexType>(label: HashMap<Ix, usize>, ids: &[Ix]) -> Ha
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used)] // test code may expect (F7, MR-4)
 mod tests {
     use super::*;
     use crate::constraints::Dag;

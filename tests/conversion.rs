@@ -1,7 +1,7 @@
 //! Integration tests for mapped petgraph/mirt conversions and projections.
 
 #![cfg(feature = "petgraph-compat")]
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use petgraph::graph::NodeIndex;
 use petgraph::visit::EdgeRef;

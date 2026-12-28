@@ -8,7 +8,7 @@
 //! carry weights). Most tests are feature-independent; only the property
 //! test that relies on `link()` rejections is gated on `not(unchecked)`.
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use mirt_core::{Dag, DateRooted, Graph, Multitree, Node, NodeData, ValidationError};
 

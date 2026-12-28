@@ -7,7 +7,7 @@
 //! the `parents()` / `children()` getters), `get_mut` is doc-deprecated,
 //! `add_node` remains the documented low-level path.
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use mirt_core::ValidationError;
 use mirt_core::constraints::Dag;

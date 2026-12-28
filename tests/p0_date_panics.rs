@@ -9,7 +9,7 @@
 //! → `Err(DateError::…)` (fail-closed), nominal input → `Ok`.
 
 #![cfg(feature = "dates")]
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use mirt_core::date::{Date, DateError, day_bounds, format_ts_local, ts_to_local, ymd};
 use std::panic::catch_unwind;

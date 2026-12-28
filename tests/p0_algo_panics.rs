@@ -8,7 +8,7 @@
 //! détecté par watchdog) ; le fix de cette même MR les rend vertes. Les
 //! probes de préservation passent avant ET après.
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use mirt_core::model::{Graph, Node, NodeData};
 use mirt_core::shortest_path::ShortestPaths;
