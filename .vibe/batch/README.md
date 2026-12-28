@@ -141,3 +141,65 @@ Note : en mode `write`, le worktree est créé depuis `origin/master` — le kit
 - Coût non plafonné → vérifier que le modèle a des prix dans `.vibe/config.toml`.
 - Nettoyer les worktrees : `git worktree list` puis `git worktree remove <path>` ;
   supprimer les branches `agent/batch-*` devient utile après merge.
+
+## Version de Vibe requise
+
+Les runs réels exigent un vibe récent avec les flags headless batch
+(`--prompt-file`, `--max-price`, `--max-turns`, `--time-limit`, `--output-dir`,
+`--approval-policy`, `--model`, `--trust`) — **testé avec vibe 3.2.9**.
+`run-batch.sh` vérifie ces flags au lancement et refuse de tourner sinon.
+Le `--dry-run` fonctionne sans vibe installé.
+
+## Codes de sortie
+
+- `run-one.sh` : code de sortie réel de la tâche (255 mappé sur 254 pour ne pas
+  stopper xargs ; une fuite de clé force 1).
+- `run-batch.sh` : **0 si toutes les tâches ont réussi** (summary présent,
+  `exit_code == 0`, pas de `KEY-LEAK`) ; **1 sinon** (tâche en échec, summary
+  manquant, fuite de clé, ou xargs en erreur). Le tableau `last-summary.md`
+  détaille chaque tâche.
+
+## Modèle de menace (lecture honnête)
+
+Ce qui est **prévenu** : écriture via `write_file`/`edit` bloquée par la
+whitelist du profil reviewer (constaté en run réel : `Tool call denied:
+file_system.write_file`) ; worktree isolé en mode `write` ; plafonds
+coût/temps/tours ; aucun push/PR/merge automatique.
+
+Ce qui est **détecté après coup** : modification du working tree en readonly
+(garde git) ; **présence de la clé API dans les artefacts du run** (scan
+`grep -rF` → guard `KEY-LEAK` + échec global) ; warnings de config vibe dans
+stderr (champ `config_warnings` du summary).
+
+**Risque résiduel assumé** : `bash` reste disponible au reviewer (cargo, rg…)
+et tourne en auto-approve avec `MISTRAL_API_KEY` dans l'environnement hérité —
+une instruction malveillante dans du code examiné pourrait tenter une
+exfiltration. La sandbox réseau (`bwrap --unshare-net`) est **incompatible**
+avec les appels API du modèle (même process). Recommandations : utiliser une
+**clé API dédiée** au batch (révocable séparément), la **révoquer/régénérer**
+si une alerte KEY-LEAK survient, et ne pas faire reviewer du **code non fiable**
+sans conteneur/VM dédiée. GitHub **secret scanning + push protection** sont
+déjà activés sur ce repo (vérifié via API le 2026-12-28).
+
+## Couche anti-fuite de secrets (prek + betterleaks + CI)
+
+- **Hook local** : `.pre-commit-config.yaml` (compatible prek et pre-commit)
+  référence le hook officiel `betterleaks-system` (rev `v2.0.3`) — scanne les
+  fichiers stagés. Activation : `prek install` (requiert le binaire
+  `betterleaks` dans le PATH).
+- **Côté serveur (garantie « tout ce qui est push »)** : job `secrets-scan` de
+  `.github/workflows/tooling.yml` — scan de **tout l'historique git**
+  (`betterleaks git`) sur chaque push et PR, betterleaks épinglé (v2.0.3).
+- **GitHub** : secret scanning + push protection déjà activés sur le repo
+  (vérifié via API le 2026-12-28) ; validity checks et détection « non-provider
+  patterns » désactivés (durcissement optionnel dans Settings → Advanced
+  Security).
+- **Sorties d'agents batch** : scan de fuite de clé intégré à `run-one.sh`
+  (voir Modèle de menace) — complément des scanners git, qui ne voient pas les
+  artefacts de run hors repo.
+- **Chiffrement au repos** : `sops` + `age` sont installés sur la machine ;
+  le fichier `~/.secrets/mistral-api.env` peut être chiffré avec sops
+  (support dans `load_api_key` à ajouter si souhaité).
+- **Tests du kit** : `.vibe/batch/tests/test-kit.sh` (shim vibe, sans API) —
+  chemin nominal, échec de tâche, détection de fuite de clé, dry-run sans vibe.
+  Exécuté en CI (job `batch-kit-tests`) et localement.
