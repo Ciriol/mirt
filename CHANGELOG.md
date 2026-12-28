@@ -183,6 +183,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mechanical getter / trait-mutator rewrites, semantics preserved).
 
 ### Fixed
+- *(entropy, shortest_path)* **fail-closed algos** (backlog note 119, findings
+  F3+F4, MR-2, found by the batch review lot 1): `Graph::in_degree_entropy`
+  no longer underflows `usize` (panic in debug / wrong result in release)
+  when dangling parent ids — constructible via the public `NodeData::add_parent`
+  mutators + `Graph::get_mut` — inflate the in-degree map beyond the node
+  count; dangling parents are now ignored (they are not nodes), which also
+  keeps the histogram semantically correct. `ShortestPaths::path_to` no longer
+  loops forever on a cyclic `pred` map (public fields): the walk is bounded by
+  `dist.len()` steps and returns `None` on a detected cycle. Phase-0 probes:
+  `tests/p0_algo_panics.rs` — F3 panicked at `src/entropy.rs:63` and F4 hung
+  (5 s watchdog) on the unfixed code; 4/4 green after the fix.
 - *(date)* **fail-closed panics** (backlog note 119, findings F1+F2, found by
   the batch review lot 1): `ts_to_local` / `format_ts_local` no longer panic
   when the local date-time overflows once the UTC offset is applied (e.g.
