@@ -94,7 +94,7 @@ pub use model::{
     TopologicalSortsError, UnionError, classify_raw_structure,
 };
 #[cfg(feature = "petgraph-compat")]
-pub use petgraph_compat::{CompactedUndirected, UndirectedError};
+pub use petgraph_compat::{CompactedUndirected, PetgraphNodeIdError, UndirectedError};
 pub use shortest_path::ShortestPaths;
 pub use transaction::{GraphTransaction, TxError};
 pub use validation::ValidationError;

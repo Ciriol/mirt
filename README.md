@@ -94,7 +94,10 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   dominators, DOT export, shortest paths: dijkstra/astar/bellman-ford/spfa/
   johnson…) run directly on a constrained multitree —
   [verified surface](docs/petgraph-compat.md) (some algorithms require compact
-  ids 0..n, cf. `compact_ids()`)
+  ids 0..n, cf. `compact_ids()`; node ids must also be representable as
+  `usize` indices — negative ids wrap — checked fail-closed by
+  `Graph::check_petgraph_node_ids()`, with a readable fail-fast in the
+  `NodeIndexable` impl)
 - **Undirected petgraph algorithms**: `Graph::try_undirected()` returns a
   fail-closed `UndirectedAdaptor` after checking compact ids `0..n`, coherent
   adjacency/weights and a simple undirected graph. Bridges, matchings,

@@ -201,6 +201,36 @@ mirt** — les `HashMap` internes de petgraph ne sont pas triées.
 `Outgoing`, chaque moitié suivant l'ordre ci-dessus. Contrepartie exécutable :
 `iterator_order_contract_canonical` dans `tests/petgraph_compat.rs`.
 
+## Les ids de nœuds doivent être représentables comme index `usize` (F5, 2026-12-28)
+
+Un id signé négatif **wrappe** à l'élargissement (`-5i64 as usize` est énorme)
+et un id trop grand pour la plateforme **tronque** : les algorithmes indexés
+par nœud (`tarjan_scc`, `is_cyclic_undirected`, `bellman_ford`, `spfa`,
+`johnson`, `min_spanning_tree`, matchings, …) allouent par `node_bound()` et
+indexent par `to_index()`, et paniquaient au fond de petgraph avec une erreur
+d'allocation/bounds opaque — atteignable via l'API publique
+(`add_node(Node::new(-5, …))` puis `tarjan_scc(&g)`).
+
+Depuis le fix F5 (note de backlog 119, arbitrage « validateur + fail-fast ») :
+
+- l'impl `NodeIndexable` **échoue immédiatement avec un message lisible** sur
+  les ids non représentables — le trait n'a pas de canal d'erreur, c'est une
+  violation de contrat documentée, pas une erreur récupérable ;
+- `Graph::check_petgraph_node_ids()` (+ `PetgraphNodeIdError`) valide tout le
+  graphe en amont, avec un witness déterministe (premier id fautif en ordre
+  croissant), pour *traiter* la violation au lieu de paniquer ;
+- `IndexType::is_representable_as_index()` est le prédicat round-trip
+  sous-jacent (`from_usize(to_usize(self)) == self`) ;
+- `node_bound()` panique aussi lisiblement quand `max_id + 1` déborde `usize`.
+
+Seule la **représentabilité** est vérifiée ici — les ids à trous sont acceptés
+(voir la section ids compacts ci-dessous pour l'exigence plus stricte de
+certains algorithmes). Les algorithmes qui n'appellent jamais
+`node_bound`/`to_index` (`kosaraju_scc`, `toposort`, `dijkstra`,
+`has_path_connecting`, …) cléent leurs maps par id de nœud et continuent de
+fonctionner sur tous les ids. Probes phase-0 :
+`tests/p0_petgraph_node_ids.rs`.
+
 ## Requiert des ids compacts (0..n) — piège sur `&Graph` direct
 
 `page_rank`, `k_shortest_path` et un appel direct
@@ -265,7 +295,12 @@ Le module `conversion` complète les traits visiteur pour les
   d'origine.
 - La construction est fail-closed : arêtes parallèles internes, violations de
   contraintes et liens d'adjacence sans poids sont refusés plutôt que perdus
-  silencieusement.
+  silencieusement. Les ids de payload non représentables comme index de nœud
+  petgraph (négatifs ou trop grands pour `usize`) sont refusés par
+  `from_petgraph`/`project_petgraph` (`ConversionError::PetgraphNodeId`,
+  seuls les nœuds gardés sont vérifiés dans les projections) ;
+  `to_petgraph` n'est pas concerné (indices de sortie denses, ids mirt
+  uniquement dans les payloads/`IdMap`).
 - `petgraph::StableGraph` n'est pas encore couvert. Mappings et projections
   sont des instantanés à reconstruire après changement d'IDs ou du graphe
   source.

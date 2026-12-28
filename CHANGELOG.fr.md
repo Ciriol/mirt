@@ -192,6 +192,39 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   mutators du trait, sémantique préservée).
 
 ### Corrigé
+- *(petgraph-compat, conversion, index)* **ids de nœuds fail-closed**
+  (note de backlog 119, finding F5, arbitrage de conception « validateur +
+  fail-fast ») : un id signé négatif **wrappait** à l'élargissement
+  (`-5i64 as usize` est énorme), donc `NodeIndexable::node_bound()` renvoyait
+  une borne énorme et `to_index()` un index énorme — les algorithmes petgraph
+  **indexés par nœud** (`tarjan_scc`, `is_cyclic_undirected`, `bellman_ford`,
+  `spfa`, `johnson`, `min_spanning_tree`, matchings, …) paniquaient au fond de
+  petgraph avec une erreur d'allocation/bounds opaque, atteignable via l'API
+  publique (`add_node(Node::new(-5, …))` puis
+  `petgraph::algo::tarjan_scc(&g)`). L'impl `NodeIndexable` **échoue désormais
+  immédiatement avec un message lisible** sur les ids non représentables (le
+  trait n'a pas de canal d'erreur : violation de contrat documentée, pas une
+  erreur récupérable), et `node_bound` panique lisiblement quand
+  `max_id + 1` déborde `usize`. Nouvelle API publique pour traiter la
+  violation sans paniquer : `Graph::check_petgraph_node_ids()` +
+  `PetgraphNodeIdError` (feature `petgraph-compat`, witness déterministe :
+  premier id fautif en ordre croissant) et le prédicat fourni
+  `IndexType::is_representable_as_index()` (round-trip `usize` :
+  `from_usize(to_usize(self)) == self` ; les ids négatifs wrappent, les ids
+  trop grands pour la plateforme tronquent). **Changement de comportement** :
+  `from_petgraph` / `project_petgraph` rejettent désormais les ids de payload
+  non représentables comme index de nœud petgraph (nouvelle variante
+  `ConversionError::PetgraphNodeId`) — tout graphe produit par le chemin de
+  conversion satisfait le contrat d'indexation ; seules les nœuds gardés sont
+  vérifiés dans les projections. `to_petgraph` est inchangé (indices petgraph
+  denses, ids mirt uniquement dans les payloads/`IdMap` : immunisé par
+  construction, désormais documenté). Les algorithmes qui n'appellent jamais
+  `node_bound`/`to_index` (`kosaraju_scc`, `toposort`, `dijkstra`,
+  `has_path_connecting`, …) continuent de fonctionner sur tous les ids.
+  Probes phase-0 : `tests/p0_petgraph_node_ids.rs` — 3 probes échouaient sur
+  le code non corrigé (« capacity overflow » opaque dans l'allocateur de
+  petgraph ; `node_bound()` renvoyait silencieusement 18446744073709551612),
+  10/10 vertes après le fix.
 - *(entropy, shortest_path)* **algos fail-closed** (note de backlog 119,
   findings F3+F4, MR-2, trouvés par le lot de revue batch 1) :
   `Graph::in_degree_entropy` ne fait plus underflower `usize` (panic en debug /

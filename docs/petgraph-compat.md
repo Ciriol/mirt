@@ -192,6 +192,34 @@ own internal `HashMap`s are not sorted. Petgraph's `UndirectedAdaptor` chains
 above. Executable counterpart: `iterator_order_contract_canonical` in
 `tests/petgraph_compat.rs`.
 
+## Node ids must be representable as `usize` indices (F5, 2026-12-28)
+
+A negative signed id **wraps** when widened (`-5i64 as usize` is huge) and an
+id too large for the platform **truncates**: node-indexed algorithms
+(`tarjan_scc`, `is_cyclic_undirected`, `bellman_ford`, `spfa`, `johnson`,
+`min_spanning_tree`, matchings, …) allocate by `node_bound()` and index by
+`to_index()`, and used to panic deep inside petgraph with an opaque
+allocation/bounds error — reachable via the public API
+(`add_node(Node::new(-5, …))` then `tarjan_scc(&g)`).
+
+Since the F5 fix (backlog note 119, design « validator + fail-fast »):
+
+- the `NodeIndexable` impl **fails fast with a readable message** on
+  unrepresentable ids — the trait has no error channel, so this is a
+  documented contract violation, not a recoverable error;
+- `Graph::check_petgraph_node_ids()` (+ `PetgraphNodeIdError`) validates a
+  whole graph beforehand, with a deterministic witness (first offending id in
+  ascending order), so the violation can be *handled* instead of panicking;
+- `IndexType::is_representable_as_index()` is the underlying round-trip
+  predicate (`from_usize(to_usize(self)) == self`);
+- `node_bound()` also panics readably when `max_id + 1` overflows `usize`.
+
+Only **representability** is checked here — ids with holes are fine (see the
+compact-ids section below for the stricter requirement of some algorithms).
+Algorithms that never call `node_bound`/`to_index` (`kosaraju_scc`,
+`toposort`, `dijkstra`, `has_path_connecting`, …) key their maps by node id
+and keep working on any ids. Phase-0 probes: `tests/p0_petgraph_node_ids.rs`.
+
 ## Requires compact ids (0..n) — sharp edge on direct `&Graph`
 
 `page_rank`, `k_shortest_path` and a direct `articulation_points(&graph)` call
@@ -250,6 +278,11 @@ The `conversion` module complements the visit-trait surface for owned
   `BoundaryEdge` values, preserving their original endpoints and weights.
 - Construction is fail-closed. Internal parallel edges, constraint violations
   and adjacency links without weights are rejected rather than silently lost.
+  Payload ids not representable as petgraph node indices (negative or too
+  large for `usize`) are rejected by `from_petgraph`/`project_petgraph`
+  (`ConversionError::PetgraphNodeId`, only kept nodes are checked in
+  projections); `to_petgraph` is unaffected (dense output indices, mirt ids
+  only in payloads/`IdMap`).
 - `petgraph::StableGraph` is not covered yet. Mappings and projections are
   snapshots and must be rebuilt after id-changing operations or source edits.
 
