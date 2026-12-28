@@ -18,7 +18,7 @@
 //! validation under `unchecked`) and the date helpers do not depend on
 //! constraint validation.
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use mirt_core::random::random_dag;
 

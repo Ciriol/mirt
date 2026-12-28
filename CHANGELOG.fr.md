@@ -192,6 +192,29 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   mutators du trait, sémantique préservée).
 
 ### Corrigé
+- *(lint, model, sort)* **`expect_used = "deny"` — plus aucun `expect()` hors
+  code de dev** (note de backlog 119, finding F7 — le trou de lint laissé par
+  `unwrap_used = "deny"`) : `[lints.clippy]` interdit désormais
+  `clippy::expect_used` à l'échelle de la crate. Les 4 sites `expect()` en
+  production sont convertis en équivalents sans panic, invariants documentés
+  — **aucun changement de comportement sur les chemins atteignables** :
+  `Graph::link_weighted` attendait `origin`/`dest` dans la map de nœuds sur
+  des `get_mut` dont l'existence est déjà garantie par le check `NodeNotFound`
+  en tête de fonction (toujours effectué, même avec `unchecked`) — désormais
+  des `let-else` retournant cette même erreur en défense en profondeur
+  inatteignable ; `natural_cmp` (sort) attendait un premier caractère sur la
+  sortie de `split_chunks`, qui n'émet jamais de chunk vide (transitions à
+  indices de caractères strictement croissants + garde `start < s.len()`) —
+  désormais `is_some_and`, avec de nouveaux tests unitaires qui figent la
+  sémantique d'ordonnancement et l'invariant « jamais de chunk vide » (au
+  passage, ça ferme le gap « sort.rs sans tests unitaires », C3, pour ce
+  module). Le code de dev (modules de test, `tests/`, benches, examples)
+  porte des `allow(clippy::expect_used)` explicites, sur le modèle de
+  `unwrap_used`. Record phase-0 : avec `-W clippy::expect_used`, le code non
+  corrigé déclenchait **140 fois** (4 en production `src/`, le reste en code
+  de dev) ; après le fix, clippy ×3 configs est propre avec le lint denied,
+  et un positive control (retrait temporaire de l'allow d'un fichier de test)
+  fait échouer clippy sur le `expect` de ce fichier — le lint mord vraiment.
 - *(random)* **génération aléatoire fail-closed** (note de backlog 119,
   finding F6, preuve capturée par le lot de revue batch 1) : les ids
   générés sont `1..=n` via `Ix::from_usize` qui **sature**, donc un `n`

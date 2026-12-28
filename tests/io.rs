@@ -1,7 +1,7 @@
 //! Integration tests for the `node-link-json` reader (issue #42, phase 5).
 
 #![cfg(all(feature = "node-link-json", not(feature = "unchecked")))]
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use mirt_core::NodeLinkError;
 use mirt_core::constraints::{Dag, Multitree};

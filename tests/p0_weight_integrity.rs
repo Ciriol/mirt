@@ -6,7 +6,7 @@
 //! (phase 0 of the plan: 10 of 11 probes failed on `master` 47f55be), then
 //! kept green by the MR 1 corrections, with exact error-variant assertions.
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[cfg(feature = "node-link-json")]
 use mirt_core::NodeLinkError;

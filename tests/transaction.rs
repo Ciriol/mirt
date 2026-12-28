@@ -4,7 +4,7 @@
 //! regression. Tests that rely on `link()` validation are gated on
 //! `not(unchecked)`, like the other integration tests of the crate.
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use mirt_core::{Dag, Graph, GraphBuilder, Node, NodeData, TxError, ValidationError};
 #[cfg(not(feature = "unchecked"))]

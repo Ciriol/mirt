@@ -4,7 +4,7 @@
 //! test that compares against link-by-link construction, gated on
 //! `not(unchecked)` like the other integration tests of the crate.
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use mirt_core::{
     BuildError, BuildOp, Dag, DateRooted, Graph, GraphBuilder, Multitree, Node, ValidationError,

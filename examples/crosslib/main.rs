@@ -44,7 +44,7 @@
 //! the checksums agree.
 
 #![allow(clippy::unwrap_used)] // benchmark harness: examples may unwrap
-
+#![allow(clippy::expect_used)] // dev code (benches/examples): expect allowed — F7, MR-4
 use mirt_core::builder::GraphBuilder;
 use mirt_core::constraints::Dag;
 use mirt_core::model::{Graph, Node};

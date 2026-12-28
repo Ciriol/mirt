@@ -273,7 +273,7 @@ fn generate_dag<Ix: IndexType>(n: usize, p: f64, seed: u64) -> Graph<Dag, Node<I
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 

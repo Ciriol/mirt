@@ -115,3 +115,8 @@ unsafe_code = "forbid"
 
 [lints.clippy]
 unwrap_used = "deny"
+# F7 / MR-4 (note 119): no `expect()` outside dev code either. Test modules,
+# integration tests, benches and examples carry explicit
+# `allow(clippy::expect_used)` (same pattern as `unwrap_used` above);
+# production code must handle errors or document the invariant.
+expect_used = "deny"

@@ -23,7 +23,7 @@
 //! cargo run --example vault_health --features petgraph-compat -- <vault> --backlinks "Index" --depth 2
 //! ```
 
-#![allow(clippy::unwrap_used)] // examples are allowed to unwrap
+#![allow(clippy::unwrap_used, clippy::expect_used)] // examples are allowed to unwrap/expect
 
 #[path = "demos/mod.rs"]
 mod demos;

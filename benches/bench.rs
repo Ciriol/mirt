@@ -1,7 +1,7 @@
 //! Benchmarks Criterion pour les algorithmes clés de mirt-core.
 //! Lancer : `cargo bench`
 #![allow(missing_docs)] // criterion_main! génère un main sans doc
-
+#![allow(clippy::expect_used)] // dev code (benches/examples): expect allowed — F7, MR-4
 use criterion::{Criterion, criterion_group, criterion_main};
 use mirt_core::Node;
 use mirt_core::random::{random_dag, random_multitree};

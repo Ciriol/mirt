@@ -17,6 +17,7 @@
 //! uses [`Graph::lowest_common_ancestor`] to get the deepest prefix covering
 //! two hosts — the tree encodes containment as ancestry.
 
+#![allow(clippy::expect_used)] // dev code (benches/examples): expect allowed — F7, MR-4
 use mirt_core::Multitree;
 use mirt_core::model::{Graph, NodeData};
 use std::collections::HashMap;

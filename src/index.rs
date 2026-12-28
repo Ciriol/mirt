@@ -57,7 +57,7 @@ impl_index_type!(i32);
 impl_index_type!(i64);
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 

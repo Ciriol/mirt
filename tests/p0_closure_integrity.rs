@@ -14,7 +14,7 @@
 //! as tests/validation.rs. The fail-closed rebuild probe is
 //! feature-independent (validate_global is not gated).
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[cfg(not(feature = "unchecked"))]
 use mirt_core::LinkError;

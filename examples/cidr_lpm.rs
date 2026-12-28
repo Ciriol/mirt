@@ -15,7 +15,7 @@
 //! cargo run --example cidr_lpm -- --dot tree.dot  # DOT export of the tree
 //! ```
 
-#![allow(clippy::unwrap_used)] // examples are allowed to unwrap
+#![allow(clippy::unwrap_used, clippy::expect_used)] // examples are allowed to unwrap/expect (F7, MR-4)
 
 mod demos;
 

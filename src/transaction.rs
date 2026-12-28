@@ -197,7 +197,7 @@ impl<'a, C: Constraints, N: NodeData<Ix> + Clone, E: Clone, Ix: IndexType>
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     //! Atomicity tests, including the closure state (via the pub(crate)
     //! `state_eq` helper: nodes, weights, adjacency, `desc`, `anc` and

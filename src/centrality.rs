@@ -256,6 +256,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used)] // test code may expect (F7, MR-4)
 mod tests {
     use super::*;
     use crate::constraints::Dag;

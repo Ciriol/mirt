@@ -13,7 +13,7 @@
 //! (documented limitation, not deterministically testable in CI).
 
 #![cfg(feature = "dates")]
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use mirt_core::Node;
 use mirt_core::date::{self, format_date};

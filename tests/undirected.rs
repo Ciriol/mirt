@@ -7,7 +7,7 @@
 //! seeded five/six-node graphs keep the oracle independent from the adapter.
 
 #![cfg(all(feature = "petgraph-compat", not(feature = "unchecked")))]
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::BTreeSet;
 

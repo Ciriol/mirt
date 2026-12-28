@@ -299,7 +299,7 @@ pub(crate) fn first_dropped_by_compact_ids<C: Constraints, N: NodeData<Ix>, E, I
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     //! Unit tests for the structural checks, built through the public API
     //! plus the documented `get_mut` bypass and the crate-private

@@ -1,7 +1,7 @@
 //! Criterion benchmark for the fail-closed `try_undirected` validation.
 //! Run: `cargo bench --bench undirected --features petgraph-compat`.
 #![allow(missing_docs)] // criterion_main! generates a main without docs
-
+#![allow(clippy::expect_used)] // dev code (benches/examples): expect allowed — F7, MR-4
 use criterion::{Criterion, criterion_group, criterion_main};
 use mirt_core::{Dag, Graph, GraphBuilder, Node};
 

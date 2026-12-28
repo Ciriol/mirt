@@ -30,7 +30,7 @@
 //! non bornée) : il est couvert post-fix par une probe `try_*` qui retourne
 //! `Err` avant toute génération.
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
