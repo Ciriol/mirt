@@ -12,3 +12,17 @@ repos:
       - id: betterleaks-system
         name: betterleaks — détection de secrets (fichiers stagés)
         stages: [pre-commit, manual]
+  - repo: local
+    hooks:
+      - id: batch-shell-syntax
+        name: batch kit — syntaxe bash
+        entry: bash -n .vibe/batch/common.sh .vibe/batch/run-one.sh .vibe/batch/run-batch.sh .vibe/batch/tests/test-kit.sh
+        language: system
+        stages: [pre-commit, manual]
+        pass_filenames: false
+      - id: batch-kit-tests
+        name: batch kit — tests shim sans API
+        entry: bash .vibe/batch/tests/test-kit.sh
+        language: system
+        stages: [pre-push, manual]
+        pass_filenames: false

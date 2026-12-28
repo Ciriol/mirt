@@ -11,37 +11,58 @@ jobs:
   secrets-scan:
     name: secrets / betterleaks (historique git complet)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0 # scan de tout l'historique atteignable
-      - name: Installer betterleaks v2.0.3 (épinglé)
+      - name: Installer betterleaks v2.0.3 (version + sha256)
         run: |
-          curl -sSL -o /tmp/bl.tar.gz https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz
+          curl -fsSL -o /tmp/bl.tar.gz https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz
+          echo "08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac  /tmp/bl.tar.gz" | sha256sum -c -
           tar xzf /tmp/bl.tar.gz -C /tmp betterleaks
           sudo install -m 0755 /tmp/betterleaks /usr/local/bin/betterleaks
           betterleaks --version
       - name: Scan de tout l'historique git
-        # Pas de pipe : le code de sortie du scan doit remonter tel quel.
         run: betterleaks git --redact --no-banner --exit-code=1
 
   batch-kit-tests:
-    name: batch-kit / tests scripts
+    name: batch-kit / tests scripts et hooks
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: bash -n (syntaxe)
         run: bash -n .vibe/batch/common.sh .vibe/batch/run-one.sh .vibe/batch/run-batch.sh .vibe/batch/tests/test-kit.sh
       - name: shellcheck
         run: shellcheck -x .vibe/batch/common.sh .vibe/batch/run-one.sh .vibe/batch/run-batch.sh .vibe/batch/tests/test-kit.sh
-      - name: Installer yq (Go, v4.55.1 épinglé)
+      - name: Installer yq v4.55.1 (version + sha256)
         run: |
-          curl -sSL -o /tmp/yq https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64
+          curl -fsSL -o /tmp/yq https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64
+          echo "6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9  /tmp/yq" | sha256sum -c -
           sudo install -m 0755 /tmp/yq /usr/local/bin/yq
           yq --version
+      - name: Installer betterleaks v2.0.3 (version + sha256)
+        run: |
+          curl -fsSL -o /tmp/bl.tar.gz https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz
+          echo "08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac  /tmp/bl.tar.gz" | sha256sum -c -
+          tar xzf /tmp/bl.tar.gz -C /tmp betterleaks
+          sudo install -m 0755 /tmp/betterleaks /usr/local/bin/betterleaks
+          betterleaks --version
+      - name: Installer prek v0.6.2 (version + sha256)
+        run: |
+          curl -fsSL -o /tmp/prek.tar.gz https://github.com/j178/prek/releases/download/v0.6.2/prek-x86_64-unknown-linux-musl.tar.gz
+          echo "5153e6944cf40e8df272b0cdc0e738d0c2af8fd00ab0182f1b8e497c15d0db8d  /tmp/prek.tar.gz" | sha256sum -c -
+          tar xzf /tmp/prek.tar.gz -C /tmp
+          sudo install -m 0755 /tmp/prek-x86_64-unknown-linux-musl/prek /usr/local/bin/prek
+          prek --version
       - name: Validation du manifeste + dry-run (sans vibe installé)
         run: |
           yq -p=toml -o=json '.' .vibe/batch/tasks.toml | jq -e '.tasks | length > 0' > /dev/null
           .vibe/batch/run-batch.sh --dry-run --no-fetch
-      - name: Tests E2E du kit (shim vibe, sans API)
-        run: .vibe/batch/tests/test-kit.sh
+      - name: Validation de la configuration prek
+        run: prek validate-config .pre-commit-config.yaml
+      - name: Hooks pre-commit (betterleaks + syntaxe batch)
+        run: prek run --all-files
+      - name: Tests E2E du kit via le hook pre-push (shims, sans API)
+        run: prek run batch-kit-tests --stage pre-push
