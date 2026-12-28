@@ -3,6 +3,7 @@
 # Usage : run-one.sh <task-id>   (variables d'env : BATCH_ROOT, REPO_ROOT, KIT_DIR, MISTRAL_API_KEY)
 set -uo pipefail
 
+# shellcheck source=/dev/null # chemin dynamique : common.sh est à côté de ce script
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
 TASK_ID="${1:?usage: run-one.sh <task-id>}"
@@ -90,6 +91,23 @@ else
   printf 'worktree: %s\nbranche: %s\n' "$WORKDIR" "$BRANCH" > "$RUN_DIR/WORKTREE.txt"
 fi
 
+# --- scan de fuite de clé dans les artefacts du run ---
+# La clé est dans l'environnement du process vibe et de ses enfants bash :
+# si l'agent l'affiche (env, printenv…) elle atterrit dans answer.md/stderr/journal.
+# Détection après coup (pas de prévention) — compte comme échec au niveau global.
+if [[ -n "${MISTRAL_API_KEY:-}" ]] && grep -rIF -f <(printf '%s' "$MISTRAL_API_KEY") "$RUN_DIR" >/dev/null 2>&1; then
+  guard="KEY-LEAK"
+  grep -rIFl -f <(printf '%s' "$MISTRAL_API_KEY") "$RUN_DIR" > "$RUN_DIR/WARNING-key-leak.txt" 2>&1
+  log "[$TASK_ID] ALERTE : la clé API apparaît dans les artefacts du run (voir WARNING-key-leak.txt)"
+fi
+
+# --- warnings de config vibe dans stderr (champs ignorés silencieusement) ---
+config_warnings="false"
+if [[ -f "$RUN_DIR/stderr.log" ]] && grep -qiE 'config issue|unknown field|unrecognized|settings in your config' "$RUN_DIR/stderr.log"; then
+  config_warnings="true"
+  log "[$TASK_ID] warnings de config vibe dans stderr.log — à inspecter"
+fi
+
 # --- métriques (schéma réel export.json vérifié : cost_usd, usage.total_tokens) ---
 cost="$(jq -r '.cost_usd // empty' "$RUN_DIR/export.json" 2>/dev/null)"
 tokens="$(jq -r '.usage.total_tokens // empty' "$RUN_DIR/export.json" 2>/dev/null)"
@@ -99,9 +117,15 @@ jq -n --arg id "$TASK_ID" --arg agent "$AGENT" --arg model "$MODEL" --arg mode "
   --argjson rc "$rc" --argjson duration_s "$((end - start))" \
   --arg guard "$guard" --arg cost "${cost:-}" --arg tokens "${tokens:-}" \
   --arg stop_reason "${stop_reason:-}" \
+  --arg config_warnings "$config_warnings" \
   --arg run_dir "$RUN_DIR" \
-  '{id:$id, agent:$agent, model:$model, mode:$mode, exit_code:$rc, duration_s:$duration_s, guard:$guard, cost_usd:$cost, total_tokens:$tokens, stop_reason:$stop_reason, run_dir:$run_dir}' \
+  '{id:$id, agent:$agent, model:$model, mode:$mode, exit_code:$rc, duration_s:$duration_s, guard:$guard, cost_usd:$cost, total_tokens:$tokens, stop_reason:$stop_reason, config_warnings:$config_warnings, run_dir:$run_dir}' \
   > "$RUN_DIR/summary.json"
 
 log "[$TASK_ID] fin rc=$rc durée=$((end - start))s guard=$guard coût=${cost:-?}$ tokens=${tokens:-?}"
-exit 0 # une tâche en échec ne doit pas faire échouer tout le lot xargs
+# Code de sortie réel de la tâche (255 → 254 : xargs s'interrompt sur 255).
+# run-batch.sh agrège ensuite un code de sortie global depuis les summaries.
+final_rc=$rc
+[[ $final_rc -eq 255 ]] && final_rc=254
+[[ $guard == "KEY-LEAK" && $final_rc -eq 0 ]] && final_rc=1
+exit $final_rc

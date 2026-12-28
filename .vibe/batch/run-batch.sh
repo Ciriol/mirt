@@ -17,6 +17,7 @@
 # worktree isolé par tâche en mode write, et revue humaine obligatoire via MR.
 set -euo pipefail
 
+# shellcheck source=/dev/null # chemin dynamique : common.sh est à côté de ce script
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
 usage() {
@@ -53,7 +54,6 @@ done
 
 need_cmd jq
 need_cmd git
-need_cmd vibe
 [[ -x "$YQ" ]] || command -v "$YQ" >/dev/null 2>&1 || die "yq (Go) introuvable"
 [[ -f "$MANIFEST" ]] || die "manifeste introuvable: $MANIFEST"
 
@@ -114,6 +114,15 @@ if [[ "$DRY_RUN" == "1" ]]; then
   exit 0
 fi
 
+# --- capacités vibe requises pour les runs réels (le dry-run n'en a pas besoin) ---
+need_cmd vibe
+VIBE_HELP="$(vibe -p --help 2>&1)"
+for flag in --prompt-file --max-price --max-turns --time-limit --output-dir --approval-policy --model --trust; do
+  grep -q -- "$flag" <<<"$VIBE_HELP" \
+    || die "vibe ne supporte pas le flag $flag — version requise : vibe récent avec flags headless batch (testé avec vibe 3.2.9)"
+done
+log "$(vibe --version 2>/dev/null | head -1) : flags headless requis présents"
+
 # --- exécution réelle ---
 load_api_key
 if [[ "$DO_FETCH" == "1" ]]; then
@@ -125,7 +134,9 @@ git -C "$REPO_ROOT" status --porcelain > "$BATCH_ROOT/baseline-git-status.txt"
 
 export BATCH_ROOT REPO_ROOT KIT_DIR
 log "lancement de ${#ids[@]} tâche(s) en parallèle (P=$PARALLEL) — BATCH_ROOT=$BATCH_ROOT"
-printf '%s\n' "${ids[@]}" | xargs -P "$PARALLEL" -I{} bash "$KIT_DIR/run-one.sh" {}
+XARGS_RC=0
+printf '%s\n' "${ids[@]}" | xargs -P "$PARALLEL" -I{} bash "$KIT_DIR/run-one.sh" {} || XARGS_RC=$?
+log "xargs terminé (rc=$XARGS_RC)"
 
 # --- agrégation ---
 log "agrégation des résultats"
@@ -156,3 +167,26 @@ summary_md="$BATCH_ROOT/last-summary.md"
 cat "$summary_md"
 log "résumé écrit dans $summary_md"
 log "rapports individuels : $BATCH_ROOT/runs/<id>/answer.md (+ export.json, stderr.log, prompt.md)"
+
+# --- code de sortie global : échec si au moins une tâche a échoué ---
+failures=0
+for id in "${ids[@]}"; do
+  s="$BATCH_ROOT/runs/$id/summary.json"
+  if [[ ! -f "$s" ]]; then
+    log "ÉCHEC: $id — pas de summary.json"
+    failures=$((failures+1))
+    continue
+  fi
+  rc=$(jq -r '.exit_code // 99' "$s")
+  guard=$(jq -r '.guard // "?"' "$s")
+  if [[ "$rc" != "0" || "$guard" == "KEY-LEAK" ]]; then
+    log "ÉCHEC: $id (rc=$rc guard=$guard)"
+    failures=$((failures+1))
+  fi
+done
+if [[ $failures -gt 0 || $XARGS_RC -ne 0 ]]; then
+  log "LOT EN ÉCHEC : $failures tâche(s) en échec, xargs rc=$XARGS_RC"
+  exit 1
+fi
+log "LOT OK : ${#ids[@]} tâche(s) réussies"
+exit 0

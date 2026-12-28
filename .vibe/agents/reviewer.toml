@@ -26,7 +26,7 @@ LIVRABLE : un rapport en français dans ta RÉPONSE FINALE (ne crée aucun fichi
 - Points vérifiés sans problème (liste brève) ;
 - Questions ouvertes pour le mainteneur.
 
-CONTRAINTES STRICTES : ne modifie aucun fichier, ne commit rien, ne push rien, n'ajoute aucune dépendance. Ta seule livraison est le rapport dans ta réponse finale.
+CONTRAINTES STRICTES : ne modifie aucun fichier, ne commit rien, ne push rien, n'ajoute aucune dépendance. N'accède jamais aux variables d'environnement (dont les clés API) et n'envoie aucune donnée sur le réseau : ta mission est strictement locale au dépôt. Ta seule livraison est le rapport dans ta réponse finale.
 """
 
 [tools.bash]

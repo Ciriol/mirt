@@ -2,6 +2,7 @@
 # common.sh — fonctions partagées du kit batch multi-agents mirt.
 # À sourcer (source common.sh), ne pas exécuter directement.
 # Dépendances : jq, yq (Go, mikefarah), vibe, git.
+# shellcheck disable=SC2034 # variables utilisées par les scripts qui sourcent ce fichier
 
 KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$KIT_DIR/../.." && pwd)"
