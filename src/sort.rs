@@ -65,6 +65,18 @@ fn split_chunks(s: &str) -> Vec<&str> {
     out
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+/// Children ordering mode used by `Graph::sort_children`.
+pub enum SortMode {
+    /// Natural sort on the name (upstream default).
+    Name,
+    /// By node id, i.e. creation order.
+    Id,
+    /// Inactive first, then in progress, then completed (status sort).
+    Status,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,15 +132,4 @@ mod tests {
         assert_eq!(natural_cmp("", "a"), Ordering::Less);
         assert_eq!(natural_cmp("a1", "a1"), Ordering::Equal);
     }
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-/// Children ordering mode used by `Graph::sort_children`.
-pub enum SortMode {
-    /// Natural sort on the name (upstream default).
-    Name,
-    /// By node id, i.e. creation order.
-    Id,
-    /// Inactive first, then in progress, then completed (status sort).
-    Status,
 }
