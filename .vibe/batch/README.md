@@ -197,9 +197,20 @@ déjà activés sur ce repo (vérifié via API le 2026-12-28).
 - **Sorties d'agents batch** : scan de fuite de clé intégré à `run-one.sh`
   (voir Modèle de menace) — complément des scanners git, qui ne voient pas les
   artefacts de run hors repo.
-- **Chiffrement au repos** : `sops` + `age` sont installés sur la machine ;
-  le fichier `~/.secrets/mistral-api.env` peut être chiffré avec sops
-  (support dans `load_api_key` à ajouter si souhaité).
+- **Chiffrement au repos (sops + age)** : `load_api_key` détecte un fichier
+  chiffré sops (valeurs `ENC[...]` / métadonnées `sops_*`) et le déchiffre à la
+  volée via `sops -d` — le plaintext ne touche jamais le disque. Pour chiffrer
+  ton fichier de clé (une fois, avec ta clé age) :
+  ```bash
+  age-keygen -o ~/.secrets/age-key.txt        # garde cette clé privée précieusement
+  sops --encrypt --input-type env --output-type env \
+       --age "$(grep '^# public key:' ~/.secrets/age-key.txt | awk '{print $NF}')" \
+       ~/.secrets/mistral-api.env > ~/.secrets/mistral-api.env.sops
+  export MISTRAL_API_ENV_FILE=~/.secrets/mistral-api.env.sops
+  export SOPS_AGE_KEY_FILE=~/.secrets/age-key.txt   # requis à chaque run batch
+  ```
+  Testé avec clé age jetable : extraction OK, erreur propre et explicite sans
+  la clé. Les formats plaintext (préfixé / token nu) restent supportés.
 - **Tests du kit** : `.vibe/batch/tests/test-kit.sh` (shim vibe, sans API) —
   chemin nominal, échec de tâche, détection de fuite de clé, dry-run sans vibe.
   Exécuté en CI (job `batch-kit-tests`) et localement.
