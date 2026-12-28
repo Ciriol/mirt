@@ -62,6 +62,14 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   `tests/p1_fallible_variants.rs` (probes via le bypass public `get_mut`)
   plus des tests unitaires crate-internes (fixtures cycle pondéré et
   enfant dangling, vérification du témoin déterministe).
+- *(model)* **`Graph::try_add_node` — insertion validée** (P1 chantier A1,
+  `agent/refactor-p1a-node-hardening`, plan note 116) : refuse un **id
+  dupliqué** (nouveau `ValidationError::DuplicateId`) et un payload à
+  **adjacence préremplie** (`ValidationError::UnexpectedAdjacency`, de la
+  MR 1), en laissant le graphe strictement inchangé en cas d'erreur ; en cas
+  de succès, délègue à `add_node` (invalidation de closure incluse). Nouveaux
+  getters en lecture `Node::parents()` / `Node::children()` (les champs sont
+  désormais privés — voir Modifié).
 
 ### Modifié
 - *(ci)* **Matrice de tests à features cochées** — nouveau job
@@ -168,6 +176,20 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   information d'offset local) ; tests de caractérisation des chemins Ok
   dans `tests/p1_date_fallbacks.rs`. *Note SemVer : même différé — monte
   dans le train 0.18.0 ouvert.*
+- *(model)* **BREAKING — champs d'adjacence de `Node` privés** (P1 chantier
+  A1, `agent/refactor-p1a-node-hardening`, plan note 116) : `Node.parents`
+  et `Node.children` ne sont plus des champs publics — les lire avec les
+  nouveaux getters `parents()` / `children()` ; les écritures structurelles
+  passent par les opérations de lien validées (ou les mutators du trait
+  `NodeData`, qui restent le bypass low-level documenté jusqu'au chantier A2
+  qui déplacera l'adjacence dans `Graph`). Les littéraux `Node { .. }` hors
+  du crate ne compilent plus : utiliser `Node::new` plus les champs domaine
+  publics (`name`, `alias`, `created`, `completed`, `id`). `get_mut` est
+  déprécié au niveau doc (suppression ou restriction annoncée au chantier
+  A2) et `add_node` reste le chemin low-level documenté, pointant désormais
+  vers `try_add_node` pour l'insertion validée. Sites d'appel in-repo
+  migrés (tests, exemples, benches — réécritures mécaniques getters /
+  mutators du trait, sémantique préservée).
 
 ### Corrigé
 - *(validation)* **P0 — validation bidirectionnelle des poids** (plan

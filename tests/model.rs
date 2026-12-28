@@ -133,7 +133,7 @@ fn diamond_rejected_but_cross_links_ok() {
     // cross link from an unrelated root is fine (multi-parent)
     g.add_node(node(5, "other"));
     assert!(g.link(5, 4).is_ok());
-    assert_eq!(g.get(4).unwrap().parents, vec![2, 5]);
+    assert_eq!(g.get(4).unwrap().parents(), vec![2, 5]);
 }
 
 #[test]
@@ -368,7 +368,7 @@ fn induced_subtree_and_filter() {
     let odd = g.filter(|n| n.id % 2 == 1);
     let ids = odd.all_ids();
     assert_eq!(ids, vec![1, 3, 5, 7]);
-    assert!(odd.get(5).is_some_and(|n| n.parents == vec![3])); // 4 filtered out
+    assert!(odd.get(5).is_some_and(|n| n.parents() == vec![3])); // 4 filtered out
 }
 
 #[test]
@@ -417,7 +417,7 @@ fn topological_order_and_transitive_reduction() {
     // parents before children
     let pos: HashMap<NodeId, usize> = topo.iter().enumerate().map(|(i, &n)| (n, i)).collect();
     for (&id, n) in g.nodes() {
-        for &c in &n.children {
+        for &c in n.children() {
             assert!(pos[&id] < pos[&c]);
         }
     }
@@ -425,9 +425,9 @@ fn topological_order_and_transitive_reduction() {
     let tr = g.transitive_reduction();
     assert_eq!(tr.all_ids(), g.all_ids());
     for (&id, n) in g.nodes() {
-        let mut cs = n.children.clone();
+        let mut cs = n.children().to_vec();
         cs.sort_unstable();
-        let mut cs2 = tr.get(id).unwrap().children.clone();
+        let mut cs2 = tr.get(id).unwrap().children().to_vec();
         cs2.sort_unstable();
         assert_eq!(cs, cs2);
     }
@@ -437,9 +437,10 @@ fn topological_order_and_transitive_reduction() {
 fn check_invariants_healthy_and_broken() {
     let g = p1_graph();
     assert!(g.check_invariants().is_empty());
-    // break it: add a dangling child manually
+    // break it: add a dangling child manually (trait mutator — fields are
+    // private since P1 chantier A1, note 116)
     let mut bad = g.clone();
-    bad.get_mut(1).unwrap().children.push(999);
+    bad.get_mut(1).unwrap().add_child(999);
     assert!(bad.check_invariants().iter().any(|p| p.contains("999")));
 }
 
@@ -493,8 +494,15 @@ fn fast_and_dfs_hashes_invariant_under_renumbering() {
     for (&id, n) in g.nodes() {
         let mut n2 = n.clone();
         n2.id = id + 100;
-        n2.parents = n.parents.iter().map(|p| p + 100).collect();
-        n2.children = n.children.iter().map(|c| c + 100).collect();
+        // renumber adjacency through the public trait mutators (fields are
+        // private since P1 chantier A1, note 116)
+        n2.clear_links();
+        for &p in n.parents() {
+            n2.add_parent(p + 100);
+        }
+        for &c in n.children() {
+            n2.add_child(c + 100);
+        }
         h.add_node(n2);
     }
     assert_eq!(g.canonical_hash_fast(), h.canonical_hash_fast());
@@ -539,18 +547,14 @@ fn canonical_hash_invariant_under_renumbering() {
     // same structure, ids shifted by +100
     let mut h: Graph = Graph::new();
     for (&id, n) in g.nodes() {
-        h.add_node(Node {
-            id: id + 100,
-            name: n.name.clone(),
-            alias: n.alias.clone(),
-            created: n.created,
-            completed: n.completed,
-            parents: Vec::new(),
-            children: Vec::new(),
-        });
+        let mut copy = Node::new(id + 100, n.name.clone());
+        copy.alias = n.alias.clone();
+        copy.created = n.created;
+        copy.completed = n.completed;
+        h.add_node(copy);
     }
     for (&id, n) in g.nodes() {
-        for &c in &n.children {
+        for &c in n.children() {
             h.link(id + 100, c + 100).unwrap();
         }
     }
@@ -594,8 +598,8 @@ fn remove_node_detaches_incident_links_and_keeps_ids_stable() {
     assert_eq!(removed.id, 2);
     assert!(g.get(2).is_none());
     // incident links and weights are gone, on both sides
-    assert_eq!(g.get(1).unwrap().children, &[10]);
-    assert!(g.get(3).unwrap().parents.is_empty());
+    assert_eq!(g.get(1).unwrap().children(), &[10]);
+    assert!(g.get(3).unwrap().parents().is_empty());
     assert!(g.edge_weight(1, 2).is_none());
     assert!(g.edge_weight(2, 3).is_none());
     assert_eq!(g.edge_weight(1, 10), Some(&1));
@@ -633,8 +637,8 @@ fn compact_ids_renumbers_densely_and_remaps_links() {
     assert!(g.has_child(0, 1));
     assert!(g.is_ancestor(0, 1));
     assert_eq!(g.edge_weight(0, 1), Some(&4));
-    assert_eq!(g.get(0).unwrap().children, &[1]);
-    assert_eq!(g.get(1).unwrap().parents, &[0]);
+    assert_eq!(g.get(0).unwrap().children(), &[1]);
+    assert_eq!(g.get(1).unwrap().parents(), &[0]);
     assert!(g.check_invariants().is_empty());
     assert!(!g.has_diamond());
     // names travel with the node

@@ -59,6 +59,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/p1_fallible_variants.rs` (public `get_mut`-bypass probes) plus
   crate-internal unit tests (weighted-cycle and dangling-child fixtures,
   deterministic-witness check).
+- *(model)* **`Graph::try_add_node` — validated insertion** (P1 chantier A1,
+  `agent/refactor-p1a-node-hardening`, plan note 116): refuses a duplicate id
+  (new `ValidationError::DuplicateId`) and a payload with pre-filled
+  adjacency (`ValidationError::UnexpectedAdjacency`, from MR 1), leaving the
+  graph strictly unchanged on error; on success delegates to `add_node`
+  (closure invalidation included). Also new `Node::parents()` /
+  `Node::children()` read-only getters (the fields are now private — see
+  Changed).
 
 ### Changed
 - *(ci)* **Checked-feature test matrix** — new `test / checked features`
@@ -160,6 +168,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   information); Ok-path characterization tests in
   `tests/p1_date_fallbacks.rs`. *SemVer note: same deferral — rides the open
   0.18.0 train.*
+- *(model)* **BREAKING — `Node` adjacency fields are private** (P1 chantier
+  A1, `agent/refactor-p1a-node-hardening`, plan note 116): `Node.parents`
+  and `Node.children` are no longer public fields — read them with the new
+  `parents()` / `children()` getters; structural writes go through the
+  validated link operations (or the `NodeData` trait mutators, which remain
+  the documented low-level bypass until chantier A2 moves adjacency into
+  `Graph`). Struct literals `Node { .. }` outside the crate no longer
+  compile: use `Node::new` plus the public domain fields (`name`, `alias`,
+  `created`, `completed`, `id`). `get_mut` is doc-deprecated (removal or
+  restriction announced at chantier A2) and `add_node` remains the
+  documented low-level path, now pointing at `try_add_node` for validated
+  insertion. In-repo call sites migrated (tests, examples, benches —
+  mechanical getter / trait-mutator rewrites, semantics preserved).
 
 ### Fixed
 - *(validation)* **P0 — bidirectional weight validation** (corrective plan

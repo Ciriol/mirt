@@ -33,10 +33,14 @@ pub struct Node<Ix: IndexType = i64> {
     pub created: i64,
     /// Completion time (Unix seconds), `None` if not completed.
     pub completed: Option<i64>,
-    /// Parent ids. Do not mutate directly — use `Graph::link`/`unlink`.
-    pub parents: Vec<Ix>,
-    /// Child ids. Do not mutate directly — use `Graph::link`/`unlink`.
-    pub children: Vec<Ix>,
+    /// Parent ids (incoming links). **Private** since P1 chantier A1
+    /// (note 116): adjacency is modified only through the validated link
+    /// operations ([`Graph::link`], [`Graph::unlink`]); read it with
+    /// [`Node::parents`].
+    parents: Vec<Ix>,
+    /// Child ids (outgoing links). **Private** since P1 chantier A1
+    /// (note 116): read it with [`Node::children`].
+    children: Vec<Ix>,
 }
 
 impl<Ix: IndexType> Node<Ix> {
@@ -56,6 +60,20 @@ impl<Ix: IndexType> Node<Ix> {
     /// Whether the node is completed.
     pub fn is_completed(&self) -> bool {
         self.completed.is_some()
+    }
+
+    /// Parent ids (incoming links), read-only.
+    ///
+    /// The field is private since P1 chantier A1 (note 116): adjacency is
+    /// modified only through the validated link operations
+    /// ([`Graph::link`], [`Graph::unlink`]).
+    pub fn parents(&self) -> &[Ix] {
+        &self.parents
+    }
+
+    /// Child ids (outgoing links), read-only. See [`Node::parents`].
+    pub fn children(&self) -> &[Ix] {
+        &self.children
     }
 
     /// Whether the node has no parent.
@@ -503,7 +521,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     ///
     /// Note: a node with an already-present id is **silently replaced**
     /// (payload and adjacency lists included) without updating the neighbours'
-    /// backlinks, which can leave the graph incoherent.
+    /// backlinks, which can leave the graph incoherent. For validated
+    /// insertion (duplicate id and pre-filled adjacency refused, graph
+    /// unchanged on error), use [`Graph::try_add_node`].
     pub fn add_node(&mut self, node: N) {
         // Conservative invalidation (plan P0 MR 2): any add_node may
         // desynchronize the closure maps (replacement case), so the flag
@@ -516,6 +536,29 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // and is reached by nothing yet)
         self.desc.insert(id, HashSet::new());
         self.anc.insert(id, HashSet::new());
+    }
+
+    /// Validated node insertion (P1 chantier A1, note 116).
+    ///
+    /// Refuses, leaving the graph **strictly unchanged**:
+    /// - a **duplicate id** → [`ValidationError::DuplicateId`];
+    /// - a payload with **pre-filled adjacency** (non-empty `parents()` or
+    ///   `children()`) → [`ValidationError::UnexpectedAdjacency`]
+    ///   (adjacency is built through the validated link operations only).
+    ///
+    /// On success, delegates to [`Graph::add_node`] (conservative closure
+    /// invalidation included). [`Graph::add_node`] remains available as the
+    /// documented low-level path.
+    pub fn try_add_node(&mut self, node: N) -> Result<(), ValidationError<Ix>> {
+        let id = node.id();
+        if self.nodes.contains_key(&id) {
+            return Err(ValidationError::DuplicateId(id));
+        }
+        if !node.parents().is_empty() || !node.children().is_empty() {
+            return Err(ValidationError::UnexpectedAdjacency { id });
+        }
+        self.add_node(node);
+        Ok(())
     }
 
     /// True when the incremental closure maps are in sync with `nodes`.
@@ -638,6 +681,15 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     }
 
     /// Get a mutable node by id.
+    ///
+    /// **Deprecated** (P1 chantier A1, note 116 — doc-level deprecation,
+    /// transition douce) : low-level structural bypass. The returned payload
+    /// exposes the structural mutators (`add_child`, `add_parent`, …), so
+    /// this can create an incoherent graph bypassing link validation. It
+    /// will be removed or restricted at chantier A2 (adjacency moves into
+    /// `Graph`, note 116). Use the validated operations ([`Graph::link`],
+    /// [`Graph::unlink`], [`Graph::try_add_node`]) for structure, and the
+    /// dedicated payload-mutation API (chantier A3) for payload-only edits.
     ///
     /// **Low-level access** (P1 debt): the returned payload exposes the
     /// structural mutators (`add_child`, `add_parent`, …), so this can create

@@ -42,6 +42,11 @@ pub enum ValidationError<Ix: IndexType = i64> {
         /// Id reported by the payload itself.
         id: Ix,
     },
+    /// A node id already present in the graph — refused by
+    /// [`Graph::try_add_node`](crate::model::Graph::try_add_node)
+    /// (P1 chantier A1, note 116) instead of silently replacing the node.
+    #[error("duplicate node id {0}")]
+    DuplicateId(Ix),
     /// A self-loop `u -> u`.
     #[error("self-loop on node {0}")]
     SelfLoop(Ix),
