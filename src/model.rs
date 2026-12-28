@@ -99,7 +99,9 @@ impl<Ix: IndexType> Node<Ix> {
     ///
     /// Fail-closed (P1 MR 2, plan note 111): propagates
     /// [`date::DateError::LocalOffsetUnavailable`] when the OS cannot provide
-    /// the local offset, instead of silently falling back to UTC. An
+    /// the local offset, instead of silently falling back to UTC, and
+    /// [`date::DateError::DayBoundsOutOfRange`] on extreme date/offset
+    /// (MR date-panics, backlog note 119 F2) instead of panicking. An
     /// unparseable `date` string still yields `Ok(false)` (not completed on
     /// an unknown day), unchanged.
     #[cfg(feature = "dates")]
