@@ -78,16 +78,26 @@ impl<Ix: IndexType> Node<Ix> {
     ///
     /// Only available with the `dates` feature (needs the `time` crate for
     /// day-bound computation).
+    ///
+    /// Fail-closed (P1 MR 2, plan note 111): propagates
+    /// [`date::DateError::LocalOffsetUnavailable`] when the OS cannot provide
+    /// the local offset, instead of silently falling back to UTC. An
+    /// unparseable `date` string still yields `Ok(false)` (not completed on
+    /// an unknown day), unchanged.
     #[cfg(feature = "dates")]
-    pub fn is_completed_on_date(&self, date: &str, offset_hours: i64) -> bool {
+    pub fn is_completed_on_date(
+        &self,
+        date: &str,
+        offset_hours: i64,
+    ) -> Result<bool, date::DateError> {
         let Some(completed) = self.completed else {
-            return false;
+            return Ok(false);
         };
         let Some(day) = parse_date(date) else {
-            return false;
+            return Ok(false);
         };
-        let (start, end) = date::day_bounds(&day, offset_hours);
-        completed >= start && completed < end
+        let (start, end) = date::day_bounds(&day, offset_hours)?;
+        Ok(completed >= start && completed < end)
     }
 }
 
@@ -3438,8 +3448,12 @@ pub fn validate_node_alias(alias: &str) -> Result<(), String> {
 /// Today's date as `YYYY-MM-DD` in local time.
 ///
 /// Only available with the `dates` feature (needs the `time` crate).
+///
+/// Fail-closed (P1 MR 2, plan note 111): propagates
+/// [`date::DateError::LocalOffsetUnavailable`] instead of silently falling
+/// back to UTC.
 #[cfg(feature = "dates")]
-pub fn today() -> String {
+pub fn today() -> Result<String, date::DateError> {
     date::today()
 }
 
