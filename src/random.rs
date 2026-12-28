@@ -13,11 +13,18 @@ use crate::model::{Graph, Node};
 pub(crate) struct Rng(u64);
 
 impl Rng {
-    /// Build a generator from `seed` (0 is remapped to avoid the xorshift
-    /// fixed point). Same remapping as the historical `Rng(seed | 1)` call
-    /// sites, so existing generators are unchanged.
+    /// Build a generator from `seed`.
+    ///
+    /// `0` is aliased to `1`: xorshift has a fixed point at `0` (an all-zero
+    /// state would never leave it). Unlike the historical `seed | 1`
+    /// remapping, distinct nonzero seeds now map to distinct states — seeds
+    /// 42 and 43 no longer collide. Consequences: the sequences of **even**
+    /// seeds change versus the historical mapping, and `0` remains aliased
+    /// to `1` by design (an alias-free mapping of all `u64` values onto
+    /// nonzero states is impossible without a fallible API — tracked as P1
+    /// debt).
     pub(crate) fn new(seed: u64) -> Self {
-        Self(seed | 1)
+        Self(if seed == 0 { 1 } else { seed })
     }
 
     fn next(&mut self) -> u64 {
@@ -95,7 +102,7 @@ mod tests {
     #[test]
     #[cfg(not(feature = "unchecked"))]
     fn generated_graph_is_a_valid_multitree() {
-        for seed in 1..=20 {
+        for seed in (0..=20u64).chain([42, 43]) {
             let g = random_multitree::<i64>(30, 0.15, seed);
             assert!(
                 g.check_invariants().is_empty(),
@@ -114,9 +121,28 @@ mod tests {
         assert_eq!(a.check_invariants(), b.check_invariants());
     }
 
+    /// The historical `seed | 1` remapping collided every even/odd pair
+    /// (42 and 43 both became 43): distinct nonzero seeds must now map to
+    /// distinct generator states.
+    #[test]
+    fn distinct_nonzero_seeds_map_to_distinct_states() {
+        for (a, b) in [(2u64, 3u64), (42, 43), (100, 101)] {
+            assert_ne!(Rng::new(a).0, Rng::new(b).0, "seeds {a} and {b} collided");
+        }
+    }
+
+    /// Documented contract: `0` is aliased to `1` (xorshift fixed point at
+    /// 0); an alias-free mapping of all `u64` onto nonzero states is
+    /// impossible without a fallible API (P1 debt).
+    #[test]
+    fn zero_seed_is_aliased_to_one() {
+        assert_eq!(Rng::new(0).0, 1);
+        assert_eq!(Rng::new(0).0, Rng::new(1).0);
+    }
+
     #[test]
     fn generated_dag_is_acyclic_and_deterministic() {
-        for seed in 1..=20 {
+        for seed in (0..=20u64).chain([42, 43]) {
             let d = random_dag::<i64>(30, 0.15, seed);
             assert!(!d.has_back_edge(), "seed {seed}: cycle in random DAG");
             assert_eq!(d.topological_order().len(), 30);

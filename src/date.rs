@@ -15,6 +15,31 @@ pub const DATE_FMT: &[FormatItem<'_>] = format_description!("[year]-[month]-[day
 pub const TS_FMT: &[FormatItem<'_>] =
     format_description!("[year]-[month]-[day] [hour]:[minute]:[second]");
 
+/// Errors returned by the fallible date/time helpers.
+///
+/// `#[non_exhaustive]`: new variants may be added in minor releases. The
+/// helpers are **fail-closed**: an invalid input is reported instead of
+/// silently falling back to the current time or to an empty string.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum DateError {
+    /// A Unix timestamp outside the range representable by
+    /// `OffsetDateTime`.
+    #[error("invalid Unix timestamp {timestamp}: {source}")]
+    InvalidTimestamp {
+        /// The rejected timestamp (seconds since the Unix epoch).
+        timestamp: i64,
+        /// Underlying `time` crate error.
+        source: time::error::ComponentRange,
+    },
+    /// Formatting a date-time failed.
+    #[error("date-time formatting failed: {source}")]
+    Format {
+        /// Underlying `time` crate error.
+        source: time::error::Format,
+    },
+}
+
 /// Parse a strict `YYYY-MM-DD` calendar date.
 pub fn parse_date(s: &str) -> Option<Date> {
     Date::parse(s, &DATE_FMT).ok()
@@ -45,15 +70,29 @@ pub fn now_timestamp() -> i64 {
 }
 
 /// Convert a Unix timestamp to a local date-time.
-pub fn ts_to_local(ts: i64) -> OffsetDateTime {
-    OffsetDateTime::from_unix_timestamp(ts)
-        .unwrap_or_else(|_| OffsetDateTime::now_utc())
-        .to_offset(local_offset())
+///
+/// Fail-closed: an out-of-range timestamp returns
+/// [`DateError::InvalidTimestamp`] instead of silently falling back to the
+/// current time.
+pub fn ts_to_local(ts: i64) -> Result<OffsetDateTime, DateError> {
+    let utc =
+        OffsetDateTime::from_unix_timestamp(ts).map_err(|source| DateError::InvalidTimestamp {
+            timestamp: ts,
+            source,
+        })?;
+    Ok(utc.to_offset(local_offset()))
 }
 
 /// Format a Unix timestamp as local `YYYY-MM-DD HH:MM:SS`.
-pub fn format_ts_local(ts: i64) -> String {
-    ts_to_local(ts).format(&TS_FMT).unwrap_or_default()
+///
+/// Fail-closed: propagates [`DateError::InvalidTimestamp`] for out-of-range
+/// timestamps and returns [`DateError::Format`] if formatting fails, instead
+/// of silently returning an empty string.
+pub fn format_ts_local(ts: i64) -> Result<String, DateError> {
+    let local = ts_to_local(ts)?;
+    local
+        .format(&TS_FMT)
+        .map_err(|source| DateError::Format { source })
 }
 
 /// Start/end Unix timestamps of the local day containing `date`, where the
