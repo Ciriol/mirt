@@ -330,10 +330,15 @@ Mesures de Shannon H(X) = −Σ p·log2 p (Shannon 1948 — voir
   (`DateRange` + `parse_date_flexible` : ABT/BEF/AFT/BET..AND/FROM..TO),
   bornes de journée (`day_bounds` — convention grit : le jour commence à 4 h
   du matin), horodatage local (`today`, `now_timestamp`, `ts_to_local`,
-  `format_ts_local` — ces deux derniers sont **fail-closed** depuis la
-  MR 3 du plan P0 : ils retournent un `Result<_, DateError>` et refusent
-  un timestamp hors plage (`DateError::InvalidTimestamp`) au lieu de
-  retomber silencieusement sur « maintenant » ou sur une chaîne vide).
+  `format_ts_local`). Depuis la MR 3 du plan P0 puis la MR P1-2, les helpers
+  de temps local sont **fail-closed** : `format_date`, `local_offset`,
+  `today`, `day_bounds`, `ts_to_local` et `format_ts_local` retournent un
+  `Result<_, DateError>` — timestamp hors plage
+  (`DateError::InvalidTimestamp`), échec de formatage (`DateError::Format`)
+  ou offset local indisponible (`DateError::LocalOffsetUnavailable`, ex.
+  hôte sans information de fuseau) sont signalés au lieu de retomber
+  silencieusement sur « maintenant », UTC ou une chaîne vide.
+  `now_timestamp` reste infaillible (UTC).
   Helper opt-in, sans contrainte structurelle ; la règle
   « un nœud date ne peut pas recevoir de parent » vit dans le combinateur
   `DateRooted<C>` (v0.5.0), disponible dans toutes les configurations

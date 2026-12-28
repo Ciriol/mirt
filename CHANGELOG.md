@@ -130,6 +130,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   *SemVer note: same deferral as MR 2/MR 3 — verification at release time;
   rides the open 0.18.0 train (no release planned before an external user
   appears).*
+- *(date)* **BREAKING — UTC fallbacks made fail-closed** (P1 plan, MR P1-2
+  `agent/fix-p1-date-fallbacks`): `local_offset()`, `today()`,
+  `day_bounds()` and `format_date()` now return `Result<_, DateError>`
+  (feature `dates`), joining `ts_to_local`/`format_ts_local` (MR 3). New
+  variant `DateError::LocalOffsetUnavailable { source }` reports hosts
+  where the OS cannot provide the local UTC offset, instead of silently
+  falling back to UTC; `format_date` reports `DateError::Format` instead of
+  an empty string. `Node::is_completed_on_date` returns
+  `Result<bool, DateError>` (unparseable date strings still yield
+  `Ok(false)`, unchanged) and `model::today()` returns
+  `Result<String, DateError>`. `now_timestamp()` stays infallible (UTC).
+  The defect was latent (only triggered on hosts without local-offset
+  information); Ok-path characterization tests in
+  `tests/p1_date_fallbacks.rs`. *SemVer note: same deferral — rides the open
+  0.18.0 train.*
 
 ### Fixed
 - *(validation)* **P0 — bidirectional weight validation** (corrective plan
