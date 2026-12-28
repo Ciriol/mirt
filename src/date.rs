@@ -44,6 +44,26 @@ pub enum DateError {
         /// Underlying `time` crate error.
         source: time::error::IndeterminateOffset,
     },
+    /// The timestamp is valid in UTC, but applying the local UTC offset makes
+    /// the local date-time overflow the range representable by
+    /// `OffsetDateTime` (e.g. 9999-12-31 23:59:59 UTC with a positive offset
+    /// → local year 10000).
+    #[error(
+        "local date-time out of range for timestamp {timestamp} once the local UTC offset is applied"
+    )]
+    LocalDateTimeOutOfRange {
+        /// The rejected timestamp (seconds since the Unix epoch).
+        timestamp: i64,
+    },
+    /// Day-bounds computation overflowed the representable range (extreme
+    /// `date` and/or extreme `offset_hours`).
+    #[error("day bounds out of range for date {date} with offset_hours {offset_hours}")]
+    DayBoundsOutOfRange {
+        /// The rejected calendar date.
+        date: Date,
+        /// The rejected day-start offset (hours).
+        offset_hours: i64,
+    },
 }
 
 /// Parse a strict `YYYY-MM-DD` calendar date.
@@ -88,15 +108,22 @@ pub fn now_timestamp() -> i64 {
 /// Convert a Unix timestamp to a local date-time.
 ///
 /// Fail-closed: an out-of-range timestamp returns
-/// [`DateError::InvalidTimestamp`] instead of silently falling back to the
-/// current time.
+/// [`DateError::InvalidTimestamp`], and a timestamp whose **local** date-time
+/// overflows once the offset is applied returns
+/// [`DateError::LocalDateTimeOutOfRange`] — instead of panicking
+/// (`to_offset` panics on overflow) or silently falling back to the current
+/// time.
 pub fn ts_to_local(ts: i64) -> Result<OffsetDateTime, DateError> {
     let utc =
         OffsetDateTime::from_unix_timestamp(ts).map_err(|source| DateError::InvalidTimestamp {
             timestamp: ts,
             source,
         })?;
-    Ok(utc.to_offset(local_offset()?))
+    let offset = local_offset()?;
+    // Fail-closed (MR date-panics, backlog note 119 F1): `checked_to_offset`
+    // instead of `to_offset`, which panics when the local date-time overflows.
+    utc.checked_to_offset(offset)
+        .ok_or(DateError::LocalDateTimeOutOfRange { timestamp: ts })
 }
 
 /// Format a Unix timestamp as local `YYYY-MM-DD HH:MM:SS`.
@@ -116,13 +143,33 @@ pub fn format_ts_local(ts: i64) -> Result<String, DateError> {
 ///
 /// Fail-closed (P1 MR 2, plan note 111): propagates
 /// [`DateError::LocalOffsetUnavailable`] instead of silently falling back
-/// to UTC.
+/// to UTC. Fail-closed (MR date-panics, backlog note 119 F2): extreme
+/// `date`/`offset_hours` return [`DateError::DayBoundsOutOfRange`] instead of
+/// panicking (overflowing `Duration` construction or date-time addition).
 pub fn day_bounds(date: &Date, offset_hours: i64) -> Result<(i64, i64), DateError> {
     let midnight = date
         .with_time(time::Time::MIDNIGHT)
         .assume_offset(local_offset()?);
-    let start = midnight + Duration::hours(offset_hours);
-    let end = start + Duration::hours(24);
+    // Fail-closed: checked arithmetic everywhere — `Duration::hours` panics on
+    // multiplication overflow and `+` panics on date-time overflow.
+    let start_secs = offset_hours
+        .checked_mul(3_600)
+        .ok_or(DateError::DayBoundsOutOfRange {
+            date: *date,
+            offset_hours,
+        })?;
+    let start = midnight.checked_add(Duration::seconds(start_secs)).ok_or(
+        DateError::DayBoundsOutOfRange {
+            date: *date,
+            offset_hours,
+        },
+    )?;
+    let end = start
+        .checked_add(Duration::hours(24))
+        .ok_or(DateError::DayBoundsOutOfRange {
+            date: *date,
+            offset_hours,
+        })?;
     Ok((start.unix_timestamp(), end.unix_timestamp()))
 }
 
@@ -302,6 +349,36 @@ mod fallible_tests {
     fn format_date_ok_path_unit() {
         let d = ymd(2020, 11, 10).unwrap();
         assert_eq!(format_date(&d).unwrap(), "2020-11-10");
+    }
+
+    /// New MR date-panics variants: Display contract (no `source()` chain —
+    /// `checked_to_offset`/`checked_add` return `Option`, not an error).
+    #[test]
+    fn local_datetime_out_of_range_display_contract() {
+        let e = DateError::LocalDateTimeOutOfRange {
+            timestamp: 253_402_300_799,
+        };
+        let msg = format!("{e}");
+        assert!(
+            msg.contains("local date-time out of range"),
+            "unexpected display: {msg}"
+        );
+        assert!(msg.contains("253402300799"));
+    }
+
+    #[test]
+    fn day_bounds_out_of_range_display_contract() {
+        let d = ymd(9999, 12, 31).unwrap();
+        let e = DateError::DayBoundsOutOfRange {
+            date: d,
+            offset_hours: i64::MAX,
+        };
+        let msg = format!("{e}");
+        assert!(
+            msg.contains("day bounds out of range"),
+            "unexpected display: {msg}"
+        );
+        assert!(msg.contains("9999-12-31"));
     }
 }
 

@@ -192,6 +192,17 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   mutators du trait, sémantique préservée).
 
 ### Corrigé
+- *(date)* **panics fail-closed** (note de backlog 119, findings F1+F2, trouvés
+  par le lot de revue batch 1) : `ts_to_local` / `format_ts_local` ne paniquent
+  plus quand la date-heure locale déborde après application de l'offset UTC
+  (ex. 9999-12-31 23:59:59 UTC avec offset positif → an 10000 local) — nouvelle
+  variante additive `DateError::LocalDateTimeOutOfRange` (`checked_to_offset`
+  au lieu de `to_offset` qui panique) ; `day_bounds` ne panique plus sur
+  `date` / `offset_hours` extrêmes (débordement de construction de durée ou
+  d'addition) — nouvelle variante additive `DateError::DayBoundsOutOfRange`
+  (arithmétique vérifiée), propagée par `Node::is_completed_on_date`.
+  Probes phase-0 : `tests/p0_date_panics.rs` — 3 probes en échec avec panics
+  réels sur le code non corrigé (`src/date.rs:99` / `:125`), 5/5 vertes après.
 - *(validation)* **P0 — validation bidirectionnelle des poids** (plan
   correctif « P0 », MR 1 `agent/fix-p0-weight-integrity`) :
   `validate_global` / `validate_coherence` contrôlent désormais les poids

@@ -183,6 +183,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mechanical getter / trait-mutator rewrites, semantics preserved).
 
 ### Fixed
+- *(date)* **fail-closed panics** (backlog note 119, findings F1+F2, found by
+  the batch review lot 1): `ts_to_local` / `format_ts_local` no longer panic
+  when the local date-time overflows once the UTC offset is applied (e.g.
+  9999-12-31 23:59:59 UTC with a positive offset → local year 10000) — new
+  additive variant `DateError::LocalDateTimeOutOfRange` (`checked_to_offset`
+  instead of panicking `to_offset`); `day_bounds` no longer panics on extreme
+  `date` / `offset_hours` (duration-construction or addition overflow) — new
+  additive variant `DateError::DayBoundsOutOfRange` (checked arithmetic),
+  propagated by `Node::is_completed_on_date`. Phase-0 probes:
+  `tests/p0_date_panics.rs` — 3 probes failed with real panics on the
+  unfixed code (`src/date.rs:99` / `:125`), 5/5 green after the fix.
 - *(validation)* **P0 — bidirectional weight validation** (corrective plan
   « P0 », MR 1 `agent/fix-p0-weight-integrity`): `validate_global` /
   `validate_coherence` now check weights in **both** directions. New
