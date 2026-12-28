@@ -278,16 +278,28 @@ fn descendants_and_leaves() {
 fn completed_on_date() {
     // 2020-11-10 12:00 local completed on 2020-11-10 (day starts 4AM)
     let day = parse_date("2020-11-10").unwrap();
-    let noon_ts = date::day_bounds(&day, 0).0 + 12 * 3600;
+    let noon_ts = date::day_bounds(&day, 0).expect("local offset available").0 + 12 * 3600;
     let mut n = node(1, "t");
     n.completed = Some(noon_ts);
-    assert!(n.is_completed_on_date("2020-11-10", DAY_START_OFFSET_HOURS));
-    assert!(!n.is_completed_on_date("2020-11-11", DAY_START_OFFSET_HOURS));
+    assert!(
+        n.is_completed_on_date("2020-11-10", DAY_START_OFFSET_HOURS)
+            .expect("local offset available")
+    );
+    assert!(
+        !n.is_completed_on_date("2020-11-11", DAY_START_OFFSET_HOURS)
+            .expect("local offset available")
+    );
     // 2020-11-10 02:00 local is still "2020-11-09" for grit (day starts at 4AM)
-    let two_am_ts = date::day_bounds(&day, 0).0 + 2 * 3600;
+    let two_am_ts = date::day_bounds(&day, 0).expect("local offset available").0 + 2 * 3600;
     n.completed = Some(two_am_ts);
-    assert!(!n.is_completed_on_date("2020-11-10", DAY_START_OFFSET_HOURS));
-    assert!(n.is_completed_on_date("2020-11-09", DAY_START_OFFSET_HOURS));
+    assert!(
+        !n.is_completed_on_date("2020-11-10", DAY_START_OFFSET_HOURS)
+            .expect("local offset available")
+    );
+    assert!(
+        n.is_completed_on_date("2020-11-09", DAY_START_OFFSET_HOURS)
+            .expect("local offset available")
+    );
 }
 
 // Valid multitree: 1->{2,7}, 2->4, 6->3, 3->5, cross link 4->5.

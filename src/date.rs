@@ -38,6 +38,12 @@ pub enum DateError {
         /// Underlying `time` crate error.
         source: time::error::Format,
     },
+    /// The OS could not provide the local UTC offset.
+    #[error("local UTC offset unavailable: {source}")]
+    LocalOffsetUnavailable {
+        /// Underlying `time` crate error.
+        source: time::error::IndeterminateOffset,
+    },
 }
 
 /// Parse a strict `YYYY-MM-DD` calendar date.
@@ -46,22 +52,32 @@ pub fn parse_date(s: &str) -> Option<Date> {
 }
 
 /// Format a calendar date as `YYYY-MM-DD`.
-pub fn format_date(d: &Date) -> String {
-    d.format(&DATE_FMT).unwrap_or_default()
+///
+/// Fail-closed (P1 MR 2, plan note 111): returns [`DateError::Format`]
+/// instead of silently returning an empty string.
+pub fn format_date(d: &Date) -> Result<String, DateError> {
+    d.format(&DATE_FMT)
+        .map_err(|source| DateError::Format { source })
 }
 
-/// Local UTC offset (falls back to UTC when the OS cannot provide it).
-pub fn local_offset() -> UtcOffset {
-    UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC)
+/// Local UTC offset.
+///
+/// Fail-closed (P1 MR 2, plan note 111): returns
+/// [`DateError::LocalOffsetUnavailable`] when the OS cannot provide the
+/// offset, instead of silently falling back to UTC.
+pub fn local_offset() -> Result<UtcOffset, DateError> {
+    UtcOffset::current_local_offset().map_err(|source| DateError::LocalOffsetUnavailable { source })
 }
 
 /// Today's date as `YYYY-MM-DD` in local time.
-pub fn today() -> String {
-    format_date(
-        &OffsetDateTime::now_local()
-            .unwrap_or_else(|_| OffsetDateTime::now_utc())
-            .date(),
-    )
+///
+/// Fail-closed (P1 MR 2, plan note 111): propagates
+/// [`DateError::LocalOffsetUnavailable`] instead of silently falling back
+/// to UTC.
+pub fn today() -> Result<String, DateError> {
+    let now = OffsetDateTime::now_local()
+        .map_err(|source| DateError::LocalOffsetUnavailable { source })?;
+    format_date(&now.date())
 }
 
 /// Current Unix timestamp (seconds).
@@ -80,7 +96,7 @@ pub fn ts_to_local(ts: i64) -> Result<OffsetDateTime, DateError> {
             timestamp: ts,
             source,
         })?;
-    Ok(utc.to_offset(local_offset()))
+    Ok(utc.to_offset(local_offset()?))
 }
 
 /// Format a Unix timestamp as local `YYYY-MM-DD HH:MM:SS`.
@@ -97,13 +113,17 @@ pub fn format_ts_local(ts: i64) -> Result<String, DateError> {
 
 /// Start/end Unix timestamps of the local day containing `date`, where the
 /// "day" starts at `offset_hours` A.M. (upstream convention: 4 A.M.).
-pub fn day_bounds(date: &Date, offset_hours: i64) -> (i64, i64) {
+///
+/// Fail-closed (P1 MR 2, plan note 111): propagates
+/// [`DateError::LocalOffsetUnavailable`] instead of silently falling back
+/// to UTC.
+pub fn day_bounds(date: &Date, offset_hours: i64) -> Result<(i64, i64), DateError> {
     let midnight = date
         .with_time(time::Time::MIDNIGHT)
-        .assume_offset(local_offset());
+        .assume_offset(local_offset()?);
     let start = midnight + Duration::hours(offset_hours);
     let end = start + Duration::hours(24);
-    (start.unix_timestamp(), end.unix_timestamp())
+    Ok((start.unix_timestamp(), end.unix_timestamp()))
 }
 
 /// Build a calendar date from year/month/day, if valid.
@@ -161,14 +181,30 @@ impl DateRange {
     }
 }
 
+/// Format a date for `Display` impls. [`format_date`] is fail-closed
+/// (P1 MR 2) but cannot fail here: a valid `Date` formatted with the
+/// constant `DATE_FMT` always succeeds. On the unreachable error path,
+/// render a visible marker instead of silently defaulting.
+fn format_date_display(d: &Date) -> String {
+    match format_date(d) {
+        Ok(s) => s,
+        Err(e) => format!("<date error: {e}>"),
+    }
+}
+
 impl std::fmt::Display for DateRange {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let approx = if self.approx { "~" } else { "" };
         match (self.start, self.end) {
-            (Some(s), Some(e)) if s == e => write!(f, "{approx}{}", format_date(&s)),
-            (Some(s), Some(e)) => write!(f, "{approx}{}..{}", format_date(&s), format_date(&e)),
-            (Some(s), None) => write!(f, "{approx}{}..", format_date(&s)),
-            (None, Some(e)) => write!(f, "..{approx}{}", format_date(&e)),
+            (Some(s), Some(e)) if s == e => write!(f, "{approx}{}", format_date_display(&s)),
+            (Some(s), Some(e)) => write!(
+                f,
+                "{approx}{}..{}",
+                format_date_display(&s),
+                format_date_display(&e)
+            ),
+            (Some(s), None) => write!(f, "{approx}{}..", format_date_display(&s)),
+            (None, Some(e)) => write!(f, "..{approx}{}", format_date_display(&e)),
             (None, None) => write!(f, "{approx}?"),
         }
     }
@@ -237,6 +273,36 @@ pub fn parse_date_flexible(s: &str) -> Option<DateRange> {
         });
     }
     parse_date_part(t, false).map(DateRange::exact)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod fallible_tests {
+    use super::*;
+
+    /// The new P1 MR 2 variant: Display contract + `source()` chain.
+    /// `IndeterminateOffset` is a unit struct, constructible here.
+    #[test]
+    fn local_offset_unavailable_display_contract() {
+        let e = DateError::LocalOffsetUnavailable {
+            source: time::error::IndeterminateOffset,
+        };
+        let msg = format!("{e}");
+        assert!(
+            msg.contains("local UTC offset"),
+            "unexpected display: {msg}"
+        );
+        assert!(
+            std::error::Error::source(&e).is_some(),
+            "source() must expose the underlying time error"
+        );
+    }
+
+    #[test]
+    fn format_date_ok_path_unit() {
+        let d = ymd(2020, 11, 10).unwrap();
+        assert_eq!(format_date(&d).unwrap(), "2020-11-10");
+    }
 }
 
 #[cfg(test)]
