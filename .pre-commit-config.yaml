@@ -1,0 +1,14 @@
+# Détection de secrets — compatible prek (drop-in pre-commit) et pre-commit.
+# Hook officiel betterleaks « betterleaks-system » : requiert le binaire
+# betterleaks dans le PATH (releases GitHub, v2.0.3 épinglée ici).
+# Le hook scanne les changements stagés (git diff --cached) au pre-commit.
+# La garantie « tout ce qui est push vers le serveur » est assurée par le job
+# CI secrets-scan (.github/workflows/tooling.yml) qui scanne tout l'historique.
+# Doc : .vibe/batch/README.md § Couche anti-fuite de secrets.
+repos:
+  - repo: https://github.com/betterleaks/betterleaks
+    rev: v2.0.3
+    hooks:
+      - id: betterleaks-system
+        name: betterleaks — détection de secrets (fichiers stagés)
+        stages: [pre-commit, manual]

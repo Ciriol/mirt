@@ -1,0 +1,118 @@
+# Manifeste du kit batch multi-agents mirt — LOT 1 (read-only, 20 tâches).
+# Format : [defaults] s'applique à toutes les tâches ; chaque [[tasks]] peut
+# surcharger n'importe quel champ. Champs : id, agent, model, prompt (relatif à
+# .vibe/batch/), mode (readonly|write), max_turns, time_limit (s), max_price ($),
+# vars (table de variables injectées dans le gabarit {{KEY}}).
+#
+# Lot 1 = revues et audits EN LECTURE SEULE : aucun fichier modifié, livrable =
+# rapport dans runs/<id>/answer.md. Lancer avec :
+#   .vibe/batch/run-batch.sh --dry-run     # prévisualiser
+#   .vibe/batch/run-batch.sh               # exécuter (clé API requise)
+
+[defaults]
+agent = "reviewer"
+model = "mistral-large-4-0"
+mode = "readonly"
+max_turns = 60
+time_limit = 2700
+max_price = 5.0
+
+[[tasks]]
+id = "review-model-structure"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/model.rs — partie structure : Node, Graph, add_node/try_add_node, link/unlink, apply_link_raw, gestion de la clôture transitive, get_mut", FOCUS = "invariants d'adjacence bidirectionnelle, invalidation conservatrice de la closure, atomicité de try_add_node (DuplicateId, UnexpectedAdjacency), conformité au contrat documenté de get_mut déprécié" }
+
+[[tasks]]
+id = "review-model-algos"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/model.rs — partie algorithmes : filter/try_filter, transitive_reduction/try_transitive_reduction, induced_subtree, meld, duplicate_subtree, diff_subtrees, renumbering", FOCUS = "fail-closed des variantes try_*, témoins d'erreur MissingWeight exacts et déterministes, préservation des poids, panics possibles sur graphes dégénérés" }
+
+[[tasks]]
+id = "review-validation"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/validation.rs", FOCUS = "complétude des variantes de ValidationError (non_exhaustive), détection cycles/diamants, MissingWeight bidirectionnel, UnexpectedAdjacency, DuplicateId, messages d'erreur actionnables" }
+
+[[tasks]]
+id = "review-date"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/date.rs", FOCUS = "fail-closed des helpers Result (ts_to_local, format_ts_local, local_offset, today, day_bounds, format_date), variantes de DateError et sources time, gestion des offsets indeterminés, is_completed_on_date" }
+
+[[tasks]]
+id = "review-entropy"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/entropy.rs", FOCUS = "correction mathématique des formules, gestion des graphes vides ou dégénérés (division par zéro, log de 0), panics possibles" }
+
+[[tasks]]
+id = "review-centrality"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/centrality.rs", FOCUS = "correction des algorithmes de centralité sur multitarbres, gestion des graphes déconnectés, complexité, panics possibles" }
+
+[[tasks]]
+id = "review-shortest-path"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/shortest_path.rs", FOCUS = "correction sur graphes pondérés et multitarbres, gestion des poids manquants, cycles négatifs éventuels, panics possibles" }
+
+[[tasks]]
+id = "review-dominators"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/dominators.rs", FOCUS = "correction de l'algorithme de dominateurs, racines multiples, graphes non connexes, panics possibles" }
+
+[[tasks]]
+id = "review-community"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/community.rs", FOCUS = "détection de communautés sur multitarbres, déterminisme, gestion des cas dégénérés, panics possibles" }
+
+[[tasks]]
+id = "review-structure-index-sort"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/structure.rs, src/index.rs, src/sort.rs", FOCUS = "cohérence entre les trois modules, indexation, tris déterministes, panics possibles, docs des items publics" }
+
+[[tasks]]
+id = "review-constraints-projection"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/constraints.rs, src/projection.rs", FOCUS = "Constraints purement structurelles (pas de règles métier), combinateurs opt-in, projections fidèles, panics possibles" }
+
+[[tasks]]
+id = "review-conversion"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/conversion.rs", FOCUS = "conversions depuis/vers autres représentations, gestion d'erreurs fail-closed, matches sur ValidationError avec fallback wildcard, panics possibles" }
+
+[[tasks]]
+id = "review-io"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/io.rs", FOCUS = "lecteurs (JSON/GraphML) construisant via des chemins validés (add_node, link_weighted), gestion des entrées malformées, fail-closed, panics possibles sur fichiers adversariaux" }
+
+[[tasks]]
+id = "review-builder-transaction"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/builder.rs, src/transaction.rs", FOCUS = "usage de apply_link_raw (pub(crate)), atomicité des transactions, rollback, validation en fin de build, panics possibles" }
+
+[[tasks]]
+id = "review-petgraph-compat"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/petgraph_compat.rs", FOCUS = "fidélité de l'adaptateur petgraph, features cfg, matches sur ValidationError avec wildcard, panics possibles" }
+
+[[tasks]]
+id = "review-random"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/random.rs", FOCUS = "PRNG (Rng::new, graine 0 mappée sur 1), générateurs de graphes aléatoires, reproductibilité, panics possibles — rappel : la génération aléatoire est un outil de test de la bibliothèque, pas une feature métier" }
+
+[[tasks]]
+id = "review-lib"
+prompt = "prompts/review-module.md"
+vars = { TARGET = "src/lib.rs", FOCUS = "ré-exports publics (dont DateError sous cfg dates), organisation des modules, features Cargo cohérents, docs du crate, surface d'API SemVer" }
+
+[[tasks]]
+id = "audit-ci"
+prompt = "prompts/audit-ci.md"
+vars = { TARGET = ".github/workflows/ (ci.yml, binder-base.yml, release-dry-run.yml), deny.toml, Cargo.toml, section CI de AGENTS.md" }
+
+[[tasks]]
+id = "audit-docs"
+prompt = "prompts/audit-docs.md"
+vars = { TARGET = "README.md, README.fr.md, CHANGELOG.md, docs/README.md, docs/roadmap.md comparés au code réel, plus les items publics sans doc rustdoc (cargo doc -D warnings)" }
+
+[[tasks]]
+id = "audit-generalization"
+prompt = "prompts/audit-generalization.md"
+vars = { TARGET = "tous les modules algorithmiques de src/ (model, shortest_path, centrality, dominators, community, entropy, sort, structure, projection, conversion, petgraph_compat)" }

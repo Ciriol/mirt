@@ -1,0 +1,47 @@
+name: Tooling
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets-scan:
+    name: secrets / betterleaks (historique git complet)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # scan de tout l'historique atteignable
+      - name: Installer betterleaks v2.0.3 (épinglé)
+        run: |
+          curl -sSL -o /tmp/bl.tar.gz https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz
+          tar xzf /tmp/bl.tar.gz -C /tmp betterleaks
+          sudo install -m 0755 /tmp/betterleaks /usr/local/bin/betterleaks
+          betterleaks --version
+      - name: Scan de tout l'historique git
+        # Pas de pipe : le code de sortie du scan doit remonter tel quel.
+        run: betterleaks git --redact --no-banner --exit-code=1
+
+  batch-kit-tests:
+    name: batch-kit / tests scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: bash -n (syntaxe)
+        run: bash -n .vibe/batch/common.sh .vibe/batch/run-one.sh .vibe/batch/run-batch.sh .vibe/batch/tests/test-kit.sh
+      - name: shellcheck
+        run: shellcheck -x .vibe/batch/common.sh .vibe/batch/run-one.sh .vibe/batch/run-batch.sh .vibe/batch/tests/test-kit.sh
+      - name: Installer yq (Go, v4.55.1 épinglé)
+        run: |
+          curl -sSL -o /tmp/yq https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64
+          sudo install -m 0755 /tmp/yq /usr/local/bin/yq
+          yq --version
+      - name: Validation du manifeste + dry-run (sans vibe installé)
+        run: |
+          yq -p=toml -o=json '.' .vibe/batch/tasks.toml | jq -e '.tasks | length > 0' > /dev/null
+          .vibe/batch/run-batch.sh --dry-run --no-fetch
+      - name: Tests E2E du kit (shim vibe, sans API)
+        run: .vibe/batch/tests/test-kit.sh
