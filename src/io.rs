@@ -427,6 +427,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
 ///   are outside mirt's perimeter by design. The witness cycle is returned
 ///   so the caller can route the data to a general graph library (e.g.
 ///   petgraph) — the "dispatch" half of issue #7.
+///
+/// `#[non_exhaustive]`: new variants may be added in minor releases
+/// (P1 API contract, plan note 111).
+#[non_exhaustive]
 pub enum AutoImport<N, E, Ix: IndexType = i64> {
     /// Structure satisfies the strict multitree invariants (no cycle, no
     /// diamond): built under [`crate::constraints::Multitree`] constraints.
@@ -591,7 +595,11 @@ where
 /// Available only with the `petgraph-compat` feature (which pulls the
 /// `petgraph` crate). Petgraph node indices are sequential in declaration
 /// order; the mirt id lives in the payload (e.g. [`crate::model::Node`]).
+///
+/// `#[non_exhaustive]`: new variants may be added in minor releases
+/// (P1 API contract, plan note 111).
 #[cfg(feature = "petgraph-compat")]
+#[non_exhaustive]
 pub enum RoutedImport<N, E, Ix: IndexType = i64> {
     /// Structure satisfies the strict multitree invariants: built under
     /// [`crate::constraints::Multitree`] constraints.

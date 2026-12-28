@@ -75,6 +75,8 @@ pub use conversion::{
     BoundaryEdge, ConversionError, IdMap, MirtConversion, PetgraphConversion, Projection,
     from_petgraph, project_petgraph, to_petgraph,
 };
+#[cfg(feature = "dates")]
+pub use date::DateError;
 pub use index::IndexType;
 #[cfg(any(feature = "node-link-json", feature = "graphml"))]
 pub use io::AutoImport;

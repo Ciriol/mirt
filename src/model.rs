@@ -281,7 +281,11 @@ pub enum ContractError<Ix: IndexType = i64> {
 /// Outcome of structural constraint classification (see
 /// [`Graph::classify_constraints`]): which constraint set the graph's
 /// structure satisfies, with a witness when it satisfies none strictly.
+///
+/// `#[non_exhaustive]`: new variants may be added in minor releases
+/// (P1 API contract, plan note 111).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ConstraintClass<Ix: IndexType = i64> {
     /// No directed cycle and no diamond (two distinct directed paths
     /// between the same pair of nodes): the structure satisfies the

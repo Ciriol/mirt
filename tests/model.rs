@@ -1623,6 +1623,7 @@ fn classify_random_dags_agrees_with_validation() {
                         "classified Dag (seed {seed} n {n}) must fail Multitree construction"
                     );
                 }
+                other => panic!("unhandled ConstraintClass variant: {other:?}"),
             }
         }
     }
