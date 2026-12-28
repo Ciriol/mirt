@@ -192,6 +192,32 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   mutators du trait, sémantique préservée).
 
 ### Corrigé
+- *(shortest_path, model, community)* **témoins et sommes déterministes**
+  (note de backlog 119, findings D1+D2+D3) : trois résultats dépendaient de
+  l'ordre d'itération randomisé des HashMap. `dag_longest_path` /
+  `dag_longest_path_weighted` choisissaient le nœud terminal via
+  `dist.iter().max_by(total_cmp)` — en cas d'égalité de coût, le chemin
+  témoin variait selon le processus ; ils itèrent désormais les candidats par
+  id croissant et le **plus petit id gagne l'égalité** (contrat documenté),
+  avec `total_cmp` qui garde les coûts NaN déterministes.
+  `dag_longest_path_length` accumulait le max par fold avec `>=`, dépendant
+  de l'ordre dès qu'un coût NaN apparaît — désormais `total_cmp`. `meld`
+  assignait les ids frais aux nœuds en conflit en itérant `other.nodes()` —
+  l'affectation id↔nœud variait selon le processus ; les nœuds sont désormais
+  traités par id original croissant (documenté). `modularity` accumulait la
+  somme flottante dans l'ordre HashMap des communautés — l'addition
+  flottante n'étant pas associative, l'arrondi variait (4 arrondis distincts
+  observés sur 40 runs pré-fix) ; la somme est désormais accumulée par id de
+  communauté croissant (documenté). Probes phase-0 :
+  `tests/p0_determinism.rs` — 5/5 probes de non-déterminisme échouaient sur
+  le code non corrigé (2 témoins de chemin distincts sur 30 runs, 2 issues
+  NaN distinctes, 2 affectations d'ids frais distinctes, 4 arrondis de
+  modularity distincts sur 40 runs), 8/8 vertes et stables après le fix ;
+  3 probes de préservation (max unique, meld sans conflit, modularity
+  triviale) passent avant et après. Note : en lisant `meld`, un problème
+  lié de représentabilité des ids a été observé dans le calcul de
+  `next_fresh` (`to_usize` wrappe sur ids négatifs — classe F5) ; enregistré
+  comme finding candidat F8 dans la note 119, hors scope de cette MR.
 - *(lint, model, sort)* **`expect_used = "deny"` — plus aucun `expect()` hors
   code de dev** (note de backlog 119, finding F7 — le trou de lint laissé par
   `unwrap_used = "deny"`) : `[lints.clippy]` interdit désormais

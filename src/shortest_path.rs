@@ -12,7 +12,7 @@
 //! *Introduction to Algorithms*, ch. 24 (24.5 for DAG paths); networkx
 //! `dag_longest_path`; JGraphT `DAGShortestPath`.
 
-use std::cmp::Reverse;
+use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap};
 
 use crate::constraints::Constraints;
@@ -172,6 +172,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// `start = None`, the longest path anywhere in the graph (networkx
     /// `dag_longest_path` semantics). Returns `(path, total_cost)`, both
     /// endpoints inclusive, or `None` if the graph is empty or `s` is unknown.
+    /// On a tie for the maximum cost, the **smallest node id** wins, so the
+    /// returned witness is deterministic across processes (D1, MR-5); NaN
+    /// costs are ordered with `total_cmp` (total order).
     /// Ref: Cormen et al., ch. 24.5; networkx `dag_longest_path`; JGraphT
     /// `DAGShortestPath`.
     #[must_use]
@@ -225,10 +228,24 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // dangling child id may have received a dist entry above, but it must
         // not become the path endpoint (O(V) filter instead of an O(E)
         // per-edge guard).
-        let (&end, &total) = dist
-            .iter()
-            .filter(|(id, _)| self.nodes().contains_key(id))
-            .max_by(|a, b| a.1.total_cmp(b.1))?;
+        // End selection restricted to real nodes, iterated in **ascending id
+        // order** (`all_ids` is sorted): on a cost tie the **smallest id**
+        // wins, so the witness is deterministic across processes (D1, MR-5 —
+        // previously `dist.iter().max_by(...)` let the randomized HashMap
+        // iteration order pick the tied endpoint). `total_cmp` keeps NaN costs
+        // deterministic (total order). Dangling `dist` entries are skipped by
+        // construction: `all_ids` lists real nodes only, and `dist.get` skips
+        // nodes without an entry.
+        let mut best: Option<(Ix, f64)> = None;
+        for &id in self.all_ids().iter() {
+            let Some(&d) = dist.get(&id) else {
+                continue;
+            };
+            if best.is_none_or(|(_, b)| d.total_cmp(&b) == Ordering::Greater) {
+                best = Some((id, d));
+            }
+        }
+        let (end, total) = best?;
         let mut path = vec![end];
         let mut cur = end;
         // Bounded reconstruction: a simple path cannot visit more nodes than
@@ -248,7 +265,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
 
     /// Total cost of the longest path (see [`Graph::dag_longest_path`]) without
     /// reconstructing the path — standalone relaxation, no predecessor map.
-    /// `None` under the same conditions.
+    /// `None` under the same conditions. The maximum is computed with
+    /// `total_cmp` (total order), so NaN costs cannot make the result depend
+    /// on the hash-map iteration order (D1, MR-5).
     #[must_use]
     pub fn dag_longest_path_length(
         &self,
@@ -295,7 +314,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             .map(|(_, &d)| d)
             .fold(None, |best, d| {
                 Some(match best {
-                    Some(b) if b >= d => b,
+                    // `total_cmp` (total order, NaN included): the max no
+                    // longer depends on the iteration order, even with NaN
+                    // costs (D1, MR-5) — `b >= d` was false on both sides
+                    // with NaN. Identical to `b >= d` for non-NaN values.
+                    Some(b) if b.total_cmp(&d) != Ordering::Less => b,
                     _ => d,
                 })
             })
@@ -312,7 +335,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// without validation) the weights map may hold orphan entries, which
     /// are ignored **by construction** — the walk iterates real links only,
     /// so no phantom edge can ever be relaxed. Dangling child ids are
-    /// skipped as in [`Graph::dag_longest_path`].
+    /// skipped as in [`Graph::dag_longest_path`]. On a tie for the maximum
+    /// cost, the **smallest node id** wins (deterministic witness, D1/MR-5).
     #[must_use]
     pub fn dag_longest_path_weighted(&self, start: Option<Ix>) -> Option<(Vec<Ix>, f64)>
     where
@@ -359,7 +383,20 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 }
             }
         }
-        let (&end, &total) = dist.iter().max_by(|a, b| a.1.total_cmp(b.1))?;
+        // Same deterministic end selection as `dag_longest_path` (D1, MR-5):
+        // ascending id order, smallest id wins a cost tie, `total_cmp` keeps
+        // NaN deterministic. Dangling children were already skipped in the
+        // relaxation loop above, so every `dist` key is a real node.
+        let mut best: Option<(Ix, f64)> = None;
+        for &id in self.all_ids().iter() {
+            let Some(&d) = dist.get(&id) else {
+                continue;
+            };
+            if best.is_none_or(|(_, b)| d.total_cmp(&b) == Ordering::Greater) {
+                best = Some((id, d));
+            }
+        }
+        let (end, total) = best?;
         let mut path = vec![end];
         let mut cur = end;
         // Bounded reconstruction: a simple path cannot visit more nodes than

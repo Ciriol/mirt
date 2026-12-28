@@ -3052,7 +3052,9 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
     /// rather than silently receiving `E::default()`; the witness is
     /// reported in `other`'s original id space. Links are collected sorted
     /// before the transaction starts, so the first reported error is
-    /// deterministic.
+    /// deterministic. Fresh ids on conflict are assigned in **ascending
+    /// original-id order** of `other`'s nodes, so the merged graph is
+    /// deterministic across processes (D2, MR-5).
     /// Ref: Demaine et al., "Confluently Persistent Tries" (meld operation),
     /// here constrained to keep the no-diamond property.
     pub fn meld(&mut self, other: &Graph<C, Node<Ix>, E, Ix>) -> Result<(), LinkError<Ix>>
@@ -3102,7 +3104,15 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
             .map(|k| k.to_usize())
             .max()
             .map_or(0, |m| m.saturating_add(1));
-        for (&id, n) in other.nodes() {
+        // Iterate `other`'s nodes in **ascending id order** (`all_ids` is
+        // sorted): when several nodes conflict, fresh ids are assigned in a
+        // deterministic order (D2, MR-5 — previously the randomized HashMap
+        // iteration order of `other.nodes()` decided which conflicting node
+        // got which fresh id, so the merged graph varied across processes).
+        for &id in other.all_ids().iter() {
+            let Some(n) = other.nodes().get(&id) else {
+                continue; // unreachable: all_ids lists exactly the node keys
+            };
             let new_id = if tx.graph().nodes().contains_key(&id) {
                 // Conflict: the node of `other` is added with a fresh id
                 // (documented behavior) and its payload is preserved.

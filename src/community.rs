@@ -64,7 +64,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// equivalent).
     ///
     /// Complexity: O(V + E). Best-effort on incoherent graphs (dangling
-    /// children are skipped, no panic).
+    /// children are skipped, no panic). The sum is accumulated in ascending
+    /// community id order, so the floating-point rounding is deterministic
+    /// across processes (D3, MR-5).
     pub fn modularity(&self, partition: &HashMap<Ix, usize>) -> Result<f64, ModularityError<Ix>> {
         let ids = self.all_ids();
         let id_set: HashSet<Ix> = ids.iter().copied().collect();
@@ -114,8 +116,15 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         }
 
         let m_f = m as f64;
+        // Accumulate in **ascending community id order**: float addition is
+        // not associative, so iterating the HashMap `d` directly made `q`
+        // depend on the randomized iteration order (D3, MR-5 — 4 distinct
+        // roundings observed over 40 runs pre-fix). Sorting the entries first
+        // makes the sum order — and therefore the rounding — deterministic.
+        let mut entries: Vec<(usize, u64)> = d.iter().map(|(&c, &dc)| (c, dc)).collect();
+        entries.sort_unstable_by_key(|(c, _)| *c);
         let mut q = 0.0;
-        for (&c, &dc) in &d {
+        for (c, dc) in entries {
             let lc = internal.get(&c).copied().unwrap_or(0) as f64;
             let dc_f = dc as f64;
             q += lc / m_f - (dc_f / (2.0 * m_f)).powi(2);

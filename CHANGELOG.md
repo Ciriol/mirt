@@ -183,6 +183,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mechanical getter / trait-mutator rewrites, semantics preserved).
 
 ### Fixed
+- *(shortest_path, model, community)* **deterministic witnesses and sums**
+  (backlog note 119, findings D1+D2+D3): three results depended on the
+  randomized HashMap iteration order. `dag_longest_path` /
+  `dag_longest_path_weighted` picked the endpoint with
+  `dist.iter().max_by(total_cmp)` — on a cost tie the witness path varied
+  across processes; they now iterate candidates in ascending id order and the
+  **smallest id wins a tie** (documented contract), with `total_cmp` keeping
+  NaN costs deterministic. `dag_longest_path_length` folded the max with
+  `>=`, which is order-dependent as soon as a NaN cost appears — now
+  `total_cmp`. `meld` assigned fresh ids to conflicting nodes while iterating
+  `other.nodes()` — the id↔node assignment varied across processes; nodes are
+  now processed in ascending original-id order (documented). `modularity`
+  accumulated the float sum in the HashMap order of communities — float
+  addition is not associative, so the rounding varied (4 distinct roundings
+  observed over 40 runs pre-fix); the sum is now accumulated in ascending
+  community id order (documented). Phase-0 probes:
+  `tests/p0_determinism.rs` — 5/5 non-determinism probes failed on the
+  unfixed code (2 distinct path witnesses over 30 runs, 2 distinct NaN
+  outcomes, 2 distinct fresh-id assignments, 4 distinct modularity roundings
+  over 40 runs), 8/8 green and stable after the fix; 3 preservation probes
+  (unique max, conflict-free meld, trivial modularity) pass before and after.
+  Note: while reading `meld`, a related id-representability issue was
+  observed in the `next_fresh` computation (`to_usize` wraps on negative ids
+  — F5 class); recorded as candidate finding F8 in note 119, out of this
+  MR's scope.
 - *(lint, model, sort)* **`expect_used = "deny"` — no `expect()` outside dev
   code** (backlog note 119, finding F7 — the lint gap left by
   `unwrap_used = "deny"`): `[lints.clippy]` now denies `clippy::expect_used`
