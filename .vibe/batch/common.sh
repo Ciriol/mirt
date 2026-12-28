@@ -39,16 +39,28 @@ render_template() {
   printf '%s' "$content"
 }
 
-# Charge MISTRAL_API_KEY sans jamais l'afficher.
-# Priorité : variable d'environnement déjà posée, sinon fichier dédié (JAMAIS ~/.vibe/.env,
-# pour ne pas basculer les sessions interactives sur la facturation API).
+# Charge MISTRAL_API_KEY sans jamais l'afficher NI exécuter le fichier.
+# Formats acceptés dans $API_ENV_FILE :
+#   MISTRAL_API_KEY=<clé>   (guillemets simples/doubles tolérés autour de la valeur)
+#   <clé>                   (token nu sur la première ligne non vide / non commentaire)
+# Priorité : variable d'environnement déjà posée, sinon le fichier (parsé ligne à
+# ligne — jamais sourcé, un source exécute le contenu et peut leak la clé dans
+# les messages d'erreur). JAMAIS ~/.vibe/.env : cela basculerait les sessions
+# interactives sur la facturation API.
 load_api_key() {
   if [[ -z "${MISTRAL_API_KEY:-}" && -f "$API_ENV_FILE" ]]; then
-    set -a
-    # shellcheck disable=SC1090
-    . "$API_ENV_FILE"
-    set +a
+    local line key=""
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      line="${line%$'\r'}"
+      case "$line" in
+        ''|'#'*) continue ;;
+        MISTRAL_API_KEY=*) key="${line#MISTRAL_API_KEY=}"; break ;;
+        *) [[ -z "$key" ]] && key="$line" ;;
+      esac
+    done < "$API_ENV_FILE"
+    key="${key%\"}"; key="${key#\"}"; key="${key%\'}"; key="${key#\'}"
+    [[ -n "$key" ]] && MISTRAL_API_KEY="$key"
   fi
-  [[ -n "${MISTRAL_API_KEY:-}" ]] || die "MISTRAL_API_KEY absente. Crée une clé dans console.mistral.ai (La Plateforme), puis mets-la dans $API_ENV_FILE (chmod 600, format : MISTRAL_API_KEY=...) ou exporte-la. Ne la mets PAS dans ~/.vibe/.env."
+  [[ -n "${MISTRAL_API_KEY:-}" ]] || die "MISTRAL_API_KEY absente. Formats acceptés dans $API_ENV_FILE : MISTRAL_API_KEY=<clé> ou <clé> (token nu, 1re ligne). Ne mets pas ce fichier dans ~/.vibe/.env et ne le source jamais."
   export MISTRAL_API_KEY
 }

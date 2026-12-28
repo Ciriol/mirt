@@ -46,8 +46,11 @@ peut le surcharger par tâche (`model = ...`), passé via `--model`.
    chmod 600 ~/.secrets/mistral-api.env
    ```
    **Ne pas la mettre dans `~/.vibe/.env`** : cela basculerait aussi les sessions
-   interactives sur la facturation API. L'orchestrateur source ce fichier uniquement
-   pour ses propres runs. Alternative : exporter `MISTRAL_API_KEY` dans le shell.
+   interactives sur la facturation API. L'orchestrateur **parse** ce fichier ligne à
+   ligne (il ne le `source` jamais — un source exécute le contenu et peut afficher la
+   clé dans les messages d'erreur). Formats acceptés : `MISTRAL_API_KEY=<clé>`
+   (guillemets tolérés) ou le **token nu** sur la première ligne non vide/non
+   commentaire. Alternative : exporter `MISTRAL_API_KEY` dans le shell.
 2. **Modèles** : vérifier que les modèles référencés (`mistral-large-4-0`,
    `mistral-5-0-flash`, `mistral-5-0-nano`, `mistral-medium-latest`) sont bien servis
    par ta clé API (le catalogue API peut différer de celui du plan CLI). Sinon, ajuster
