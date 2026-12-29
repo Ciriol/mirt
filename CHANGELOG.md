@@ -138,6 +138,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `Graph` are unchanged. Unit tests in `src/model.rs`
   (`payload_node_tests`), public integration test in
   `tests/generic_payload.rs` (`payload_node_wrapper_end_to_end`).
+- *(date)* **`date::scale` — semantic zoom on dates (PoC, additive, behind the
+  `dates` feature)** — new `Scale` (Nano…MegaYear) and `Stamp` (`Day` /
+  `Instant` / `Deep`) carrying the declared precision as metadata:
+  `Stamp::parse` infers the scale (`2026`, `2026-W03`, `2026-01-15`,
+  `...T14:30:45.123`, `65 Ma`, GEDCOM modifiers), `project(scale)` expands to
+  a coarser scale as a range (never invents finer precision), `format_at`
+  displays at a chosen zoom, `PartialOrd` orders by lower bound within a
+  variant (cross-variant incomparable). Deep time uses years before 1950
+  (BP/ka/Ma), outside `time::Date` (±9999 years). No existing behavior
+  change; 10 unit tests.
 
 ### Changed
 - *(model)* **MR-6c élargi (note 119 G3): set-operation rebuild loops

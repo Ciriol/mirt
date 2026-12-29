@@ -3,6 +3,12 @@
 //!
 //! All dates here are calendar dates `YYYY-MM-DD` in **local time**, matching
 //! the upstream Go behaviour.
+//!
+//! [`scale`] adds the semantic zoom (PoC): scale-aware [`scale::Stamp`] values
+//! carrying their declared precision (year, ISO week, day, hour … nanosecond,
+//! deep time in years BP).
+
+pub mod scale;
 
 pub use time::{Date, Duration, Month, OffsetDateTime, UtcOffset, Weekday};
 
