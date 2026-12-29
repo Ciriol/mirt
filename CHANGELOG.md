@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- *(tests)* **Anti-drift contract tests for the deliberately distinct pairs
+  (note vault 124, Axe 1)** — `filter_defaults_weight_on_weightless_kept_link`,
+  `transitive_reduction_defaults_weight_on_weightless_kept_edge` and
+  `infallible_defaults_vs_fallible_refuses_same_input` in
+  `tests/p1_fallible_variants.rs` pin the **infallible** side of the P1 debt
+  (note 106): on incoherent input the infallible variants keep the weightless
+  link and default its weight to `E::default()`, while the fail-closed
+  variants refuse with `MissingWeight`. Only the fail-closed side was pinned
+  before; a future refactor unifying the behaviours now fails these tests.
+  Produced by a 2-agent batch pipeline (write + independent readonly
+  verification), diff reviewed and tests re-run by the orchestrator.
 - *(examples)* `examples/bench_topological_order.rs` — reference benchmark
   for `Graph::topological_order` (shapes `antichain`/`chain`/`random`,
   order-sensitive checksum `acc`, `first5` emission preview and `valid`
