@@ -246,6 +246,15 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   chemin chaud, `lowest_common_ancestor`, `accumulate_from` de Brandes,
   `compact_ids` multi-start ordonné, DFS 3-couleurs) restent inline avec
   commentaires explicatifs. 3 nouveaux tests dont le contrat d'ids pendants.
+- *(docs)* **Processus de release aligné sur la pratique (git-cliff)** — la
+  section curée `[Unreleased]` est renommée en `[X.Y.Z] — date` à la release
+  (squelette neuf inséré au-dessus pour le cycle suivant) et miroitée
+  manuellement dans CHANGELOG.fr.md ; `git cliff --unreleased` sert de
+  contre-vérification. RELEASING.md et le commentaire d'en-tête de
+  cliff.toml le disent désormais explicitement : ne pas utiliser
+  `git cliff --prepend` tant qu'un `[Unreleased]` curé existe (la section
+  générée se placerait au-dessus, laissant une section zombie — démontré
+  le 2026-12-29 sur une copie /tmp).
 
 ### Corrigé
 - *(model)* **collision d'ids frais dans `meld` / `duplicate_subtree` —

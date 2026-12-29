@@ -232,6 +232,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `lowest_common_ancestor`, Brandes `accumulate_from`, ordered multi-start
   `compact_ids`, 3-color DFS) intentionally kept inline with explanatory
   comments. 3 new tests incl. the dangling-id contract.
+- *(docs)* **Release process aligned with practice (git-cliff)** — the
+  curated `[Unreleased]` section is retitled to `[X.Y.Z] — date` at release
+  (fresh skeleton inserted above for the next cycle) and mirrored manually
+  in CHANGELOG.fr.md; `git cliff --unreleased` is the cross-check preview.
+  RELEASING.md and the cliff.toml header comment now say so explicitly:
+  `git cliff --prepend` must NOT be used while a curated `[Unreleased]`
+  exists (the generated section would land above it, leaving a zombie
+  section — demonstrated 2026-12-29 on a /tmp copy).
 
 ### Fixed
 - *(model)* **fresh-id collision in `meld` / `duplicate_subtree` — silent

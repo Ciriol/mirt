@@ -2,14 +2,16 @@
 # https://git-cliff.org/docs/configuration
 #
 # Workflow (voir RELEASING.md) :
-#   git cliff --unreleased                          # aperçu (stdout) pendant le dev
-#   git cliff --unreleased --tag vX.Y.Z --prepend CHANGELOG.md
-#                                                   # à la release : préfixe la section
-#                                                   # [X.Y.Z] après l'en-tête, au-dessus
-#                                                   # des sections précédentes.
-# Ne jamais persister de section [Unreleased] dans le fichier (sinon doublon
-# à la release). L'en-tête est STATIQUE : apparié par son texte exact, pas de
-# marqueur (header_marker désactivé). Le CHANGELOG.fr.md reste manuel.
+#   git cliff --unreleased                          # aperçu / contre-vérification
+#                                                   # (stdout), pendant le dev et à la release
+# Le CHANGELOG.md est CURÉ à la main : la section [Unreleased] est remplie à
+# chaque MR puis RENOMMÉE en [X.Y.Z] — date à la release (voir RELEASING.md).
+# NE PAS utiliser `git cliff --prepend CHANGELOG.md` tant qu'une section
+# [Unreleased] curée existe : la section générée serait insérée au-dessus et
+# la section curée resterait en zombie entre [X.Y.Z] et la précédente
+# (doublon, démontré 2026-12-29 sur une copie /tmp, repo intact).
+# L'en-tête est STATIQUE : apparié par son texte exact, pas de marqueur
+# (header_marker désactivé). Le CHANGELOG.fr.md reste manuel.
 
 [changelog]
 # En-tête statique = préambule exact du CHANGELOG.md curé. --prepend le
