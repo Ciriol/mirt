@@ -107,7 +107,7 @@ pub use io::NodeLinkError;
 ))]
 pub use io::RoutedImport;
 pub use model::{
-    ConstraintClass, ContractError, Graph, LinkError, Node, NodeData, NodeId, Status,
+    ConstraintClass, ContractError, Graph, LinkError, Node, NodeData, NodeId, PayloadNode, Status,
     TopologicalSortsError, UnionError, classify_raw_structure,
 };
 #[cfg(feature = "petgraph-compat")]

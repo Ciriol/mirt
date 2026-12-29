@@ -75,6 +75,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   root, fully isolated component, multiple roots sharing a child, deep
   `intersect_dom` walk with a root shortcut edge), and public `sort_children`
   integration tests in `tests/model.rs` (`SortMode::Id` / `Name` / `Status`).
+- *(model)* **`PayloadNode<T, Ix = i64>`** (issue #82, point 1) — generic node
+  wrapper that stores `id`, the user payload `T` and the `parents`/`children`
+  adjacency internally and implements `NodeData<Ix>`, so a custom payload no
+  longer needs its own adjacency vectors and hand-written `NodeData` impl.
+  Payload accessors: `payload()`, `payload_mut()`, `into_payload()`, plus
+  `Deref`/`DerefMut` to `T`; adjacency stays private and is mutated only through
+  the validated `Graph::link`/`unlink` (same rule as `Node`). Documented
+  defaults: `is_date_node()` is `false` (a generic payload is never a date
+  node — use the domain `Node` with `DateRooted` when date nodes matter) and
+  `label_hash` stays structure-only. Backward-compatible addition only: `Node`
+  and `Graph` are unchanged. Unit tests in `src/model.rs`
+  (`payload_node_tests`), public integration test in
+  `tests/generic_payload.rs` (`payload_node_wrapper_end_to_end`).
 
 ### Changed
 - *(ci)* **Checked-feature test matrix** — new `test / checked features`
