@@ -91,11 +91,7 @@ impl OneMaxGenome {
     /// `b`. Both genomes must have the same length and `point` must not
     /// exceed it (fixed demo inputs — asserted, not validated).
     pub fn crossover(a: &OneMaxGenome, b: &OneMaxGenome, point: usize) -> OneMaxGenome {
-        assert_eq!(
-            a.bits.len(),
-            b.bits.len(),
-            "crossover needs equal lengths"
-        );
+        assert_eq!(a.bits.len(), b.bits.len(), "crossover needs equal lengths");
         assert!(point <= a.bits.len(), "crossover point out of range");
         let mut bits = a.bits[..point].to_vec();
         bits.extend_from_slice(&b.bits[point..]);
@@ -347,10 +343,7 @@ pub fn hubs(g: &Lineage) -> Vec<(i64, f64)> {
 pub fn fitness_progression(g: &Lineage, path: &[i64]) -> Vec<(i64, String, u32)> {
     path.iter()
         .map(|&id| {
-            let genome = g
-                .get(id)
-                .expect("path node exists")
-                .payload();
+            let genome = g.get(id).expect("path node exists").payload();
             (id, genome.display_bits(), genome.fitness)
         })
         .collect()
@@ -539,8 +532,7 @@ mod tests {
         let mut g = demo_lineage();
         // Crossover between individuals 9 ("11111101") and 6 ("11111010")
         // at point 4 → "11111010" (takes first 4 bits from 9, last 4 from 6)
-        let fitness =
-            apply_crossover_tx(&mut g, 9, 6, 11, 4).expect("crossover tx succeeds");
+        let fitness = apply_crossover_tx(&mut g, 9, 6, 11, 4).expect("crossover tx succeeds");
         assert_eq!(fitness, 6);
         let child = g.get(11).expect("child 11 exists").payload();
         assert_eq!(child.display_bits(), "11111010");
