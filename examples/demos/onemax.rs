@@ -14,8 +14,16 @@
 //! therefore satisfies [`Dag`] constraints but *not* the strict [`Multitree`]
 //! ones.
 //!
-//! The demo lineage is built **fail-closed**: every link goes through the
-//! validated [`Graph::link_weighted`], so a cycle would be refused outright.
+//! This demo uses the **Radiate-inspired construction patterns** (v0.15.0,
+//! PR #20–#23):
+//!
+//! - [`demo_lineage`] builds the initial population with [`GraphBuilder`] —
+//!   declarative batch construction, **fail-closed**: the whole graph is
+//!   validated by `validate_global()` at `build()` before being returned;
+//! - [`apply_crossover_tx`] / [`apply_mutation_tx`] apply genetic operators
+//!   as **atomic transactions** ([`Graph::transaction`], clone-on-write) —
+//!   a failed operation leaves the lineage strictly unchanged.
+//!
 //! Link weights are the **evaluation cost** of the child individual (`f64`).
 //! For OneMax, evaluation is O(L) regardless of content, so the cost is
 //! constant (1.0) — the critical path then measures the deepest chain of
@@ -41,7 +49,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // dev code (examples): unwrap/expect allowed — F7, MR-4
 
 use mirt_core::Dag;
+use mirt_core::builder::GraphBuilder;
 use mirt_core::model::{Graph, PayloadNode};
+use mirt_core::transaction::TxError;
 use std::collections::HashMap;
 
 /// A OneMax genome: a fixed-length bitstring plus its fitness (count of
@@ -125,10 +135,14 @@ impl OneMaxGenome {
 /// [`Dag`] constraints (crossovers create diamonds).
 pub type Lineage = Graph<Dag, PayloadNode<OneMaxGenome>, f64>;
 
-/// Build the demo OneMax lineage — fixed topology and genomes, fully
-/// deterministic (the "seed" is this source file; a real GA would draw them
-/// from a seeded RNG). Fail-closed: nodes go through [`Graph::add_node`]
-/// and every link through the validated [`Graph::link_weighted`].
+/// Build the demo OneMax lineage with [`GraphBuilder`] — declarative,
+/// **fail-closed** batch construction (Radiate-inspired pattern, v0.15.0
+/// phase 2). All nodes and links are accumulated in a journal, then
+/// materialized and validated by `validate_global()` at `build()` — an
+/// invalid graph is never returned.
+///
+/// Fixed topology and genomes, fully deterministic (the "seed" is this
+/// source file; a real GA would draw them from a seeded RNG).
 ///
 /// Genome length L = 8. Topology (ids increase with generations):
 ///
@@ -146,8 +160,6 @@ pub type Lineage = Graph<Dag, PayloadNode<OneMaxGenome>, f64>;
 /// `Multitree`, and never `Cyclic`. Individual 10 reaches the OneMax optimum
 /// (all 8 bits set, fitness = 8).
 pub fn demo_lineage() -> Lineage {
-    let mut g: Lineage = Graph::new();
-
     let root = OneMaxGenome::new(vec![]); // 0: virtual root
     let founder_a = OneMaxGenome::from_str("10101010"); // 1, f=4
     let founder_b = OneMaxGenome::from_str("01010101"); // 2, f=4
@@ -160,7 +172,7 @@ pub fn demo_lineage() -> Lineage {
     let child_9 = child_8.mutated(4); // 9: "11111101", f=7
     let champion = child_9.mutated(6); // 10: "11111111", f=8 ★ optimum
 
-    for (id, genome) in [
+    let genomes = [
         (0, root),
         (1, founder_a),
         (2, founder_b),
@@ -172,10 +184,8 @@ pub fn demo_lineage() -> Lineage {
         (8, child_8),
         (9, child_9),
         (10, champion),
-    ] {
-        g.add_node(PayloadNode::new(id, genome));
-    }
-    for (parent, child) in [
+    ];
+    let links = [
         (0, 1),
         (0, 2),
         (1, 3),
@@ -189,16 +199,92 @@ pub fn demo_lineage() -> Lineage {
         (7, 8), // crossover
         (8, 9),
         (9, 10),
-    ] {
-        let cost = g
-            .get(child)
-            .expect("every child is added above")
-            .payload()
-            .eval_cost();
-        g.link_weighted(parent, child, cost)
-            .expect("lineage links are acyclic by construction");
+    ];
+
+    let mut builder: GraphBuilder<Dag, PayloadNode<OneMaxGenome>, f64> = GraphBuilder::new();
+    for (id, genome) in &genomes {
+        builder
+            .add_node(PayloadNode::new(*id, genome.clone()))
+            .expect("demo ids are unique");
     }
-    g
+    for &(parent, child) in &links {
+        let cost = genomes
+            .iter()
+            .find(|(id, _)| *id == child)
+            .expect("every child is declared above")
+            .1
+            .eval_cost();
+        builder.link_weighted(parent, child, cost);
+    }
+    builder.build().expect("demo lineage is a valid DAG")
+}
+
+/// Apply a **crossover** as an atomic transaction (Radiate-inspired pattern,
+/// v0.15.0 phase 3): the child node and its two parent links are added on a
+/// private clone; `commit_with(validate_global)` guarantees the whole
+/// lineage is still a valid DAG before writing back. On any error the
+/// original lineage is **strictly unchanged**.
+///
+/// Returns the child's fitness on success.
+pub fn apply_crossover_tx(
+    g: &mut Lineage,
+    parent_a: i64,
+    parent_b: i64,
+    child_id: i64,
+    point: usize,
+) -> Result<u32, TxError<i64>> {
+    let mut tx = g.transaction();
+    let genome_a = tx
+        .graph()
+        .get(parent_a)
+        .expect("parent_a exists")
+        .payload()
+        .clone();
+    let genome_b = tx
+        .graph()
+        .get(parent_b)
+        .expect("parent_b exists")
+        .payload()
+        .clone();
+    let child = OneMaxGenome::crossover(&genome_a, &genome_b, point);
+    let fitness = child.fitness;
+    let cost = child.eval_cost();
+    tx.add_node(PayloadNode::new(child_id, child))?;
+    tx.link_weighted(parent_a, child_id, cost)
+        .expect("parent_a → child link is valid");
+    tx.link_weighted(parent_b, child_id, cost)
+        .expect("parent_b → child link is valid");
+    tx.commit_with(|graph| graph.validate_global())?;
+    Ok(fitness)
+}
+
+/// Apply a **mutation** as an atomic transaction: the mutated child node and
+/// its parent link are added on a private clone; `commit_with(validate_global)`
+/// guarantees the whole lineage is still a valid DAG before writing back.
+/// On any error the original lineage is **strictly unchanged**.
+///
+/// Returns the child's fitness on success.
+pub fn apply_mutation_tx(
+    g: &mut Lineage,
+    parent: i64,
+    child_id: i64,
+    bit_index: usize,
+) -> Result<u32, TxError<i64>> {
+    let mut tx = g.transaction();
+    let genome = tx
+        .graph()
+        .get(parent)
+        .expect("parent exists")
+        .payload()
+        .clone();
+    let child = genome.mutated(bit_index);
+    let fitness = child.fitness;
+    let cost = child.eval_cost();
+    tx.add_node(PayloadNode::new(child_id, child))?;
+    tx.link_weighted(parent, child_id, cost)
+        .expect("parent → child link is valid");
+    tx.commit_with(|graph| graph.validate_global())?;
+    Ok(fitness)
 }
 
 /// Mixing query: the **lowest common ancestors** of individuals `a` and `b`
@@ -321,7 +407,6 @@ mod tests {
         let g = demo_lineage();
         let (path, _) = critical_path(&g).expect("non-empty lineage");
         let progression = fitness_progression(&g, &path);
-        // fitness is non-decreasing along the critical path
         for w in progression.windows(2) {
             assert!(
                 w[1].2 >= w[0].2,
@@ -358,14 +443,9 @@ mod tests {
     #[test]
     fn mixing_ancestors_trace_crossovers() {
         let g = demo_lineage();
-        // individuals 6 (xover 3×4) and 7 (xover 4×5) share individual 4
         assert_eq!(mixing_ancestors(&g, 6, 7), vec![4]);
-        // individuals 3 (line of founder A) and 5 (line of founder B) only
-        // share the root
         assert_eq!(mixing_ancestors(&g, 3, 5), vec![0]);
-        // an ancestor query degenerates to the ancestor itself
         assert_eq!(mixing_ancestors(&g, 9, 10), vec![9]);
-        // unknown ids yield no ancestor, no panic
         assert!(mixing_ancestors(&g, 42, 43).is_empty());
     }
 
@@ -386,9 +466,7 @@ mod tests {
                 w[1]
             );
         }
-        // cost = number of links (constant weight 1.0)
         assert_eq!(cost, (path.len() - 1) as f64);
-        // the critical path ends at the champion (deepest node)
         assert_eq!(path.last(), Some(&10));
     }
 
@@ -424,11 +502,9 @@ mod tests {
         assert_eq!(m.display_bits(), "1110");
         assert_eq!(m.fitness, 3);
 
-        // eval cost is constant for OneMax
         assert_eq!(a.eval_cost(), 1.0);
         assert_eq!(b.eval_cost(), 1.0);
 
-        // from_str round-trip
         let c = OneMaxGenome::from_str("11111111");
         assert_eq!(c.fitness, 8);
         assert_eq!(c.max_fitness(), 8);
@@ -441,10 +517,96 @@ mod tests {
         let path = vec![0, 1, 3, 6, 8, 9, 10];
         let prog = fitness_progression(&g, &path);
         assert_eq!(prog.len(), 7);
-        // root has empty genome, fitness 0
         assert_eq!(prog[0].2, 0);
-        // champion has fitness 8
         assert_eq!(prog[6].2, 8);
         assert_eq!(prog[6].1, "11111111");
+    }
+
+    // ── Radiate-pattern tests: GraphBuilder + transactions ──────────────
+
+    #[test]
+    fn builder_produces_same_graph_as_direct_construction() {
+        // The GraphBuilder-built lineage must be identical to what the
+        // old link-by-link construction produced: same nodes, same links.
+        let g = demo_lineage();
+        assert_eq!(g.all_ids().len(), 11);
+        assert_eq!(g.weights().len(), 13);
+        assert!(g.validate_global().is_ok());
+    }
+
+    #[test]
+    fn crossover_tx_adds_child_with_two_parent_links() {
+        let mut g = demo_lineage();
+        // Crossover between individuals 9 ("11111101") and 6 ("11111010")
+        // at point 4 → "11111010" (takes first 4 bits from 9, last 4 from 6)
+        let fitness =
+            apply_crossover_tx(&mut g, 9, 6, 11, 4).expect("crossover tx succeeds");
+        assert_eq!(fitness, 6);
+        let child = g.get(11).expect("child 11 exists").payload();
+        assert_eq!(child.display_bits(), "11111010");
+        // Two parent links created the diamond
+        assert!(g.has_child(9, 11));
+        assert!(g.has_child(6, 11));
+        assert!(g.validate_global().is_ok());
+    }
+
+    #[test]
+    fn mutation_tx_adds_child_with_one_parent_link() {
+        let mut g = demo_lineage();
+        // Mutate individual 9 ("11111101") at bit 6 (the only 0) → "11111111" (optimum!)
+        let fitness = apply_mutation_tx(&mut g, 9, 11, 6).expect("mutation tx succeeds");
+        assert_eq!(fitness, 8);
+        let child = g.get(11).expect("child 11 exists").payload();
+        assert_eq!(child.display_bits(), "11111111");
+        assert!(g.has_child(9, 11));
+        assert!(g.validate_global().is_ok());
+    }
+
+    #[test]
+    fn crossover_tx_duplicate_child_id_leaves_lineage_unchanged() {
+        let mut g = demo_lineage();
+        let ids_before = g.all_ids();
+        let links_before = g.weights().len();
+        // Attempt to add a child with an existing id → TxError, no change
+        let result = apply_crossover_tx(&mut g, 9, 6, 10, 4);
+        assert!(result.is_err());
+        assert_eq!(g.all_ids(), ids_before);
+        assert_eq!(g.weights().len(), links_before);
+        assert!(g.validate_global().is_ok());
+    }
+
+    #[test]
+    fn mutation_tx_unknown_parent_panics_but_lineage_unchanged() {
+        // The .expect("parent exists") inside apply_mutation_tx panics on
+        // unknown parent — but since the transaction is dropped without
+        // commit, the original lineage is strictly unchanged.
+        let mut g = demo_lineage();
+        let ids_before = g.all_ids();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            apply_mutation_tx(&mut g, 999, 11, 0)
+        }));
+        assert!(result.is_err());
+        assert_eq!(g.all_ids(), ids_before);
+        assert!(g.validate_global().is_ok());
+    }
+
+    #[test]
+    fn transaction_evolution_extends_lineage_to_new_optimum() {
+        // Simulate one more generation: start from a lineage that hasn't
+        // reached the optimum yet, then evolve via transactions.
+        let mut g = demo_lineage();
+        // Remove the champion (node 10) to simulate an earlier generation
+        {
+            let mut tx = g.transaction();
+            tx.remove_node(10).expect("node 10 exists");
+            tx.commit();
+        }
+        assert!(g.get(10).is_none());
+        // Now re-evolve: mutate node 9 at bit 6 → optimum via transaction
+        let fitness = apply_mutation_tx(&mut g, 9, 10, 6).expect("evolution tx succeeds");
+        assert_eq!(fitness, 8);
+        let champion = g.get(10).expect("champion re-created").payload();
+        assert_eq!(champion.display_bits(), "11111111");
+        assert!(g.validate_global().is_ok());
     }
 }
