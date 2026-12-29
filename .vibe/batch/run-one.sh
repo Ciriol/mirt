@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
-# run-one.sh — exécute UNE tâche du manifeste. Appelé par run-batch.sh via xargs -P.
-# Usage : run-one.sh <task-id>   (variables d'env : BATCH_ROOT, REPO_ROOT, KIT_DIR, MISTRAL_API_KEY)
+# run-one.sh — exécute UNE tâche dans son worktree dédié, avec gardes fail-closed.
 set -uo pipefail
 
-# shellcheck source=/dev/null # chemin dynamique : common.sh est à côté de ce script
+# shellcheck source=/dev/null
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
 TASK_ID="${1:?usage: run-one.sh <task-id>}"
-# Garde-fou : sans clé API, vibe retomberait sur l'auth OIDC et facturerait
-# l'abonnement CLI. On refuse de lancer dans ce cas (passer par run-batch.sh).
-[[ -n "${MISTRAL_API_KEY:-}" ]] || die "MISTRAL_API_KEY absente : lance via run-batch.sh (qui charge la clé API) pour facturer La Plateforme et non l'abonnement CLI."
+[[ "$TASK_ID" =~ $ID_RE ]] || die "id de tâche invalide : $TASK_ID"
+[[ -n "${MISTRAL_API_KEY:-}" ]] || die "MISTRAL_API_KEY absente : lance via run-batch.sh"
+[[ "$KEEP_VIBE_SESSION" =~ ^[01]$ ]] || die "KEEP_VIBE_SESSION doit valoir 0 ou 1"
 JOB_FILE="$BATCH_ROOT/jobs/$TASK_ID.json"
-[[ -f "$JOB_FILE" ]] || die "job introuvable: $JOB_FILE (lance d'abord run-batch.sh)"
+[[ -f "$JOB_FILE" ]] || die "job introuvable: $JOB_FILE"
+
+# Le verrou du lot reste dans l'orchestrateur, pas dans Vibe et ses descendants.
+exec 9>&-
 
 jget() { jq -r "$1" "$JOB_FILE"; }
-
 AGENT="$(jget '.agent')"
 MODEL="$(jget '.model')"
 PROMPT_REL="$(jget '.prompt')"
@@ -22,44 +23,58 @@ MODE="$(jget '.mode // "readonly"')"
 MAX_TURNS="$(jget '.max_turns')"
 TIME_LIMIT="$(jget '.time_limit')"
 MAX_PRICE="$(jget '.max_price')"
+[[ "$MODE" == "readonly" || "$MODE" == "write" ]] || die "mode invalide : $MODE"
+[[ "$MAX_TURNS" =~ ^[0-9]+$ && "$TIME_LIMIT" =~ ^[0-9]+$ ]] \
+  || die "max_turns et time_limit doivent être des entiers"
+[[ "$MAX_PRICE" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "max_price invalide : $MAX_PRICE"
 
 RUN_DIR="$BATCH_ROOT/runs/$TASK_ID"
+WORKDIR="$BATCH_ROOT/worktrees/$TASK_ID"
 mkdir -p "$RUN_DIR"
+BASE_REF="unknown"
+[[ ! -f "$RUN_DIR/base-ref.txt" ]] || BASE_REF="$(cat "$RUN_DIR/base-ref.txt")"
 
-# --- rendu du prompt (gabarit + variables built-in + vars de la tâche) ---
+write_summary() {
+  local rc="$1" duration="$2" guard="$3" cost="$4" tokens="$5" stop="$6" warnings="$7"
+  jq -n --arg id "$TASK_ID" --arg agent "$AGENT" --arg model "$MODEL" --arg mode "$MODE" \
+    --argjson rc "$rc" --argjson duration_s "$duration" \
+    --arg guard "$guard" --arg cost "$cost" --arg tokens "$tokens" \
+    --arg stop_reason "$stop" --arg config_warnings "$warnings" \
+    --arg run_dir "$RUN_DIR" --arg workdir "$WORKDIR" --arg base_ref "$BASE_REF" \
+    --argjson watchdog_s "$((TIME_LIMIT + WATCHDOG_GRACE))" \
+    '{id:$id,agent:$agent,model:$model,mode:$mode,exit_code:$rc,duration_s:$duration_s,
+      guard:$guard,cost_usd:$cost,total_tokens:$tokens,stop_reason:$stop_reason,
+      config_warnings:$config_warnings,run_dir:$run_dir,workdir:$workdir,base_ref:$base_ref,
+      watchdog_s:$watchdog_s}' > "$RUN_DIR/summary.json" \
+    || die "impossible d'écrire $RUN_DIR/summary.json"
+}
+
 TEMPLATE="$KIT_DIR/$PROMPT_REL"
 [[ -f "$TEMPLATE" ]] || die "gabarit introuvable: $TEMPLATE"
 args=("$(cat "$TEMPLATE")" "TASK_ID" "$TASK_ID" "REPO_ROOT" "$REPO_ROOT")
-while IFS=$'\t' read -r k v; do
-  [[ -n "$k" ]] && args+=("$k" "$v")
+while IFS=$'\t' read -r key value; do
+  [[ -n "$key" ]] && args+=("$key" "$value")
 done < <(jq -r '.vars // {} | to_entries[] | "\(.key)\t\(.value)"' "$JOB_FILE")
 render_template "${args[@]}" > "$RUN_DIR/prompt.md"
 
-# --- workdir selon le mode ---
-if [[ "$MODE" == "write" ]]; then
-  WT="$BATCH_ROOT/worktrees/$TASK_ID"
-  BRANCH="agent/batch-$TASK_ID"
-  if [[ ! -d "$WT" ]]; then
-    mkdir -p "$BATCH_ROOT/worktrees"
-    if git -C "$REPO_ROOT" rev-parse --verify --quiet "refs/heads/$BRANCH" >/dev/null; then
-      git -C "$REPO_ROOT" worktree add "$WT" "$BRANCH" >"$RUN_DIR/git.log" 2>&1 \
-        || die "échec git worktree add (branche existante) : voir $RUN_DIR/git.log"
-    else
-      git -C "$REPO_ROOT" worktree add -b "$BRANCH" "$WT" origin/master >"$RUN_DIR/git.log" 2>&1 \
-        || die "échec git worktree add : voir $RUN_DIR/git.log"
-    fi
-  fi
-  WORKDIR="$WT"
-else
-  WORKDIR="$REPO_ROOT"
+[[ -d "$WORKDIR" ]] || die "worktree absent : $WORKDIR"
+[[ -f "$BATCH_ROOT/baseline-git-status.txt" && -f "$BATCH_ROOT/baseline-git-head.txt" ]] \
+  || die "baseline git absente pour $TASK_ID"
+
+# Réservation atomique après toutes les validations susceptible de faire die,
+# immédiatement avant le seul appel payant.
+if ! budget_reserve "$TASK_ID" "$MAX_PRICE"; then
+  write_summary 3 0 "BUDGET-EXCEEDED" "" "" "budget" "false"
+  log "[$TASK_ID] skippé : budget cumulé insuffisant ($BATCH_BUDGET $)"
+  exit 3
 fi
 
-# --- run vibe headless (clé API => facturation La Plateforme, pas l'abonnement CLI) ---
 log "[$TASK_ID] début agent=$AGENT model=$MODEL mode=$MODE workdir=$WORKDIR"
-start=$(date +%s)
+start="$(date +%s)"
 (
   cd "$WORKDIR" || exit 97
-  VIBE_AUTH_MECHANISM=api_key vibe -p \
+  timeout -k "$WATCHDOG_GRACE" "$((TIME_LIMIT + WATCHDOG_GRACE))" \
+    env VIBE_AUTH_MECHANISM=api_key vibe -p \
     --prompt-file "$RUN_DIR/prompt.md" \
     --agent "$AGENT" \
     --model "$MODEL" \
@@ -72,60 +87,103 @@ start=$(date +%s)
     > "$RUN_DIR/answer.md" 2> "$RUN_DIR/stderr.log"
 )
 rc=$?
-end=$(date +%s)
+end="$(date +%s)"
 
-# --- gardes post-run ---
 guard="ok"
+if [[ $rc -eq 124 || $rc -eq 137 ]]; then
+  guard="TIMEOUT"
+fi
+
+# Le dépôt principal est surveillé en readonly COMME en write. Seules les
+# modifications du worktree readonly sont interdites ; elles sont le livrable en write.
+main_dirty=0
+if ! git -C "$REPO_ROOT" status --porcelain > "$RUN_DIR/main-status-after.txt" 2>/dev/null; then
+  main_dirty=1
+fi
+if ! current_head="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null)"; then
+  current_head="ERROR"
+  main_dirty=1
+fi
+baseline_head="$(cat "$BATCH_ROOT/baseline-git-head.txt")"
+if ! diff -q "$BATCH_ROOT/baseline-git-status.txt" "$RUN_DIR/main-status-after.txt" >/dev/null 2>&1 \
+   || [[ "$current_head" != "$baseline_head" ]]; then
+  main_dirty=1
+fi
+worktree_dirty=0
+if ! git -C "$WORKDIR" status --porcelain > "$RUN_DIR/git-status-after.txt" 2>/dev/null; then
+  worktree_dirty=1
+fi
 if [[ "$MODE" == "readonly" ]]; then
-  git -C "$REPO_ROOT" status --porcelain > "$RUN_DIR/git-status-after.txt" 2>/dev/null
-  if [[ -f "$BATCH_ROOT/baseline-git-status.txt" ]] && \
-     ! diff -q "$BATCH_ROOT/baseline-git-status.txt" "$RUN_DIR/git-status-after.txt" >/dev/null 2>&1; then
-    guard="GIT-DIRTY"
-    diff "$BATCH_ROOT/baseline-git-status.txt" "$RUN_DIR/git-status-after.txt" \
-      > "$RUN_DIR/WARNING-git-dirty.txt" 2>&1
-    log "[$TASK_ID] ATTENTION : working tree modifié pendant un run readonly (voir $RUN_DIR/WARNING-git-dirty.txt)"
-  fi
+  [[ ! -s "$RUN_DIR/git-status-after.txt" ]] || worktree_dirty=1
 else
-  git -C "$WORKDIR" status --porcelain > "$RUN_DIR/git-status-after.txt" 2>/dev/null
-  git -C "$WORKDIR" diff --stat > "$RUN_DIR/diff-stat.txt" 2>/dev/null
-  printf 'worktree: %s\nbranche: %s\n' "$WORKDIR" "$BRANCH" > "$RUN_DIR/WORKTREE.txt"
+  if ! git -C "$WORKDIR" diff --stat > "$RUN_DIR/diff-stat.txt" 2>/dev/null; then
+    worktree_dirty=1
+  fi
+  printf 'worktree: %s\nbranche: agent/batch-%s\nbase: %s\n' \
+    "$WORKDIR" "$TASK_ID" "$BASE_REF" > "$RUN_DIR/WORKTREE.txt"
+fi
+if [[ "$main_dirty" -eq 1 || "$worktree_dirty" -eq 1 ]]; then
+  [[ "$guard" != "ok" ]] || guard="GIT-DIRTY"
+  {
+    echo "worktree $WORKDIR :"
+    cat "$RUN_DIR/git-status-after.txt"
+    echo "dépôt principal (baseline -> après) :"
+    diff "$BATCH_ROOT/baseline-git-status.txt" "$RUN_DIR/main-status-after.txt" || true
+    echo "HEAD baseline=$baseline_head après=$current_head"
+  } > "$RUN_DIR/WARNING-git-dirty.txt"
+  log "[$TASK_ID] GIT-DIRTY (worktree readonly ou dépôt principal)"
 fi
 
-# --- scan de fuite de clé dans les artefacts du run ---
-# La clé est dans l'environnement du process vibe et de ses enfants bash :
-# si l'agent l'affiche (env, printenv…) elle atterrit dans answer.md/stderr/journal.
-# Détection après coup (pas de prévention) — compte comme échec au niveau global.
-if [[ -n "${MISTRAL_API_KEY:-}" ]] && grep -rIF -f <(printf '%s' "$MISTRAL_API_KEY") "$RUN_DIR" >/dev/null 2>&1; then
-  guard="KEY-LEAK"
-  grep -rIFl -f <(printf '%s' "$MISTRAL_API_KEY") "$RUN_DIR" > "$RUN_DIR/WARNING-key-leak.txt" 2>&1
-  log "[$TASK_ID] ALERTE : la clé API apparaît dans les artefacts du run (voir WARNING-key-leak.txt)"
-fi
-
-# --- warnings de config vibe dans stderr (champs ignorés silencieusement) ---
 config_warnings="false"
-if [[ -f "$RUN_DIR/stderr.log" ]] && grep -qiE 'config issue|unknown field|unrecognized|settings in your config' "$RUN_DIR/stderr.log"; then
+if [[ -f "$RUN_DIR/stderr.log" ]] \
+   && grep -qiE 'config issue|unknown field|unrecognized|settings in your config' "$RUN_DIR/stderr.log"; then
   config_warnings="true"
-  log "[$TASK_ID] warnings de config vibe dans stderr.log — à inspecter"
 fi
 
-# --- métriques (schéma réel export.json vérifié : cost_usd, usage.total_tokens) ---
 cost="$(jq -r '.cost_usd // empty' "$RUN_DIR/export.json" 2>/dev/null)"
 tokens="$(jq -r '.usage.total_tokens // empty' "$RUN_DIR/export.json" 2>/dev/null)"
 stop_reason="$(jq -r '.stop_reason // .outcome // empty' "$RUN_DIR/export.json" 2>/dev/null)"
+ledger_cost=""
+if [[ -n "$cost" ]] && jq -e 'type == "number"' <<<"$cost" >/dev/null 2>&1; then
+  ledger_cost="$cost"
+fi
+# Sans coût lisible, conserver une dépense conservative au plafond au lieu de
+# libérer la réservation : les tâches parallèles ne peuvent pas sous-estimer le lot.
+settle_cost="${ledger_cost:-$MAX_PRICE}"
+if [[ "$guard" == "ok" ]]; then
+  if [[ -z "$ledger_cost" ]]; then
+    guard="COST-UNKNOWN"
+  elif jq -en --argjson c "$ledger_cost" --argjson m "$MAX_PRICE" '$c > $m' >/dev/null; then
+    guard="COST-OVER"
+  fi
+fi
+if ! budget_settle "$TASK_ID" "$settle_cost"; then
+  [[ "$guard" != "ok" ]] || guard="BUDGET-ERROR"
+  log "[$TASK_ID] échec de comptabilisation du budget"
+fi
 
-jq -n --arg id "$TASK_ID" --arg agent "$AGENT" --arg model "$MODEL" --arg mode "$MODE" \
-  --argjson rc "$rc" --argjson duration_s "$((end - start))" \
-  --arg guard "$guard" --arg cost "${cost:-}" --arg tokens "${tokens:-}" \
-  --arg stop_reason "${stop_reason:-}" \
-  --arg config_warnings "$config_warnings" \
-  --arg run_dir "$RUN_DIR" \
-  '{id:$id, agent:$agent, model:$model, mode:$mode, exit_code:$rc, duration_s:$duration_s, guard:$guard, cost_usd:$cost, total_tokens:$tokens, stop_reason:$stop_reason, config_warnings:$config_warnings, run_dir:$run_dir}' \
-  > "$RUN_DIR/summary.json"
+write_summary "$rc" "$((end - start))" "$guard" "${cost:-}" "${tokens:-}" "${stop_reason:-}" "$config_warnings"
+
+# Dernier scan des artefacts bruts après summary : binaires inclus, KEY-LEAK domine.
+if [[ -n "${MISTRAL_API_KEY:-}" ]] \
+   && grep -rF -f <(printf '%s' "$MISTRAL_API_KEY") "$RUN_DIR" >/dev/null 2>&1; then
+  guard="KEY-LEAK"
+  grep -rFl -f <(printf '%s' "$MISTRAL_API_KEY") "$RUN_DIR" \
+    > "$RUN_DIR/WARNING-key-leak.txt" 2>&1
+  jq '.guard = "KEY-LEAK"' "$RUN_DIR/summary.json" > "$RUN_DIR/summary.json.tmp" \
+    && mv "$RUN_DIR/summary.json.tmp" "$RUN_DIR/summary.json"
+  if ! redact_run_dir "$RUN_DIR"; then
+    log "[$TASK_ID] ÉCHEC de la redaction KEY-LEAK"
+  fi
+fi
+if [[ "$guard" == "KEY-LEAK" ]]; then
+  log "[$TASK_ID] KEY-LEAK : artefacts redactés si résidu — révoque/régénère la clé"
+fi
 
 log "[$TASK_ID] fin rc=$rc durée=$((end - start))s guard=$guard coût=${cost:-?}$ tokens=${tokens:-?}"
-# Code de sortie réel de la tâche (255 → 254 : xargs s'interrompt sur 255).
-# run-batch.sh agrège ensuite un code de sortie global depuis les summaries.
 final_rc=$rc
 [[ $final_rc -eq 255 ]] && final_rc=254
-[[ $guard == "KEY-LEAK" && $final_rc -eq 0 ]] && final_rc=1
-exit $final_rc
+if [[ "$guard" != "ok" && $final_rc -eq 0 ]]; then
+  final_rc=1
+fi
+exit "$final_rc"

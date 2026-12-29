@@ -1,216 +1,250 @@
 # Kit batch multi-agents — mirt-core
 
 Workflows **batch parallélisés** sur l'**API Mistral (La Plateforme)**, pour ne pas
-consommer le quota de l'abonnement CLI Vibe réservé à l interactif. Revue de code,
-génération de tests, documentation, refactoring — chaque tâche est un run headless
-`vibe -p` isolé, avec plafond de coût, et **rien ne merge sans revue humaine (MR)**.
+consommer le quota de l'abonnement CLI Vibe réservé à l'interactif. Revue de code,
+génération de tests, documentation, refactoring : chaque tâche est un run headless
+`vibe -p` isolé, borné en coût/temps/tours, dans un **worktree dédié**. Tout garde
+non `ok` fait échouer le lot et **rien ne merge sans revue humaine (MR)**.
+
+Pour réinstaller ce workflow personnel sur une nouvelle machine, suivre le
+[guide de rejeu](../../docs/rejouer-batch.md), qui enchaîne prérequis, `doctor`
+hors ligne, dry-run et smoke réel payant.
 
 ## Principe
 
 - Sessions **interactives** (ce CLI) → abonnement CLI (auth OIDC), inchangé.
-- Runs **batch** → `MISTRAL_API_KEY` exportée + `vibe -p` (le mode programmatic honore
-  la clé API même quand l'interactif est en OIDC) → crédits **API La Plateforme**.
-- Parallélisme = processus `vibe -p` indépendants lancés via `xargs -P`.
-- Chaque run est borné : `--max-price`, `--max-tokens` (optionnel), `--max-turns`,
-  `--time-limit`, et trace son coût dans `export.json` (`--output-dir`).
+- Runs **batch** → `MISTRAL_API_KEY` exportée + `vibe -p` → crédits **API La Plateforme**.
+- Parallélisme = processus `vibe -p` indépendants lancés via `xargs -P` (`1..32`).
+- Chaque run est borné par `--max-price`, `--max-turns`, `--time-limit`, un watchdog
+  externe et un **budget cumulé atomique** pour tout le lot.
+- Le mode `--dry-run` est validé avant les prérequis réels : il ne demande ni clé,
+  ni réseau, ni `vibe`, ni `flock`, ni betterleaks, et utilise une racine temporaire
+  jetable qui ne peut pas écraser les jobs d'un lot réel.
+- `doctor.sh` vérifie les prérequis locaux et le manifeste **sans appel API** et
+  **sans lire le contenu de la clé** ; il ne teste ni sa validité distante ni les
+  modèles réellement servis.
 
 ## Fichiers
 
 ```
 .vibe/
-├── config.toml              # prix des modèles (rend --max-price opérationnel)
+├── config.toml              # modèles et prix (rend les plafonds opérationnels)
 ├── agents/
 │   ├── reviewer.toml        # revue read-only        → mistral-large-4-0
 │   ├── testgen.toml         # génération de tests     → mistral-5-0-flash
 │   ├── docs.toml            # documentation           → mistral-5-0-nano
 │   └── refactor.toml        # refactoring borné       → mistral-large-4-0
 └── batch/
-    ├── run-batch.sh         # orchestrateur (manifeste → jobs → xargs -P → agrégation)
-    ├── run-one.sh           # exécution d'une tâche (prompt, workdir, gardes, métriques)
-    ├── common.sh            # fonctions partagées
+    ├── run-batch.sh         # orchestrateur fail-closed
+    ├── run-one.sh           # run isolé, gardes et métriques
+    ├── common.sh            # clé, préflight, budget, validation, redaction
+    ├── doctor.sh            # prérequis locaux, sans API ni lecture du secret
     ├── tasks.toml           # manifeste (lot 1 : 20 tâches read-only)
-    ├── prompts/             # gabarits de prompts ({{VARIABLE}})
+    ├── prompts/             # gabarits ({{VARIABLE}})
+    ├── tests/test-kit.sh    # tests E2E avec shims, sans API
     └── README.md            # ce fichier
 ```
 
-Les profils d'agents épinglent leur modèle par défaut (`active_model`) ; le manifeste
-peut le surcharger par tâche (`model = ...`), passé via `--model`.
+Les profils épinglent leur modèle par défaut (`active_model`) ; le manifeste peut le
+surcharger (`model = ...`). Pour qu'ils existent dans les worktrees détachés,
+`.vibe/config.toml` et `.vibe/agents/` doivent être **commités et propres** avant un
+run réel ; l'orchestrateur refuse sinon de démarrer.
 
-## Prérequis (une fois)
+## Prérequis
 
-1. **Clé API** : créer une clé dans console.mistral.ai (La Plateforme), puis la mettre
-   dans `~/.secrets/mistral-api.env` (chmod 600) :
+1. **Outils Linux** : `bash >= 5.2`, `jq`, `git`, `yq` (Go), `curl`, `python3`, `flock`,
+   `timeout`, `stat`/`realpath` GNU et `betterleaks`. Un run réel exige aussi `vibe` avec les
+   flags headless testés avec Vibe 3.2.9. `prek` sert aux hooks locaux/CI.
+2. **Clé API** : créer une clé dans console.mistral.ai, puis :
    ```bash
    mkdir -p ~/.secrets && chmod 700 ~/.secrets
    printf 'MISTRAL_API_KEY=<ta-clé>\n' > ~/.secrets/mistral-api.env
    chmod 600 ~/.secrets/mistral-api.env
    ```
-   **Ne pas la mettre dans `~/.vibe/.env`** : cela basculerait aussi les sessions
-   interactives sur la facturation API. L'orchestrateur **parse** ce fichier ligne à
-   ligne (il ne le `source` jamais — un source exécute le contenu et peut afficher la
-   clé dans les messages d'erreur). Formats acceptés : `MISTRAL_API_KEY=<clé>`
-   (guillemets tolérés) ou le **token nu** sur la première ligne non vide/non
-   commentaire. Alternative : exporter `MISTRAL_API_KEY` dans le shell.
-2. **Modèles** : vérifier que les modèles référencés (`mistral-large-4-0`,
-   `mistral-5-0-flash`, `mistral-5-0-nano`, `mistral-medium-latest`) sont bien servis
-   par ta clé API (le catalogue API peut différer de celui du plan CLI). Sinon, ajuster
-   `model` dans `tasks.toml` et les entrées `[[models]]` de `.vibe/config.toml`.
-3. **Prix** : les prix dans `.vibe/config.toml` sont **indicatifs** (2026-12-28) — à
-   confirmer dans la console et ajuster. Sans prix déclarés, `--max-price` ne peut pas
-   plafonner un modèle du catalogue.
+   Le fichier doit appartenir à l'utilisateur courant et être en mode `600` ou `400`.
+   **Ne pas la mettre dans `~/.vibe/.env`**, sous peine de basculer aussi l'interactif
+   sur la facturation API. Le fichier n'est jamais `source` : formats acceptés =
+   `MISTRAL_API_KEY=<clé>`, `export MISTRAL_API_KEY=<clé>`, espaces autour de `=`,
+   guillemets simples/doubles, CRLF, ou token nu. Alternative : exporter
+   `MISTRAL_API_KEY` dans le shell. Un fichier chiffré **sops+age** est également
+   pris en charge via `MISTRAL_API_ENV_FILE` et `SOPS_AGE_KEY_FILE`.
+3. **Préflight authentifié du run réel** : avant tout run payant, `GET /v1/models`
+   doit répondre HTTP 200 et exposer tous les modèles sélectionnés. L'en-tête
+   Authorization est passé à `curl -K -` par **stdin**, jamais dans argv ni dans
+   un fichier. Une erreur 401, un modèle absent ou une réponse invalide bloque le
+   lot avant tout appel Vibe. Le `doctor.sh` hors ligne ne remplace pas ce contrôle :
+   il ne contacte pas l'API et ne valide pas la clé distante.
+4. **Prix** : ceux de `.vibe/config.toml` sont indicatifs (2026-12-28), à confirmer
+   dans la console. Tout modèle sans prix d'entrée **et** de sortie est refusé.
 
 ## Utilisation
 
 ```bash
-# Prévisualiser sans rien lancer (aucune clé requise)
-.vibe/batch/run-batch.sh --dry-run
+# Diagnostic local : aucun appel API, contenu de la clé non lu
+.vibe/batch/doctor.sh
+
+# Prévisualiser sans clé, réseau ni run
+.vibe/batch/run-batch.sh --dry-run --no-fetch
 
 # Lancer tout le lot 1 (20 revues read-only, 4 parallèles)
 .vibe/batch/run-batch.sh
 
 # Sous-ensemble / réglages
-.vibe/batch/run-batch.sh --only review-date,audit-ci --parallel 2
-.vibe/batch/run-batch.sh --parallel 8
+.vibe/batch/run-batch.sh --no-fetch --only review-date,audit-ci --parallel 2
+.vibe/batch/run-batch.sh --no-fetch --parallel 8 --max-budget 20
 ```
+
+`BATCH_ROOT` et `REPO_ROOT` doivent être **disjoints dans les deux sens** (canonicalisation
+`realpath -m`) : le kit refuse une racine dans le dépôt ou un ancêtre du dépôt, avant
+toute création. Un `flock` non bloquant sur `$BATCH_ROOT/.lock` est pris **avant la moindre
+écriture de manifeste/job** et interdit deux orchestrateurs sur la même racine. Ne pas lancer
+de lots concurrents sur le même `REPO_ROOT`, même avec des racines différentes :
+les verrous internes de `git worktree` restent partagés et un échec serait fail-closed.
+Ne pas modifier le dépôt pendant un run : la baseline `HEAD` + `git status` du dépôt
+principal est comparée à l'arrivée de **chaque tâche, readonly et write**.
 
 Résultats dans `~/.cache/mirt-batch/` (surchargeable via `BATCH_ROOT`) :
 
 ```
 runs/<id>/
-├── prompt.md          # prompt rendu (gabarit + variables)
-├── answer.md          # LIVRABLE : rapport/réponse finale de l'agent
-├── export.json        # usage tokens + coût + stop reason (Vibe)
-├── stderr.log         # warnings de config Vibe éventuels
-├── summary.json       # rc, durée, coût, tokens, garde
-└── WARNING-git-dirty.txt   # seulement si la garde readonly s'est déclenchée
-last-summary.md        # tableau agrégé du lot + totaux coût/tokens
+├── prompt.md          # prompt rendu
+├── answer.md          # LIVRABLE : rapport/réponse finale
+├── export.json        # métriques minimales : usage, coût, stop reason, outcome
+├── stderr.log         # diagnostics Vibe
+├── summary.json       # rc, durée, coût, tokens, guard, workdir, base SHA
+├── git-status-after.txt
+├── session/           # seulement si KEEP_VIBE_SESSION=1 (brut sensible)
+└── WARNING-*.txt      # seulement si une garde Git/clé se déclenche
+worktrees/<id>/        # worktree dédié ; readonly propre supprimé à la fin
+cost-ledger.jsonl      # réservations puis coût réel ou plafond conservateur
+preflight-*.json       # preuve du préflight authentifié
+last-summary.md        # tableau agrégé + budget + résultat du scan
+../<racine>-betterleaks.log  # journal du scan, hors de la racine scannée
 ```
 
-## Sécurité
+## Isolation et gardes fail-closed
 
-Les runs headless utilisent `--approval-policy auto-approve` (un headless ne peut pas
-répondre aux prompts). Les garde-fous sont donc structurels :
+- **Readonly** : worktree détaché sur le SHA exact de `HEAD`, profil sans `write_file`
+  ni `edit`. Le worktree propre est supprimé à la sortie ; un worktree modifié est
+  conservé pour forensics. Toute différence Git donne `GIT-DIRTY` et fait échouer le lot.
+- **Write** : worktree sur une branche `agent/batch-<id>`, créée depuis le SHA exact du
+  **HEAD courant**. La config validée est donc identique, y compris sur une branche agent
+  déjà commitée et avancée par rapport à `origin/master` ; pull/rebase explicitement avant
+  le run si une autre base est voulue. Worktree, branche et diff sont conservés ; aucun
+  commit/push/PR/merge automatique. Le checkout principal est surveillé en write comme en
+  readonly : ses modifications donnent aussi `GIT-DIRTY`.
+- **Budget** : plafond cumulé par défaut = somme des `max_price` sélectionnés,
+  surchargeable par `--max-budget` ou `BATCH_BUDGET`. Réservation après validations et
+  juste avant l'appel, settlement atomique au coût réel. Si le coût est illisible,
+  le plafond de la tâche est comptabilisé par prudence au lieu de libérer la réserve.
+  `BUDGET-EXCEEDED`, `BUDGET-ERROR`, `COST-UNKNOWN` et `COST-OVER` font échouer le lot.
+- **Temps** : `timeout -k "$WATCHDOG_GRACE" "$((TIME_LIMIT + WATCHDOG_GRACE))"`
+  (grace 60 s par défaut). `ARTIFACT-ERROR` signale un échec de réduction des exports.
+- **Artefacts Vibe** : `--output-dir` copierait la config effective complète et le
+  journal. La recherche exacte de clé et le scan betterleaks ont d'abord lieu sur ces
+  **bruts**. Ensuite, par défaut, `export.json` est réduit aux métriques/opérations
+  utiles et `session/` est supprimé. `KEEP_VIBE_SESSION=1` conserve explicitement ces
+  bruts potentiellement sensibles. Après une alerte betterleaks ou `KEY-LEAK`, la
+  minimisation est **différée** pour préserver les preuves incriminées.
+- **Clé API** : recherche des octets exacts de `MISTRAL_API_KEY` dans tous les artefacts,
+  **binaires inclus**. `KEY-LEAK` domine tout, remplace la clé par `***REDACTED***` sans
+  suivre les symlinks et fait échouer le lot. **Révoquer/régénérer la clé après une alerte.**
+- **Scan indépendant** : betterleaks parcourt toute la racine du lot **avant toute
+  minimisation**, y compris preflight, exports/journaux Vibe et worktrees. Le scan brut utilise
+  `--confidence=medium --max-decode-depth=0 --redact --exit-code=1` : les faux
+  positifs `LOW` des métadonnées Vibe et l'expansion récursive des exports ne
+  bloquent plus les runs. Toute détection retenue reste **bloquante**. Limite :
+  les secrets génériques uniquement `LOW` ou uniquement visibles après décodage ne
+  sont pas bloqués par ce scan ; la recherche exacte de la clé API reste sans filtre.
 
-- **Whitelist d'outils** dans chaque profil (`.vibe/agents/`) : `reviewer` n'a pas
-  `write_file`/`edit`.
-- **Garde git** : en mode `readonly`, le `git status --porcelain` d'après-run est comparé
-  à une baseline d'avant-lot ; toute modification du working tree déclenche
-  `WARNING-git-dirty.txt`. Limite honnête : `bash` reste disponible au reviewer (cargo,
-  rg) et pourrait théoriquement écrire via redirection — la garde détecte, elle n'empêche
-  pas. Les rapports sont de toute façon relus avant toute action.
-- **Worktree isolé** en mode `write` : branche `agent/batch-<id>` créée depuis
-  `origin/master`, dans `BATCH_ROOT/worktrees/<id>` — le working tree principal n'est
-  jamais touché. L'agent ne commit ni ne push (consigne dans son profil).
-- **Gate humain** : aucun run ne push, ne crée de PR, ne merge. La revue et le merge
-  restent manuels, via le workflow MR du projet.
-- **Plafonds** : `--max-price` par tâche (défaut lot 1 : 5 $) + `--time-limit` (45 min)
-  + `--max-turns` (60).
+Tout `rc` de tâche non nul, summary absent, guard non `ok`, dépassement du budget
+ou échec betterleaks donne un code de sortie global non nul.
 
 ## Ajouter des tâches
-
-Dans `tasks.toml`, ajouter un bloc `[[tasks]]` :
 
 ```toml
 [[tasks]]
 id = "testgen-date"
 agent = "testgen"
 model = "mistral-5-0-flash"        # optionnel si identique au défaut
-prompt = "prompts/mon-gabarit.md"  # relatif à .vibe/batch/
-mode = "write"                     # readonly (défaut) ou write (worktree + branche)
-max_price = 3.0                    # optionnel si identique au défaut
-vars = { TARGET = "src/date.rs", FOCUS = "trous de couverture des helpers Result" }
+prompt = "prompts/mon-gabarit.md"  # relatif à .vibe/batch/, sans traversal
+mode = "write"                     # readonly (défaut) ou write
+max_price = 3.0
+vars = { TARGET = "src/date.rs", FOCUS = "trous de couverture Result" }
 ```
 
-Variables disponibles dans les gabarits : `{{TASK_ID}}`, `{{REPO_ROOT}}` + celles de
-`vars`. Lots suggérés (roadmap robustesse) :
+Les ids suivent `^[a-z0-9][a-z0-9-]{0,63}$` et doivent être uniques. Le manifeste
+valide aussi le mode, les outils de l'agent, les entiers positifs, les limites
+numériques, les gabarits et la tarification avant de créer le moindre chemin dérivé.
+Variables de gabarit : `{{TASK_ID}}`, `{{REPO_ROOT}}` + celles de `vars`.
 
-- **Lot 2 — tests** (mode `write`) : trous de couverture llvm-cov (94,57 % regions),
-  stress tests proptest par algorithme.
-- **Lot 3 — refactoring** (mode `write`) : A1b (migration des ~47 bypass
-  `get_mut().add_child(...)`), suites de l'audit de généralisation.
+Lots suggérés : tests de couverture/property-based, puis refactoring borné. En mode
+`write`, les profils et la config doivent déjà être commités pour être présents dans
+le worktree ; les modifications produites restent à relire dans une MR.
 
-Note : en mode `write`, le worktree est créé depuis `origin/master` — le kit doit donc
-être **mergé** pour que les profils `.vibe/agents/` y soient présents (le run passe
-`--trust` pour charger la config projet du worktree).
+## Hooks prek et CI
 
-## Dépannage
+`.pre-commit-config.yaml` est compatible **prek 0.6.2** et pre-commit :
 
-- `ERREUR: MISTRAL_API_KEY absente` → créer le fichier de clé (voir Prérequis).
-- `agent inconnu` / erreur de config au démarrage du run → lire `runs/<id>/stderr.log` ;
-  un profil invalide est signalé nommément (fichier + champ fautif).
-- Coût non plafonné → vérifier que le modèle a des prix dans `.vibe/config.toml`.
-- Nettoyer les worktrees : `git worktree list` puis `git worktree remove <path>` ;
-  supprimer les branches `agent/batch-*` devient utile après merge.
+- `betterleaks-system` (v2.0.3), stages `pre-commit` + `manual` ;
+- `batch-shell-syntax`, stages `pre-commit` + `manual` ;
+- `batch-kit-tests`, stages `pre-push` + `manual`.
 
-## Version de Vibe requise
+```bash
+prek install
+prek validate-config .pre-commit-config.yaml
+prek run --all-files
+prek run batch-kit-tests --stage pre-push
+```
 
-Les runs réels exigent un vibe récent avec les flags headless batch
-(`--prompt-file`, `--max-price`, `--max-turns`, `--time-limit`, `--output-dir`,
-`--approval-policy`, `--model`, `--trust`) — **testé avec vibe 3.2.9**.
-`run-batch.sh` vérifie ces flags au lancement et refuse de tourner sinon.
-Le `--dry-run` fonctionne sans vibe installé.
+Le workflow `.github/workflows/tooling.yml` épingle `actions/checkout` par SHA,
+vérifie les SHA-256 des binaires betterleaks/yq/prek, exécute `bash -n` et
+`shellcheck` sur `doctor.sh` comme sur les autres scripts, puis le dry-run, les
+hooks et les tests shim. Le doctor est couvert par ces tests shim ; la CI ne
+l'exécute pas directement, car le job de dry-run est volontairement valide
+**sans Vibe installé**. Le job `secrets-scan` scanne tout l'historique Git ; il
+complète les hooks locaux, qui ne voient que les changements.
+Les checksums protègent contre une compromission upstream, pas contre une PR qui
+modifierait à la fois l'URL et le checksum dans son propre workflow ; une PR peut déjà
+exécuter du code sur un runner éphémère, avec `contents: read` et sans secrets de fork.
 
-## Codes de sortie
+## Tests et dépannage
 
-- `run-one.sh` : code de sortie réel de la tâche (255 mappé sur 254 pour ne pas
-  stopper xargs ; une fuite de clé force 1).
-- `run-batch.sh` : **0 si toutes les tâches ont réussi** (summary présent,
-  `exit_code == 0`, pas de `KEY-LEAK`) ; **1 sinon** (tâche en échec, summary
-  manquant, fuite de clé, ou xargs en erreur). Le tableau `last-summary.md`
-  détaille chaque tâche.
+`.vibe/batch/tests/test-kit.sh` exécute **32 cas E2E** avec shims `vibe`/`curl`/
+`betterleaks`, **sans appel API** : nominal, échecs, budget conservateur, watchdog,
+verrou précoce, dry-run isolé aux chemins réalistes, clé texte/binaire et permissions,
+traversal, outils d'écriture, isolation Git readonly/write, exports Vibe minimisés ou
+conservés sur option, preuves préservées après alerte, temporaire anti-symlink,
+racines disjointes, redaction et scan bloquant. Les quatre derniers cas vérifient le
+`doctor` nominal, la clé absente, les permissions trop ouvertes sans divulgation du
+secret et Vibe absent, avec marqueur prouvant l'absence d'appel `curl`.
+`KEEP_TEST_TMP=1` conserve les artefacts de debug.
+Ces tests ne remplacent pas un smoke réel avec préflight curl, Vibe et betterleaks.
+
+- `MISTRAL_API_KEY absente` → vérifier fichier, format, propriétaire et mode `600/400`.
+- `préflight auth : HTTP 401` → clé révoquée/incorrecte ; aucun run n'a été lancé.
+- `modèle non servi` / `sans prix` → ajuster `tasks.toml` et `.vibe/config.toml`.
+- `GIT-DIRTY` → lire `WARNING-git-dirty.txt` ; ne pas éditer le dépôt pendant le lot.
+- `COST-UNKNOWN` → vérifier `export.json` et les prix ; le lot reste en échec et le
+  plafond de la tâche reste comptabilisé par prudence.
+- `ARTIFACT-ERROR` → la réduction de l'export a échoué après le scan ; ce qui reste des
+  bruts est conservé pour diagnostic et le lot reste en échec. Ne pas les diffuser.
+- Worktrees conservés → `git worktree list`, puis revue avant `git worktree remove`.
 
 ## Modèle de menace (lecture honnête)
 
-Ce qui est **prévenu** : écriture via `write_file`/`edit` bloquée par la
-whitelist du profil reviewer (constaté en run réel : `Tool call denied:
-file_system.write_file`) ; worktree isolé en mode `write` ; plafonds
-coût/temps/tours ; aucun push/PR/merge automatique.
+**Prévenu** : écriture via `write_file`/`edit` interdite en readonly ; worktree dédié
+pour chaque run ; préflight avant dépenses ; plafonds coût/temps/tours et budget
+cumulé ; verrou précoce ; exports Vibe minimisés par défaut ; aucun push/PR/merge automatique.
 
-Ce qui est **détecté après coup** : modification du working tree en readonly
-(garde git) ; **présence de la clé API dans les artefacts du run** (scan
-`grep -rF` → guard `KEY-LEAK` + échec global) ; warnings de config vibe dans
-stderr (champ `config_warnings` du summary).
+**Détecté puis bloqué** : modification Git pendant le run ; coût absent/excessif ;
+timeout ; fuite de la clé API exacte avec redaction ; secrets betterleaks de confiance
+`medium+` dans les artefacts bruts ; warnings de config Vibe consignés dans le summary.
 
-**Risque résiduel assumé** : `bash` reste disponible au reviewer (cargo, rg…)
-et tourne en auto-approve avec `MISTRAL_API_KEY` dans l'environnement hérité —
-une instruction malveillante dans du code examiné pourrait tenter une
-exfiltration. La sandbox réseau (`bwrap --unshare-net`) est **incompatible**
-avec les appels API du modèle (même process). Recommandations : utiliser une
-**clé API dédiée** au batch (révocable séparément), la **révoquer/régénérer**
-si une alerte KEY-LEAK survient, et ne pas faire reviewer du **code non fiable**
-sans conteneur/VM dédiée. GitHub **secret scanning + push protection** sont
-déjà activés sur ce repo (vérifié via API le 2026-12-28).
-
-## Couche anti-fuite de secrets (prek + betterleaks + CI)
-
-- **Hook local** : `.pre-commit-config.yaml` (compatible prek et pre-commit)
-  référence le hook officiel `betterleaks-system` (rev `v2.0.3`) — scanne les
-  fichiers stagés. Activation : `prek install` (requiert le binaire
-  `betterleaks` dans le PATH).
-- **Côté serveur (garantie « tout ce qui est push »)** : job `secrets-scan` de
-  `.github/workflows/tooling.yml` — scan de **tout l'historique git**
-  (`betterleaks git`) sur chaque push et PR, betterleaks épinglé (v2.0.3).
-- **GitHub** : secret scanning + push protection déjà activés sur le repo
-  (vérifié via API le 2026-12-28) ; validity checks et détection « non-provider
-  patterns » désactivés (durcissement optionnel dans Settings → Advanced
-  Security).
-- **Sorties d'agents batch** : scan de fuite de clé intégré à `run-one.sh`
-  (voir Modèle de menace) — complément des scanners git, qui ne voient pas les
-  artefacts de run hors repo.
-- **Chiffrement au repos (sops + age)** : `load_api_key` détecte un fichier
-  chiffré sops (valeurs `ENC[...]` / métadonnées `sops_*`) et le déchiffre à la
-  volée via `sops -d` — le plaintext ne touche jamais le disque. Pour chiffrer
-  ton fichier de clé (une fois, avec ta clé age) :
-  ```bash
-  age-keygen -o ~/.secrets/age-key.txt        # garde cette clé privée précieusement
-  sops --encrypt --input-type env --output-type env \
-       --age "$(grep '^# public key:' ~/.secrets/age-key.txt | awk '{print $NF}')" \
-       ~/.secrets/mistral-api.env > ~/.secrets/mistral-api.env.sops
-  export MISTRAL_API_ENV_FILE=~/.secrets/mistral-api.env.sops
-  export SOPS_AGE_KEY_FILE=~/.secrets/age-key.txt   # requis à chaque run batch
-  ```
-  Testé avec clé age jetable : extraction OK, erreur propre et explicite sans
-  la clé. Les formats plaintext (préfixé / token nu) restent supportés.
-- **Tests du kit** : `.vibe/batch/tests/test-kit.sh` (shim vibe, sans API) —
-  chemin nominal, échec de tâche, détection de fuite de clé, dry-run sans vibe.
-  Exécuté en CI (job `batch-kit-tests`) et localement.
+**Risque résiduel assumé** : `bash` reste disponible au reviewer (cargo, grep…) et
+tourne en auto-approve avec `MISTRAL_API_KEY` dans l'environnement hérité. Ce kit
+n'est **pas une sandbox** : une instruction malveillante dans du code examiné pourrait
+tenter une exfiltration. La sandbox réseau du même process est incompatible avec les
+appels API. Utiliser une clé dédiée révocable, peu de privilèges, et un conteneur/VM
+dédiée pour du code non fiable. GitHub secret scanning + push protection sont déjà
+activés sur ce repo (vérifié via API le 2026-12-28).
