@@ -1,14 +1,14 @@
 # Guide de démarrage 🇫🇷
 
-> 🇫🇷 **Français** · 🇬🇧 [English](../README.md) · retour à l'[index](README.md)
+> 🇫🇷 **Français** · 🇬🇧 [English](en/quickstart.md) · retour à l'[index](README.md)
 
 ## Installation
 
 ```toml
 [dependencies]
-mirt-core = "0.16"
+mirt-core = "0.17"
 # pour faire tourner les algorithmes de petgraph sur un &Graph :
-mirt-core = { version = "0.16", features = ["petgraph-compat"] }
+mirt-core = { version = "0.17", features = ["petgraph-compat"] }
 ```
 
 ## Premier multitree
