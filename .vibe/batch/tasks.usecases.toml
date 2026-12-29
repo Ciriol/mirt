@@ -1,0 +1,68 @@
+# Manifeste du kit batch multi-agents mirt — CAS D'USAGE RÉELS (2026-12-29)
+#
+# Deux exemples bout-en-bout + docs + revue croisée, pour les deux cas d'usage
+# du mainteneur (voir vault mirt, note « cas d'usage réels » 2026-12-29) :
+#   1. ex-ga-lineage    : algorithmes génétiques — lignée de population en
+#                         Graph<Dag, PayloadNode<Genome>, f64>
+#   2. ex-loop-export   : analyse de code — boucles indépendantes exportables
+#                         sur un cluster (CFG -> condensation SCC -> mirt)
+#   3. docs-domaines-usecases : entrées docs/domaines.md + domaines.fr.md
+#   4. review-usecases-lots   : revue croisée (readonly) une fois les lots finis
+#
+# Lancement (clé API requise), dans l'ordre :
+#   .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.usecases.toml --dry-run --no-fetch
+#   .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.usecases.toml --only ex-ga-lineage,ex-loop-export --parallel 2
+#   .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.usecases.toml --only docs-domaines-usecases
+#   .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.usecases.toml --only review-usecases-lots
+#
+# Rate limits constatées (groupe 1) : flash 350k TPM / 41 req/min → --parallel 2 OK.
+# Les tâches write produisent des worktrees sur branches agent/batch-<id> : aucun
+# commit/push par les agents, revue humaine puis MR.
+
+[defaults]
+mode = "readonly"
+max_turns = 60
+time_limit = 2700
+max_price = 5.0
+
+# --- Lot 1 : exemple GA (write) ------------------------------------------------
+[[tasks]]
+id = "ex-ga-lineage"
+agent = "testgen"
+model = "mistral-5-0-flash"
+prompt = "prompts/ex-ga-lineage.md"
+mode = "write"
+max_price = 3.0
+vars = { TARGET = "examples/demos/ga.rs (logique + tests) + examples/ga_lineage.rs (binaire CLI fin)" }
+
+# --- Lot 2 : exemple boucles/cluster (write) -----------------------------------
+[[tasks]]
+id = "ex-loop-export"
+agent = "testgen"
+model = "mistral-5-0-flash"
+prompt = "prompts/ex-loop-export.md"
+mode = "write"
+max_price = 3.0
+vars = { TARGET = "examples/demos/loops.rs (logique + tests) + examples/loop_export.rs (binaire CLI fin)" }
+
+# --- Lot 3 : entrées domaines (write, à lancer APRÈS les deux exemples) --------
+[[tasks]]
+id = "docs-domaines-usecases"
+agent = "docs"
+model = "mistral-5-0-nano"
+prompt = "prompts/docs-domaines-usecases.md"
+mode = "write"
+max_price = 1.5
+vars = { TARGET = "docs/domaines.md + docs/domaines.fr.md (tableau Domain Map + Suggested Next Import Targets)" }
+
+# --- Lot 4 : revue croisée (readonly, à lancer en DERNIER) ---------------------
+[[tasks]]
+id = "review-usecases-lots"
+agent = "reviewer"
+model = "mistral-large-4-0"
+prompt = "prompts/review-usecases-lots.md"
+mode = "readonly"
+max_turns = 60
+time_limit = 2700
+max_price = 2.0
+vars = { WORKTREES = "~/.cache/mirt-batch-usecases-*/worktrees/{ex-ga-lineage,ex-loop-export,docs-domaines-usecases}" }
