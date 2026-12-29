@@ -805,6 +805,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`probe_in_degree_entropy_asymmetric_oracle`) that pins 0.8112781244591328
   from a hand-written in-degree list. Star/path unit tests are symmetric and
   could not distinguish in- from out-degree — they still pass.
+- *(io)* **`auto_from_node_link_json` / `auto_from_graphml`: the cyclic branch
+  short-circuited validation (MAJOR)** — both auto-dispatched importers returned
+  the `AutoImport::Cyclic` witness without calling the fail-closed reader, so
+  the reader's constraint-independent guarantees escaped on cyclic input:
+  duplicate node ids (node-link JSON; classification dedups ids), undeclared
+  endpoints (both formats; GraphML added fresh ids for classification),
+  self-loops, duplicate links/edges and invalid payloads. Structural
+  validation now runs **before classification** on every path: id range,
+  duplicate node ids, undeclared endpoints, self-loops and duplicate
+  links/edges are rejected with the reader's error variants; payloads are
+  validated by the reader on the graph branches and explicitly on the cyclic
+  branch before the witness (`make_payload` is still called exactly once per
+  node on every path). Behavior change: cyclic inputs violating the reader's
+  structural contract now return the structured error instead of a witness.
+  Tests: 6 node-link JSON + 6 GraphML cyclic-invalid cases (all fail on the
+  pre-fix code) plus valid-cyclic controls pinning the witness and the
+  single `make_payload` call per node. `routed_*` importers are unchanged
+  (their petgraph branch tolerating undeclared endpoints is documented).
 
 ### Documentation
 - *(model)* **Corrected the "unique path ⇒ unique LCA" claims** (plan note

@@ -379,6 +379,100 @@ fn auto_graphml_undeclared_endpoint_still_rejected() {
     assert!(matches!(err, GraphMlError::UnknownEndpoint(ref id) if id == "ghost"));
 }
 
+// ─── Cyclic inputs must not short-circuit validation (MAJOR fix) ──────────
+// The cyclic branch returns a witness without calling the fail-closed
+// reader; the reader's constraint-independent guarantees are now mirrored
+// upfront. Each test below pairs an explicit cycle (a ↔ b) with one
+// structural violation and asserts the structured error, not a witness.
+// (The acyclic case above is the pre-existing test.)
+
+#[test]
+fn auto_graphml_cyclic_undeclared_endpoint_rejected() {
+    let xml = r#"<graphml><graph edgedefault="directed">
+        <node id="a"/><node id="b"/>
+        <edge source="a" target="b"/><edge source="b" target="a"/>
+        <edge source="b" target="ghost"/>
+    </graph></graphml>"#;
+    let err = auto_from_graphml::<Node, (), i64>(xml, node_from_graphml).unwrap_err();
+    assert!(matches!(err, GraphMlError::UnknownEndpoint(ref id) if id == "ghost"));
+}
+
+#[test]
+fn auto_graphml_cyclic_self_loop_rejected() {
+    let xml = r#"<graphml><graph edgedefault="directed">
+        <node id="a"/><node id="b"/>
+        <edge source="a" target="b"/><edge source="b" target="a"/>
+        <edge source="a" target="a"/>
+    </graph></graphml>"#;
+    let err = auto_from_graphml::<Node, (), i64>(xml, node_from_graphml).unwrap_err();
+    assert!(matches!(
+        err,
+        GraphMlError::InvalidLink(mirt_core::model::LinkError::SelfLoop)
+    ));
+}
+
+#[test]
+fn auto_graphml_cyclic_duplicate_edge_rejected() {
+    let xml = r#"<graphml><graph edgedefault="directed">
+        <node id="a"/><node id="b"/>
+        <edge source="a" target="b"/><edge source="b" target="a"/>
+        <edge source="a" target="b"/>
+    </graph></graphml>"#;
+    let err = auto_from_graphml::<Node, (), i64>(xml, node_from_graphml).unwrap_err();
+    assert!(matches!(
+        err,
+        GraphMlError::InvalidLink(mirt_core::model::LinkError::AlreadyExists)
+    ));
+}
+
+#[test]
+fn auto_graphml_cyclic_invalid_payload_rejected() {
+    // make_payload reports an id different from the internal id → payload
+    // contract violated; the cyclic branch must reject it too.
+    let xml = r#"<graphml><graph edgedefault="directed">
+        <node id="a"/><node id="b"/>
+        <edge source="a" target="b"/><edge source="b" target="a"/>
+    </graph></graphml>"#;
+    let err = auto_from_graphml::<Node, (), i64>(xml, |ix, original, _label| {
+        Node::new(ix + 1000, original)
+    })
+    .unwrap_err();
+    assert!(matches!(err, GraphMlError::InvalidPayload(_)));
+}
+
+#[test]
+fn auto_graphml_cyclic_duplicate_nodes_rejected() {
+    // parse_graphml already rejects duplicate ids; pin the guarantee on a
+    // cyclic input too (the cyclic branch must not escape it).
+    let xml = r#"<graphml><graph edgedefault="directed">
+        <node id="a"/><node id="a"/><node id="b"/>
+        <edge source="a" target="b"/><edge source="b" target="a"/>
+    </graph></graphml>"#;
+    let err = auto_from_graphml::<Node, (), i64>(xml, node_from_graphml).unwrap_err();
+    assert!(matches!(err, GraphMlError::DuplicateNode(ref id) if id == "a"));
+}
+
+#[test]
+fn auto_graphml_cyclic_valid_still_witnesses_and_calls_payload_once() {
+    // Control: a valid cyclic input still returns the witness, and
+    // make_payload is called exactly once per node.
+    use std::cell::Cell;
+    let calls = Cell::new(0usize);
+    let xml = r#"<graphml><graph edgedefault="directed">
+        <node id="a"/><node id="b"/>
+        <edge source="a" target="b"/><edge source="b" target="a"/>
+    </graph></graphml>"#;
+    let result = auto_from_graphml::<Node, (), i64>(xml, |ix, original, label| {
+        calls.set(calls.get() + 1);
+        node_from_graphml(ix, original, label)
+    });
+    match result.expect("auto import") {
+        AutoImport::Cyclic { cycle } => assert_eq!(cycle.len(), 2),
+        other => panic!("expected Cyclic, got {other:?}"),
+    }
+    assert_eq!(calls.get(), 2, "make_payload must be called once per node");
+}
+
 // ─── Fully routed GraphML import: cyclic data -> petgraph (issue #7) ────────
 
 #[cfg(feature = "petgraph-compat")]
