@@ -27,130 +27,44 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
 
 ## Fonctionnalités
 
-- Modèle de graphe en mémoire [`Graph`], générique sur ses **contraintes de
-  liens** (`Graph<C: Constraints = Multitree>`), le **payload des nœuds**
-  (`N: NodeData = Node`) et le **poids des arêtes** (`E = ()`) : multitree strict
-  par défaut (cycles / diamants rejetés), `Graph<Dag>` pour un graphe acyclique
-  général, `Graph<Multitree, MonPayload, f64>` pour un usage général pondéré
-- Algorithmes de requête : `is_ancestor`, `paths_between`,
-  `lowest_common_ancestor` (chemin unique, strict seulement),
-  `lowest_common_ancestors` (tout DAG), `common_ancestors`,
-  `depth`/`height`/`subtree_size`
-- Chemins pondérés : plus courts (`dijkstra`, `astar`) et **plus long en O(V+E)**
-  (`dag_longest_path` / `dag_longest_path_length` / `dag_longest_path_weighted`,
-  coûts négatifs admis dans un DAG — sémantique networkx/JGraphT), et **dominateurs**
-  (`immediate_dominators`, `dominator_chain`, `dominates`) sur tout DAG contraint
-- **Centralité de betweenness** (`betweenness_centrality`,
-  `betweenness_centrality_normalized`) — Brandes O(V·E), non pondéré orienté :
-  révèle goulots et hubs (sémantique networkx/igraph ; petgraph ne l'a pas)
-- **Centralités de closeness, harmonique et degré** (`closeness_centrality`,
-  `harmonic_centrality`, `degree_centrality` + `in_`/`out_degree_centrality`)
-  — sémantique entrante (défaut networkx orienté), scaling Wasserman–Faust
-  « improved » pour la closeness, harmonique robuste aux graphes déconnectés
-- **Mesures structurelles sur la projection non orientée** (`core_number`,
-  `degeneracy`, `clustering_coefficient`, `transitivity`, module `structure`)
-  — décomposition en k-cores (Batagelj–Zaversnik) et coefficients de
-  clustering (Watts–Strogatz), sémantique networkx
-- **Énumération & transformations** (`count_paths`, `all_topological_sorts`
-  avec garde `limit` obligatoire, `is_antichain`, **`max_antichain` /
-  `min_chain_cover`** (théorème de Dilworth via couplage biparti
-  maximum), `contract_nodes` atomique
-  + validé par contraintes, **opérations ensemblistes** : `union`
-  (disjointe), **`intersection`**, **`difference`**) — comptage de
-  chemins par DP, énumération d'ordres topologiques, requêtes de poset et
-  chirurgie de graphe
-- **Reader node-link JSON** (`from_node_link_json`, module `io`, feature
-  `node-link-json`) — import fail-closed (ids dupliqués, cycles, diamants
-  et extrémités inconnues rejetés), compatible networkx, construction du
-  payload déléguée à une closure
-- **Reader GraphML** (`from_graphml`, module `io`, feature `graphml`) —
-  import fail-closed symétrique de `to_graphml`, tolérant aux dialectes
-  réels (ids string, namespaces, edges avant les nodes) ; graphes dirigés
-  uniquement ; le parser `quick-xml` est une dépendance optionnelle,
-  activée uniquement par cette feature
-- **Classification de contraintes & dispatch auto**
-  (`Graph::classify_constraints`, `auto_from_node_link_json` /
-  `auto_from_graphml`, issue #7) — détecte si une structure importée est un
-  multitree strict, un DAG à diamants, ou cyclique (avec témoins), et
-  construit sous les contraintes les plus larges qui l'acceptent
-- **Imports pleinement routés** (`routed_from_node_link_json` /
-  `routed_from_graphml`, feature `petgraph-compat`, issue #7 complète) —
-  identique, mais les données cycliques sont routées vers un
-  `petgraph::Graph` au lieu d'un simple témoin
-- **Classification de structure brute** (`classify_raw_structure`) —
-  classification publique et déterministe de listes brutes nœuds/liens, avec
-  témoins ; extrémités non déclarées ajoutées et doublons dédupliqués.
-  Utiliser `GraphBuilder` pour une construction fail-closed
-- **Conversions et projections petgraph mappées** (`from_petgraph`,
-  `to_petgraph`, `project_petgraph`, `IdMap`, feature `petgraph-compat`) —
-  conversions fail-closed d'un `petgraph::Graph` possédé dans les deux sens
-  et projections induites avec mapping bidirectionnel des IDs et rapport des
-  arêtes frontières ; poids préservés, arêtes parallèles internes et poids
-  manquants refusés
-- **Score de modularité** (`modularity`, module `community`) — Q de
-  Newman-Girvan d'une partition sur la projection non orientée (sémantique
-  networkx) ; objectif maximisé par les détecteurs ci-dessous
-- **Détection de communautés** (`label_propagation_communities`,
-  `louvain_communities`, module `community`) — propagation d'étiquettes
-  (Raghavan 2007) et Louvain (Blondel 2008, déplacements locaux +
-  agrégation) sur la projection non orientée, déterministes pour une graine
-  donnée, partitions compatibles avec `modularity`
-- Fonctionnalité `petgraph-compat` : `&Graph` implémente les traits `visit` de
-  petgraph, donc les algorithmes **orientés** dont les bounds sont satisfaits
-  (tri topologique, SCC, accessibilité, dominateurs, export DOT, plus courts
-  chemins : dijkstra/astar/bellman-ford/spfa/johnson…) tournent directement
-  sur un multitree contraint — [surface vérifiée](docs/petgraph-compat.fr.md)
-  (certains algorithmes requièrent des ids compacts 0..n, cf. `compact_ids()` ;
-  les ids de nœuds doivent aussi être représentables comme index `usize` — les
-  ids négatifs wrappent — vérifié fail-closed par
-  `Graph::check_petgraph_node_ids()`, avec fail-fast lisible dans l'impl
-  `NodeIndexable`)
-- **Algorithmes petgraph non orientés** : `Graph::try_undirected()` retourne un
-  `UndirectedAdaptor` fail-closed après contrôle des ids compacts `0..n`, de
-  la cohérence adjacences/poids et du graphe simple non orienté. Bridges,
-  matchings, coloring, arbres couvrants et points d'articulation sont testés
-  différentiellement contre une référence petgraph `Undirected` native ; les
-  appels non orientés directs sur `&Graph` ne sont pas une sémantique supportée.
-  Les ids stables à trous (par ex. après `remove_node`) sont gérés par
-  `Graph::try_undirected_compacted()`, qui compacte une copie et remappe les
-  résultats des algorithmes vers les ids d'origine
-- Manipulation : `duplicate_subtree`, `induced_subtree`, `filter`,
-  `diff_subtrees`, `meld`, `link_weighted`/`edge_weight`/`unlink`,
-  `remove_node` (ids stables, trous conservés — comme le `StableGraph` de
-  petgraph) / `compact_ids` (renumérotation dense optionnelle)
-- Construction par lot : `GraphBuilder` — accumule nœuds/liens dans un
-  journal (références avant déclaration autorisées), ne retourne un graphe
-  qu'après succès de `validate_global()` (fail-closed, erreurs structurées
-  avec index d'opération) ; `build_with_closure()` en opt-in reconstruit la
-  fermeture transitive
-- Mutations atomiques : `Graph::transaction()` — transactions
-  multi-opérations sur un clone privé (MVP clone-on-write) : `commit()` /
-  `rollback()` / `commit_with(validateur)` laissent l'original strictement
-  inchangé en cas d'erreur, closure incrémentale comprise ;
-  `try_compact_ids()` refuse les graphes incohérents au lieu de dropper
-  silencieusement liens/poids
-- Validation/ops : `check_invariants`, `validate_global` (validation globale
-  structurée, avec témoins), `has_back_edge`/`has_diamond`,
-  `topological_order`, `transitive_reduction`, `canonical_hash` /
-  `canonical_hash_fast` / `dfs_sequence_hash`, `random_multitree` /
-  `try_random_multitree` (paramètres de génération fail-closed),
-  `try_rebuild_closure` (fermeture transitive incrémentale **fail-closed**
-  derrière les checks O(1) — valide le graphe d'abord, P0 MR 2)
-- Import robuste : algorithmes durcis sur les chemins audités contre les
-  graphes désérialisés incohérents (pas de panic — audit lots A+B + MR P0 ;
-  pas une garantie absolue). Sur entrée non fiable : `validate_global`, puis
-  `try_rebuild_closure` (fail-closed) — `check_invariants` seul est plus faible
-- Helpers de domaine sur le `Node` par défaut : `status`/`backprop`,
-  `sort_children`, module `date` (parsing/formatage, derrière la feature
-  optionnelle `dates` — sans elle la dépendance `time` disparaît
-  totalement). La règle de grit-rs
-  « les nœuds de date restent des racines » est **optionnelle** : enveloppez
-  vos contraintes dans `DateRooted` (`Graph<DateRooted<Multitree>>`),
-  disponible dans toutes les configurations — les
-  contraintes par défaut `Multitree`/`Dag` sont purement structurelles
-- Fondement scientifique : chaque algorithme cite sa source dans son
+- **Modèle de graphe à contraintes** : `Graph` en mémoire, générique sur ses
+  **contraintes de liens** (`Graph<C: Constraints = Multitree>` — multitree
+  strict par défaut, cycles/diamants rejetés à l'insertion), son **payload de
+  nœuds** (`N: NodeData = Node`) et le **poids de ses arêtes** (`E = ()`) ;
+  `Graph<Dag>` pour un graphe acyclique général, `Graph<Multitree, MonPayload,
+  f64>` pour un usage pondéré
+- **Algorithmes de requête & chemins** : ancêtre (`is_ancestor`,
+  `paths_between`, `common_ancestors`), plus petit ancêtre commun (singulier
+  sur multitrees stricts, pluriel sur tout DAG), plus courts (`dijkstra`,
+  `astar`) et **plus longs en O(V+E)** dans un DAG (coûts négatifs admis),
+  **dominateurs**
+- **Centralités & communautés** : betweenness, closeness, harmonique et degré ;
+  score de modularité, propagation d'étiquettes et Louvain
+- **Mesures structurelles & énumération** : k-core / clustering / transitivity
+  sur la projection non orientée, comptage de chemins, tris topologiques,
+  antichaînes et couvertures de chaînes (Dilworth), opérations ensemblistes
+  (`union`, `intersection`, `difference`), `contract_nodes` atomique
+- **Manipulation & mutations atomiques** : `duplicate_subtree`,
+  `induced_subtree`, `filter`, `meld`, `remove_node` (ids stables) /
+  `compact_ids`, et `Graph::transaction()` (clone-on-write, commit/rollback)
+- **Imports fail-closed & construction par lot** : `GraphBuilder` (validation
+  globale différée), readers node-link JSON et GraphML, classification auto
+  des contraintes et imports routés, classification de structure brute
+- **Intégration petgraph** (feature `petgraph-compat`) : traits `visit` sur
+  `&Graph`, vues non orientées validées (`try_undirected` /
+  `try_undirected_compacted`), conversions et projections possédées avec
+  `IdMap`
+- **Validation, hashs & génération** : `validate_global` / `check_invariants`,
+  hashs canoniques, génération aléatoire fail-closed (`try_random_multitree`),
+  fermeture transitive incrémentale (`try_rebuild_closure`)
+- **Helpers de domaine** : `status`/`backprop`, `sort_children`, module `date`
+  derrière la feature optionnelle `dates`, combinateur `DateRooted<C>` (la
+  règle grit-rs « les nœuds de date restent des racines », optionnelle)
+- **Fondement scientifique** : chaque algorithme cite sa source dans son
   commentaire de doc ; bibliographie complète et vérifiée (liens) dans
   [docs/references.md](docs/references.md)
+
+Catalogue API complet : [https://docs.rs/mirt-core](https://docs.rs/mirt-core).
 
 ## Documentation
 
@@ -197,6 +111,22 @@ g.add_node(Node::new(1, "root"));
 g.add_node(Node::new(2, "child"));
 g.link(1, 2).unwrap();
 assert!(g.is_ancestor(1, 2));
+```
+
+Pour une construction en masse, `GraphBuilder` accumule nœuds/liens dans un
+journal (références avant déclaration autorisées) et ne retourne un graphe
+qu'après succès de `validate_global()` — fail-closed, avec des erreurs
+structurées portant l'index de l'opération fautive :
+
+```rust
+use mirt_core::model::Node;
+use mirt_core::GraphBuilder;
+
+let mut b: GraphBuilder = GraphBuilder::new();
+b.add_node(Node::new(1, "root"))?;
+b.add_node(Node::new(2, "child"))?;
+b.link(1, 2); // extrémités pouvant être déclarées plus tard ; vérifié au build()
+let g = b.build()?; // Err(BuildError) si le graphe viole les contraintes
 ```
 
 Un exemple exécutable d'arbre généalogique (avec export Graphviz DOT) est
@@ -273,60 +203,25 @@ let mut g: Graph<Dag> = Graph::new();
 let lcas = g.lowest_common_ancestors(2, 3); // vec![1]
 ```
 
-Migration depuis 0.1.0 : aucune — `Graph` sans paramètre de type reste le
-multitree strict ; seul le code qui nommait explicitement le type dans une
-signature doit écrire `Graph<Multitree>`.
-
-Migration depuis 0.2.x (0.3.0, cassant) : `Graph::nodes` est désormais **privé** —
-utilisez l'accesseur en lecture seule `nodes()` ; `LinkError`, `Status` et
-`SortMode` sont `#[non_exhaustive]` (ajoutez un bras joker lors du filtrage).
-
-Migration depuis 0.3.x (0.4.0, cassant uniquement pour les impls custom de
-`Constraints`) : `Graph` devient `Graph<C = Multitree, N = Node, E = ()>` — le
-code existant `Graph` / `Graph<Dag>` est inchangé — et
-`Constraints::check_link` devient générique :
-`fn check_link<N: NodeData, E>(g: &Graph<Self, N, E>) -> Result<(), LinkError>`.
-
-Migration depuis 0.4.x (0.5.0, cassant) : la règle de grit-rs « un nœud de date
-ne peut pas être déraciné » n'est plus codée en dur dans `validate_new_link` —
-les contraintes par défaut `Multitree` et `Dag` sont désormais purement
-structurelles, et un lien dont la destination est nommée `YYYY-MM-DD` est
-accepté par défaut. Pour retrouver l'ancien comportement, choisissez
-`DateRooted` : `Graph<DateRooted<Multitree>>` (`DateRooted<Dag>` fonctionne aussi). Par ailleurs, `Constraints::check_link` reçoit désormais les
-extremités du lien : `fn check_link<N: NodeData, E>(g: &Graph<Self, N, E>,
-origin: NodeId, dest: NodeId) -> Result<(), LinkError>`.
-
-Migration depuis 0.5.x (0.6.0, cassant) : `Graph` gagne un 4ᵉ paramètre de type
-`Ix: IndexType` — **i64 par défaut**, donc le code `Graph` / `Graph<Dag>`
-existant est inchangé et `NodeId` reste exporté (alias de `i64`). `Node`,
-`NodeData`, `LinkError`, `SubtreeDiff` et `ShortestPaths` sont désormais génériques
-sur `Ix` ; un payload custom écrira `impl NodeData<Ix> for MonPayload`, et
-`Constraints::check_link` prend des extrémités `Ix`. Implémenté pour
-`u16, u32, u64, usize, i16, i32, i64` — ex. `Graph<Multitree, Node<u32>, (), u32>`
-pour des workloads hashés ~12 % plus rapides (mesuré avec hyperfine, n=1000).
-
-Migration depuis 0.6.x (0.7.0, cassant) : `Constraints::check_link` reçoit désormais
-le graphe **sans** l'arête tentative `origin -> dest` et doit répondre « l'ajouter
-violerait-il la contrainte ? » — les contraintes built-in utilisent des checks de
-reachabilité locaux (plus de clone par lien). Les impls custom doivent s'adapter.
-Nouvelles API : `remove_node` (ids stables, trous conservés) / `compact_ids`
-(renumérotation dense), `dag_longest_path` / `dag_longest_path_length` /
-`dag_longest_path_weighted` (O(V+E), coûts négatifs admis), `rebuild_closure`
-(fermeture transitive incrémentale — renommée en `try_rebuild_closure`
-fail-closed par la MR 2 du P0). Perf : validation de lien ~1 ms -> 164 ns/lien,
-build DAG n=1000 : 665 ms -> 39 ms en wall (hyperfine, petgraph 10 ms).
-
-Patch 0.7.1 (2026-12-20) : le chiffre 164 ns/lien ci-dessus était mesuré avec un
-check diamant incomplet (bug attrapé par un property test de 2000 ops) ; le check
-corrigé coûte **35,8 µs/lien**, toujours ~28× mieux que 0.6.x. Robustesse : plus
-de panic sur graphe importé incohérent. 53 tests.
+Les changements cassants entre versions sont documentés version par version
+dans [CHANGELOG.fr.md](CHANGELOG.fr.md) — voir les entrées « Modifié
+(breaking) », qui incluent les notes de migration de 0.1.0 à 0.7.1.
 
 ## Performance & CI
 
-- Validation de lien : **~1 ms → 35,8 µs/lien** entre v0.6.0 et v0.7.1 (checks de
-  reachabilité locaux, sans clone par lien ; fermeture transitive incrémentale).
-  Build+ops DAG n=1000 en wall (hyperfine, même entrée que petgraph/daggy) :
-  **665 ms → ~56 ms** (petgraph 10,1 ms, daggy 10,3 ms).
+- **Construction par lot avec `GraphBuilder`** (fail-closed) : accumule
+  nœuds/liens dans un journal (références avant déclaration autorisées) et
+  ne retourne un graphe qu'après succès de `validate_global()` — un graphe
+  invalide n'est jamais exposé. Cela reporte la validation stricte par lien
+  (~35,8 µs/lien, mesure v0.7.1 : checks de reachabilité locaux, sans clone
+  par lien) à une seule passe globale. Sur un DAG dense n=1000, le builder est
+  indépendant de l'ordre (~15 ms), alors que le lien-par-lien checked oscille
+  de 5,6 ms (ordre forward) à **856 ms** (ordre inverse) — voir
+  [docs/benchmarks.fr.md](docs/benchmarks.fr.md) : privilégiez le builder pour
+  les imports en masse, gardez `link()` incrémental pour les éditions
+  ponctuelles ou en ordre forward.
+- Build+ops DAG n=1000 en wall (hyperfine, même entrée que petgraph/daggy) :
+  **665 ms → ~56 ms** entre v0.6.0 et v0.7.1 (petgraph 10,1 ms, daggy 10,3 ms).
 - **Historique des benchmarks version par version** (évolution, pas classement)
   sur le wiki : https://github.com/Ciriol/mirt/wiki/Benchmarks
 - **Impact perfs des correctifs de l'audit de sécurité** (lots A+B) et mesures

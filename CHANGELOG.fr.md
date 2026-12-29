@@ -1052,7 +1052,9 @@ dev-dependencies uniquement).
 
 ### Performance
 - Validation de lien : 164 ns → 35,8 µs après correction du check diamant
-  (toujours ~28x mieux que le ~1 ms d'avant 0.7.0).
+  (toujours ~28x mieux que le ~1 ms d'avant 0.7.0). Le chiffre 164 ns avait été
+  mesuré avec le check diamant incomplet corrigé ci-dessus (attrapé par un
+  property test de 2000 opérations) ; le check corrigé coûte **35,8 µs/lien**.
 
 ## [0.7.0] — 2026-12-20
 
@@ -1065,8 +1067,9 @@ dev-dependencies uniquement).
 
 ### Modifié (breaking)
 - `Constraints::check_link` reçoit désormais le graphe **sans** l'arête tentative
-  et répond « l'ajouter violerait-il la contrainte ? » (checks de reachabilité locaux,
-  plus de clone par lien).
+  `origin -> dest` et doit répondre « l'ajouter violerait-il la contrainte ? »
+  (checks de reachabilité locaux, plus de clone par lien). Les impls de
+  contraintes custom doivent s'adapter.
 
 ### Performance
 - `validate_new_link` : ~1 ms → **164 ns** (−99,9 %)
@@ -1076,9 +1079,13 @@ dev-dependencies uniquement).
 
 ### Modifié (breaking)
 - `Graph` gagne un 4ᵉ paramètre de type `Ix: IndexType` (défaut `i64` ;
-  le code existant `Graph` / `Graph<Dag>` est inchangé).
+  le code existant `Graph` / `Graph<Dag>` est inchangé, et `NodeId` reste
+  exporté (alias de `i64`).
 - Nouveau module `index` : `IndexType` implémenté pour `u16, u32, u64, usize, i16, i32, i64`.
-- `Node`, `NodeData`, `LinkError`, `SubtreeDiff`, `ShortestPaths` génériques sur `Ix`.
+- `Node`, `NodeData`, `LinkError`, `SubtreeDiff`, `ShortestPaths` génériques sur `Ix` :
+  un payload custom écrit `impl NodeData<Ix> for MonPayload`, et
+  `Constraints::check_link` prend des extrémités `Ix` (ex.
+  `Graph<Multitree, Node<u32>, (), u32>`).
 
 ## [0.5.2] — 2026-12-15
 
@@ -1095,9 +1102,11 @@ dev-dependencies uniquement).
 
 ### Modifié (breaking)
 - La règle « date node cannot be unrooted » n'est plus codée en dur — les contraintes
-  par défaut `Multitree`/`Dag` sont désormais **purement structurelles**.
-  Opt-in via `Graph<DateRooted<Multitree>>`.
-- `Constraints::check_link` reçoit désormais les extrémités du lien tentative.
+  par défaut `Multitree`/`Dag` sont désormais **purement structurelles**, et un lien
+  dont la destination est nommée `YYYY-MM-DD` est accepté par défaut.
+  Opt-in via `Graph<DateRooted<Multitree>>` (`DateRooted<Dag>` fonctionne aussi).
+- `Constraints::check_link` reçoit désormais les extrémités du lien tentative :
+  `fn check_link<N: NodeData, E>(g: &Graph<Self, N, E>, origin: NodeId, dest: NodeId) -> Result<(), LinkError>`.
 
 ## [0.4.0] — 2026-12-15
 
@@ -1111,7 +1120,10 @@ dev-dependencies uniquement).
 - Feature `petgraph-compat` : traits `visit` de petgraph sur `&Graph`.
 
 ### Modifié (breaking)
-- `Constraints::check_link` générique en `N`/`E`.
+- `Constraints::check_link` générique en `N`/`E` :
+  `fn check_link<N: NodeData, E>(g: &Graph<Self, N, E>) -> Result<(), LinkError>`.
+  `Graph` devient `Graph<C = Multitree, N = Node, E = ()>` — le code existant
+  `Graph` / `Graph<Dag>` est inchangé.
 
 ## [0.3.0] — 2026-12-15
 
@@ -1119,7 +1131,8 @@ dev-dependencies uniquement).
 - `Graph::nodes` est désormais privé ; utiliser l'accesseur en lecture seule `nodes()`.
 
 ### Ajouté
-- `#[non_exhaustive]` sur `LinkError`, `Status`, `SortMode`.
+- `#[non_exhaustive]` sur `LinkError`, `Status`, `SortMode` — le code en aval
+  qui filtre exhaustivement sur ces enums doit ajouter un bras joker.
 - `#[must_use]` sur les requêtes pures ; `filter(impl Fn)` ; `PartialEq/Eq` pour `Graph`.
 - `[lints]` dans Cargo.toml (missing_docs, unsafe_code=forbid, clippy unwrap_used=deny).
 
@@ -1130,6 +1143,10 @@ dev-dependencies uniquement).
   pour les graphes acycliques généraux.
 - `lowest_common_ancestors` (pluriel) pour tout DAG ; LCA singulier réservé au strict.
 - Générateur `random_dag`.
+
+Note de migration (depuis 0.1.0) : aucune — `Graph` sans paramètre de type reste
+le multitree strict ; seul le code qui nommait explicitement le type dans une
+signature doit écrire `Graph<Multitree>`.
 
 ## [0.1.0] — 2026-12-14
 

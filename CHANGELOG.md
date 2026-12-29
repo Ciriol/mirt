@@ -981,7 +981,9 @@ only).
 
 ### Performance
 - Link validation: 164 ns → 35.8 µs after diamond check fix
-  (still ~28x better than the ~1 ms before 0.7.0).
+  (still ~28x better than the ~1 ms before 0.7.0). The 164 ns figure had been
+  measured with the incomplete diamond check fixed above (caught by a 2000-op
+  property test); the correct check costs **35.8 µs/link**.
 
 ## [0.7.0] — 2026-12-20
 
@@ -993,9 +995,10 @@ only).
 - `rebuild_closure()` — incremental transitive closure (`desc`/`anc`) maintained lazily.
 
 ### Changed (breaking)
-- `Constraints::check_link` now receives the graph **without** the tentative edge
-  and answers "would adding it violate the constraint?" (local reachability checks,
-  no more clone per link).
+- `Constraints::check_link` now receives the graph **without** the tentative
+  `origin -> dest` edge and must answer "would adding it violate the
+  constraint?" (local reachability checks, no more clone per link). Custom
+  constraint impls must adapt.
 
 ### Performance
 - `validate_new_link`: ~1 ms → **164 ns** (−99.9%)
@@ -1005,9 +1008,13 @@ only).
 
 ### Changed (breaking)
 - `Graph` gains a 4th type parameter `Ix: IndexType` (default `i64`;
-  existing `Graph` / `Graph<Dag>` code is unchanged).
+  existing `Graph` / `Graph<Dag>` code is unchanged, and `NodeId` is still
+  exported as an alias of `i64`).
 - New `index` module: `IndexType` implemented for `u16, u32, u64, usize, i16, i32, i64`.
-- `Node`, `NodeData`, `LinkError`, `SubtreeDiff`, `ShortestPaths` generic over `Ix`.
+- `Node`, `NodeData`, `LinkError`, `SubtreeDiff`, `ShortestPaths` generic over `Ix`:
+  custom payloads write `impl NodeData<Ix> for MyPayload`, and
+  `Constraints::check_link` takes `Ix` endpoints (e.g.
+  `Graph<Multitree, Node<u32>, (), u32>`).
 
 ## [0.5.2] — 2026-12-15
 
@@ -1024,9 +1031,11 @@ only).
 
 ### Changed (breaking)
 - The "date node cannot be unrooted" rule is no longer hard-coded — default
-  `Multitree`/`Dag` constraints are now **purely structural**.
-  Opt-in via `Graph<DateRooted<Multitree>>`.
-- `Constraints::check_link` now receives the tentative link endpoints.
+  `Multitree`/`Dag` constraints are now **purely structural**, and a link whose
+  destination is named `YYYY-MM-DD` is accepted by default.
+  Opt-in via `Graph<DateRooted<Multitree>>` (`DateRooted<Dag>` also works).
+- `Constraints::check_link` now receives the tentative link endpoints:
+  `fn check_link<N: NodeData, E>(g: &Graph<Self, N, E>, origin: NodeId, dest: NodeId) -> Result<(), LinkError>`.
 
 ## [0.4.0] — 2026-12-15
 
@@ -1040,7 +1049,10 @@ only).
 - `petgraph-compat` feature: petgraph's `visit` traits on `&Graph`.
 
 ### Changed (breaking)
-- `Constraints::check_link` generic over `N`/`E`.
+- `Constraints::check_link` generic over `N`/`E`:
+  `fn check_link<N: NodeData, E>(g: &Graph<Self, N, E>) -> Result<(), LinkError>`.
+  `Graph` is now `Graph<C = Multitree, N = Node, E = ()>` — existing
+  `Graph` / `Graph<Dag>` code is unchanged.
 
 ## [0.3.0] — 2026-12-15
 
@@ -1048,7 +1060,8 @@ only).
 - `Graph::nodes` is now private; use the read-only `nodes()` accessor.
 
 ### Added
-- `#[non_exhaustive]` on `LinkError`, `Status`, `SortMode`.
+- `#[non_exhaustive]` on `LinkError`, `Status`, `SortMode` — downstream code
+  matching on them exhaustively must add a wildcard arm.
 - `#[must_use]` on pure queries; `filter(impl Fn)`; `PartialEq/Eq` for `Graph`.
 - `[lints]` in Cargo.toml (missing_docs, unsafe_code=forbid, clippy unwrap_used=deny).
 
@@ -1059,6 +1072,10 @@ only).
   for general acyclic graphs.
 - `lowest_common_ancestors` (plural) for any DAG; singular LCA reserved for strict.
 - `random_dag` generator.
+
+Migration note (from 0.1.0): none — `Graph` without a type parameter is still
+the strict multitree; only code that named the type explicitly in a signature
+needs `Graph<Multitree>`.
 
 ## [0.1.0] — 2026-12-14
 
