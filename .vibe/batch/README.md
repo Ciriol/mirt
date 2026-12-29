@@ -53,7 +53,9 @@ run réel ; l'orchestrateur refuse sinon de démarrer.
 ## Prérequis
 
 1. **Outils Linux** : `bash >= 5.2`, `jq`, `git`, `yq` (Go), `curl`, `python3`, `flock`,
-   `timeout`, `stat`/`realpath` GNU et `betterleaks`. Un run réel exige aussi `vibe` avec les
+   `timeout`, `stat`/`realpath` GNU, `betterleaks` et `testwash` 0.21.0 (binaire autonome,
+   install `scripts/install.sh` à SHA256SUMS vérifié — requis en mode **write** pour le
+   guard TESTWASH, voir ci-dessous). Un run réel exige aussi `vibe` avec les
    flags headless testés avec Vibe 3.2.9. `prek` sert aux hooks locaux/CI.
 2. **Clé API** : créer une clé dans console.mistral.ai, puis :
    ```bash
@@ -156,6 +158,18 @@ last-summary.md        # tableau agrégé + budget + résultat du scan
   bloquent plus les runs. Toute détection retenue reste **bloquante**. Limite :
   les secrets génériques uniquement `LOW` ou uniquement visibles après décodage ne
   sont pas bloqués par ce scan ; la recherche exacte de la clé API reste sans filtre.
+- **Guard TESTWASH (mode `write` uniquement)** : après le run, le diff complet du
+  worktree vs la base (`git add -A` puis `git diff --cached <base>`, fichiers non
+  trackés inclus) est piped dans `testwash --fail-on error`
+  (https://github.com/Echolonius/testwash, v0.21.0, MIT, zero-LLM). Toute détection
+  (test supprimé/skippé, assertion affaiblie, tolérance relâchée, tampering CI ou
+  de policy) fait passer le guard à `TESTWASH` et **fait échouer le lot** ; le rapport
+  est conservé dans `runs/<id>/testwash.log` + `WARNING-testwash.txt`. Binaire
+  absent en mode write → `TESTWASH-MISSING`, aussi bloquant. En `readonly` le guard
+  n'est pas exécuté. Le même binaire est utilisé par le hook prek
+  `testwash-staged` (`.pre-commit-config.yaml`) et le job CI `testwash`
+  (`.github/workflows/tooling.yml`, action épinglée SHA + `verify-provenance: true`),
+  avec la config racine `testwash.toml`.
 
 Tout `rc` de tâche non nul, summary absent, guard non `ok`, dépassement du budget
 ou échec betterleaks donne un code de sortie global non nul.

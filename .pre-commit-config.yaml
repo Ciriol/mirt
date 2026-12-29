@@ -14,6 +14,17 @@ repos:
         stages: [pre-commit, manual]
   - repo: local
     hooks:
+      - id: testwash-staged
+        name: testwash — anti test-washing (fichiers stagés)
+        # Requiert le binaire testwash v0.21.0 dans le PATH (install :
+        # scripts/install.sh, SHA256SUMS vérifié ; ou cargo binstall testwash).
+        # Bloque tests supprimés/skippés, assertions affaiblies, tampering CI.
+        # Le job CI testwash (.github/workflows/tooling.yml) couvre le diff PR complet.
+        entry: testwash --staged --fail-on error
+        language: system
+        stages: [pre-commit, manual]
+        pass_filenames: false
+        require_serial: true
       - id: batch-shell-syntax
         name: batch kit — syntaxe bash
         entry: bash -n .vibe/batch/common.sh .vibe/batch/run-one.sh .vibe/batch/run-batch.sh .vibe/batch/doctor.sh .vibe/batch/tests/test-kit.sh

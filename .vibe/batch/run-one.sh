@@ -134,6 +134,24 @@ if [[ "$main_dirty" -eq 1 || "$worktree_dirty" -eq 1 ]]; then
   log "[$TASK_ID] GIT-DIRTY (worktree readonly ou dépôt principal)"
 fi
 
+# Guard TESTWASH (mode write uniquement) : bloque tout affaiblissement de tests ou
+# tampering CI produit par l'agent (test supprimé/skippé, assertion affaiblie, policy
+# modifiée) sur le diff complet du worktree vs la base, y compris fichiers non trackés.
+# Binaire requis : testwash v0.21.0 (install scripts/install.sh, SHA256SUMS vérifié).
+if [[ "$MODE" == "write" && "$guard" == "ok" ]]; then
+  if command -v testwash >/dev/null 2>&1; then
+    git -C "$WORKDIR" add -A 2>/dev/null || true
+    if ! git -C "$WORKDIR" diff --cached "$BASE_REF" | testwash --fail-on error > "$RUN_DIR/testwash.log" 2>&1; then
+      guard="TESTWASH"
+      cp "$RUN_DIR/testwash.log" "$RUN_DIR/WARNING-testwash.txt" 2>/dev/null || true
+      log "[$TASK_ID] TESTWASH : affaiblissement de tests / tampering CI détecté (voir testwash.log)"
+    fi
+  else
+    guard="TESTWASH-MISSING"
+    log "[$TASK_ID] TESTWASH-MISSING : binaire testwash requis en mode write (v0.21.0, install.sh SHA256 vérifié)"
+  fi
+fi
+
 config_warnings="false"
 if [[ -f "$RUN_DIR/stderr.log" ]] \
    && grep -qiE 'config issue|unknown field|unrecognized|settings in your config' "$RUN_DIR/stderr.log"; then

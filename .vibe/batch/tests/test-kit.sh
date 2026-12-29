@@ -108,7 +108,15 @@ if [[ "${SHIM_BETTERLEAKS_RAW_CHECK:-0}" == "1" ]]; then
 fi
 exit "${SHIM_BETTERLEAKS_RC:-0}"
 SHIM
-chmod +x "$TMP/bin/vibe" "$TMP/bin/curl" "$TMP/bin/betterleaks"
+
+cat > "$TMP/bin/testwash" <<'SHIM'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--version" ]]; then echo "testwash 0.21.0 (shim)"; exit 0; fi
+cat >/dev/null # vide le diff piped sur stdin
+[[ -z "${SHIM_TESTWASH_ARGS:-}" ]] || printf '%s\n' "$@" > "$SHIM_TESTWASH_ARGS"
+exit "${SHIM_TESTWASH_RC:-0}"
+SHIM
+chmod +x "$TMP/bin/vibe" "$TMP/bin/curl" "$TMP/bin/betterleaks" "$TMP/bin/testwash"
 
 make_manifest() {
   local id="${1:-t-nominal}" mode="${2:-readonly}" agent="${3:-reviewer}"
@@ -139,9 +147,10 @@ reset_case() {
   export MISTRAL_API_KEY="dummy-test-key-0123456789"
   export SHIM_MARKER="$TMP/marker"
   export SHIM_BETTERLEAKS_ARGS="$TMP/betterleaks-args"
+  export SHIM_TESTWASH_ARGS="$TMP/testwash-args"
   export SHIM_CURL_MARKER="$TMP/curl-called"
-  rm -f "$SHIM_MARKER" "$SHIM_BETTERLEAKS_ARGS" "$SHIM_CURL_MARKER"
-  unset SHIM_FAIL SHIM_LEAK SHIM_LEAK_BINARY SHIM_EXPORT_TMP_SYMLINK SHIM_WRITE SHIM_WRITE_MAIN SHIM_SLEEP SHIM_COST SHIM_NO_COST
+  rm -f "$SHIM_MARKER" "$SHIM_BETTERLEAKS_ARGS" "$SHIM_TESTWASH_ARGS" "$SHIM_CURL_MARKER"
+  unset SHIM_FAIL SHIM_LEAK SHIM_LEAK_BINARY SHIM_EXPORT_TMP_SYMLINK SHIM_WRITE SHIM_WRITE_MAIN SHIM_SLEEP SHIM_COST SHIM_NO_COST SHIM_TESTWASH_RC
   unset SHIM_CURL_CODE SHIM_CURL_MODELS SHIM_BETTERLEAKS_RC SHIM_BETTERLEAKS_RAW_CHECK BATCH_BUDGET WATCHDOG_GRACE KEEP_VIBE_SESSION
   unset MISTRAL_API_ENV_FILE MANIFEST VIBE_CONFIG
   make_manifest
@@ -455,6 +464,21 @@ if [[ $rc -ne 0 && "$(field '.guard' t-write)" == "GIT-DIRTY" && "$before" == "$
   ok "mode write : GIT-DIRTY du dépôt principal bloquant, checkout restauré"
 else
   ko "mode write dépôt principal (rc=$rc guard=$(field '.guard' t-write))"
+fi
+
+# 24b. Guard TESTWASH : en mode write, un affaiblissement de tests détecté par
+# testwash (shim rc=1) fait échouer la tâche (guard=TESTWASH, rc!=0, log conservé).
+reset_case
+make_manifest t-write-tw write
+TEST_WRITE_BRANCH="agent/batch-t-write-tw"
+export SHIM_TESTWASH_RC=1
+rc="$(run_lot)"
+if [[ $rc -ne 0 && "$(field '.guard' t-write-tw)" == "TESTWASH" ]] \
+   && [[ -f "$BATCH_ROOT/runs/t-write-tw/WARNING-testwash.txt" ]] \
+   && grep -q -- '--fail-on' "$SHIM_TESTWASH_ARGS" 2>/dev/null; then
+  ok "TESTWASH : affaiblissement de tests bloquant en mode write (guard=TESTWASH)"
+else
+  ko "TESTWASH bloquant (rc=$rc guard=$(field '.guard' t-write-tw))"
 fi
 
 # 25. La conservation brute Vibe est opt-in et explicite.

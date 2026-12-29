@@ -118,6 +118,16 @@ check_commands() {
       fail "échec de 'betterleaks --version'"
     fi
   fi
+
+  if have testwash; then
+    if version="$(testwash --version 2>&1)"; then
+      ok "testwash détecté : ${version%%$'\n'*} (guard TESTWASH actif en mode write)"
+    else
+      fail "échec de 'testwash --version'"
+    fi
+  else
+    warn "testwash absent du PATH : REQUIS pour tout run batch en mode write (guard TESTWASH fail-closed) — installer v0.21.0 via scripts/install.sh (SHA256SUMS vérifié) ou cargo binstall testwash"
+  fi
 }
 
 check_repo() {
