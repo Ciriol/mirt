@@ -1,0 +1,82 @@
+# Manifeste du kit batch mirt — corrections des priorités P1–P6 du triage du
+# lot 20 agents (rapports dans ~/.cache/mirt-batch-20261229T064654/runs/).
+# Protocole par tâche (gabarit prompts/fix-prio.md) : tests de repro qui échouent
+# → perfs AVANT (hot paths seulement) → fix minimal fail-closed → tests complets
+# → perfs APRÈS (même baseline) → CHANGELOG EN/FR.
+#
+# Deux vagues (dépendance de fichiers) :
+#   vague 1 (parallèle, fichiers disjoints) : les 6 lots fix-*-p[1-5] ;
+#   vague 2 (seul, APRÈS merge de la vague 1 sur master) : refacto-dedup-p6,
+#     qui touche src/model.rs et src/shortest_path.rs déjà modifiés en vague 1.
+#
+# Lancement (depuis la racine du dépôt, clé API requise pour le run réel) :
+#   .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.prio-p1p6.toml --dry-run --no-fetch
+#   # vague 1, 2 groupes de 3 (flash : 350k TPM, P=3 max en groupe de limites 1) :
+#   .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.prio-p1p6.toml --no-fetch \
+#     --only fix-io-p1,fix-entropy-p2,fix-shortest-path-p2 --parallel 3 --max-budget 15
+#   .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.prio-p1p6.toml --no-fetch \
+#     --only fix-model-builder-p3,fix-docs-p4,fix-centrality-community-p5 --parallel 3 --max-budget 15
+#   # vague 2, après merge vague 1 (large seul : burst > 180k TPM sinon) :
+#   .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.prio-p1p6.toml --no-fetch \
+#     --only refacto-dedup-p6 --parallel 1 --max-budget 5
+#
+# Chaque tâche write produit un worktree sur branche agent/batch-<id> dans
+# BATCH_ROOT/worktrees/<id> ; le mainteneur relit puis ouvre la MR (les agents
+# ne commitent/pushent jamais). Toujours valider avec --dry-run avant le run réel.
+
+[defaults]
+agent = "refactor"
+model = "mistral-5-0-flash"
+mode = "write"
+max_turns = 90
+time_limit = 3600
+max_price = 5.0
+
+# ---------- VAGUE 1 — lots parallèles, fichiers disjoints ----------
+
+[[tasks]]
+id = "fix-io-p1"
+prompt = "prompts/fix-prio.md"
+vars = { PRIORITE = "P1 (pertes silencieuses des lecteurs io, 4 MAJEUR)", REPORT = "/home/lbonnier/.cache/mirt-batch-20261229T064654/runs/review-io/answer.md", CONSTATS = "(1) ids JSON hors plage Ix saturés silencieusement (io.rs:115,126-127,490,660) → rejeter IdOutOfRange si pas de round-trip from_usize/to_usize ; (2) GraphML : perte silencieuse de nœuds quand l'espace d'ids est épuisé (io.rs:395-400, add_node remplace) → check contains_key/try_add_node avant add_node ; (3) <node> imbriqué : nœud externe perdu (io.rs:255-260,331-333) → rejeter l'imbrication ; (4) contournement du rejet edgedefault=\"undirected\" (io.rs:248-253, trim + branche Empty manquante) → vérifier Start ET Empty, trim, rejeter non-directed", PERIMETRE = "src/io.rs, tests/io.rs, tests/graphml.rs, benches/bench.rs (benches readers uniquement si absent du groupe serialization)", PERF_AVANT = "OUI (readers/writers = hot path, groupe criterion 'serialization' existant) : cargo bench --features node-link-json,graphml --bench bench -- --save-baseline fix-io-p1-base --warm-up-time 1 --measurement-time 4 --sample-size 40 serialization", PERF_APRES = "OUI : même commande avec --baseline fix-io-p1-base ; tableau médianes avant/après, critère : aucune régression > 5 % sur from_node_link_json/from_graphml" }
+
+[[tasks]]
+id = "fix-entropy-p2"
+prompt = "prompts/fix-prio.md"
+vars = { PRIORITE = "P2 (résultats faux, entropy, 2 MAJEUR)", REPORT = "/home/lbonnier/.cache/mirt-batch-20261229T064654/runs/review-entropy/answer.md", CONSTATS = "random_walk_entropy_rate (src/entropy.rs) : (1) non-convergence sur chaîne périodique (oscille 0.333/0.667 sur bowtie, dépend de la parité de iterations, cible 0.5 bit) → moyenne de Cesàro sur π ou téléportation style PageRank, documenter l'approximation ; (2) enfant pendant ignoré → ligne sous-stochastique → taux 0.0 → renormaliser sur les enfants existants OU masse sur la diagonale (self-loop, cohérent avec la doc 'dangling nodes self-loop'), documenter le choix", PERIMETRE = "src/entropy.rs et ses tests (module de tests dans src/entropy.rs ou nouveau tests/entropy.rs)", PERF_AVANT = "NON (pas un hot path) : pas de bench, mais valeurs numériques de référence avant/après sur le graphe bowtie (H attendu 0.5 bit) et bowtie+enfant pendant", PERF_APRES = "NON : comparer les valeurs numériques avant/après sur les graphes de sonde du rapport" }
+
+[[tasks]]
+id = "fix-shortest-path-p2"
+prompt = "prompts/fix-prio.md"
+vars = { PRIORITE = "P2 (résultats faux, shortest_path, 2 MAJEUR)", REPORT = "/home/lbonnier/.cache/mirt-batch-20261229T064654/runs/review-shortest-path/answer.md", CONSTATS = "(1) astar : key() = Reverse(cost.to_bits()) (shortest_path.rs:64-67) non monotone sur f64 négatifs → résultat sous-optimal avec heuristique admissible négative (repro : dist[2]=10 au lieu de 2) → rendre key monotone sur tout f64 (flip bits négatifs) OU contrat 'h >= 0' + debug_assert, au choix justifié ; (2) dag_longest_path* (lignes ~181,272,341) : aucun filtre is_finite → un poids manquant rendu +inf produit un 'plus long chemin' infini, incohérent avec dag_longest_path_weighted (fail-closed) → ajouter le même filtre que dijkstra/astar (lignes 104,150)", PERIMETRE = "src/shortest_path.rs, tests/ (p0_determinism.rs, p0_weight_integrity.rs, nouveau tests/shortest_path.rs si besoin), benches/bench.rs (ajout d'un groupe 'algos' dijkstra/astar/dag_longest_path si absent)", PERF_AVANT = "OUI (hot path) : ajouter si absent un groupe criterion 'algos' (dijkstra, astar, dag_longest_path sur random DAG/multitree n=1000 seed fixe), puis cargo bench --bench bench -- --save-baseline fix-sp-p2-base --warm-up-time 1 --measurement-time 4 --sample-size 40 algos", PERF_APRES = "OUI : cargo bench --bench bench -- --baseline fix-sp-p2-base ... algos ; aucune régression > 5 %" }
+
+[[tasks]]
+id = "fix-model-builder-p3"
+prompt = "prompts/fix-prio.md"
+vars = { PRIORITE = "P3 (panic atteignable + non-atomicité, 2 MAJEUR)", REPORT = "/home/lbonnier/.cache/mirt-batch-20261229T064654/runs/review-model-structure/answer.md et .../review-builder-transaction/answer.md (lire les deux)", CONSTATS = "(1) panic dans dilworth_matching (src/model.rs:1054, pos[&d] sur id dangling) atteignable via get_mut().add_child(99) ou désérialisation non validée → filter_map(pos.get) pour ignorer les ids dangling, comme pour les parents pendants ailleurs ; (2) GraphBuilder::add_node (src/builder.rs:118-134) : seen_ids.insert AVANT check_fresh_payload, id non retiré sur erreur → builder inutilisable ensuite (DuplicateNodeId sur un id jamais inséré) → retirer l'id de seen_ids sur le chemin d'erreur (rollback), test de non-régression", PERIMETRE = "src/model.rs (UNIQUEMENT la zone dilworth_matching/max_antichain/min_chain_cover ~1036-1100), src/builder.rs (add_node uniquement), tests/model.rs, tests/builder.rs, tests/p0_algo_panics.rs", PERF_AVANT = "NON", PERF_APRES = "NON" }
+
+[[tasks]]
+id = "fix-docs-p4"
+prompt = "prompts/fix-prio.md"
+agent = "docs"
+model = "mistral-5-0-nano"
+max_price = 2.0
+max_turns = 40
+time_limit = 1800
+vars = { PRIORITE = "P4 (doc cassée, 1 MAJEUR)", REPORT = "/home/lbonnier/.cache/mirt-batch-20261229T064654/runs/audit-docs/answer.md", CONSTATS = "extraits des guides de démarrage qui ne compilent pas : Graph<DateRooted> sans paramètre générique (docs/en/quickstart.md:42 et docs/guide-demarrage.md:42, erreur E0107 reproduite) → remplacer par Graph<DateRooted<Multitree>> comme dans la table de la même page et le README", PERIMETRE = "docs/en/quickstart.md et docs/guide-demarrage.md UNIQUEMENT (ligne 42 chacun) ; si d'autres extraits cassés du même type sont trouvés dans ces deux fichiers, corrige-les aussi", PERF_AVANT = "NON", PERF_APRES = "NON : vérifier que chaque extrait corrigé compile (cargo test --doc ou extrait compilé en test)" }
+
+[[tasks]]
+id = "fix-centrality-community-p5"
+prompt = "prompts/fix-prio.md"
+vars = { PRIORITE = "P5 (déterminisme, 2 MAJEUR)", REPORT = "/home/lbonnier/.cache/mirt-batch-20261229T064654/runs/review-centrality/answer.md et .../review-community/answer.md (lire les deux)", CONSTATS = "(1) harmonic_centrality non bit-reproductible (src/centrality.rs:190-195, somme f64 sur itération de HashMap, ~15 % des appels diffèrent au bit) → trier les termes avant somme (ou agréger dans l'ordre trié de all_ids) + sonde bit-à-bit dans tests/p0_determinism.rs ; (2) témoin d'erreur UnknownNodes non déterministe (src/community.rs:81-87, ordre dépend du RandomState du HashMap appelant) → unknown.sort_unstable() avant de construire l'erreur + test avec plusieurs ids inconnus", PERIMETRE = "src/centrality.rs (harmonic_centrality uniquement), src/community.rs (bloc UnknownNodes uniquement), tests/p0_determinism.rs, benches/bench.rs (bench harmonic_centrality n=1000 si absent)", PERF_AVANT = "OUI léger (hot path) : bench harmonic_centrality (random multitree n=1000 seed fixe) avec --save-baseline fix-cc-p5-base", PERF_APRES = "OUI : --baseline fix-cc-p5-base ; aucune régression > 5 % ; ET bit-reproductibilité prouvée par la sonde (20 000 appels, 0 différence)" }
+
+# ---------- VAGUE 2 — après merge de la vague 1 sur master ----------
+
+[[tasks]]
+id = "refacto-dedup-p6"
+prompt = "prompts/fix-prio.md"
+agent = "refactor"
+model = "mistral-large-4-0"
+max_turns = 120
+time_limit = 5400
+max_price = 5.0
+vars = { PRIORITE = "P6 (maintenabilité, 3 MAJEUR de duplication — VAGUE 2, lancer APRÈS merge de la vague 1 car touche src/model.rs et src/shortest_path.rs)", REPORT = "/home/lbonnier/.cache/mirt-batch-20261229T064654/runs/audit-generalization/answer.md", CONSTATS = "(1) shortest_path.rs : 3 copies de la relaxation DAG (dag_longest_path ~181, dag_longest_path_length ~272, dag_longest_path_weighted ~341) + boucle tas dijkstra/astar dupliquée → helpers privés dag_relax + best_first_search ; (2) model.rs : squelette Kahn+tas dupliqué entre topological_order (~1755) et lexicographical_topological_sort (~1968) → kahn_order<K: Ord> générique dans src/traversal.rs ; (3) 3 détecteurs de diamant + 2 de cycle (model.rs:823,3128,3698,3069,3732, dominators.rs:32) → cœur DFS 3-couleurs générique dans traversal.rs + règle ancêtres disjoints partagée. SemVer nul (helpers privés, témoins contractuels préservés et épinglés par les tests existants)", PERIMETRE = "src/shortest_path.rs, src/model.rs, src/traversal.rs, src/dominators.rs, tests/ existants (aucun nouveau fichier hors tests si possible)", PERF_AVANT = "OUI : cargo build --release --example bench_topological_order + ./target/release/examples/bench_topological_order antichain 4000 5 (référence ~4,38 ms) et chain 4000 5, PLUS groupe criterion queries/structure avec --save-baseline refacto-p6-base", PERF_APRES = "OUI : mêmes benches avec --baseline refacto-p6-base et comparaison de l'exemple ; aucune régression > 5 %, ordres de sortie identiques (tests de déterminisme existants)" }
