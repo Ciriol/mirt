@@ -373,3 +373,36 @@ mod routed {
         assert!(matches!(err, NodeLinkError::DuplicateNode(1)));
     }
 }
+
+/// A payload whose `Debug` emits a **raw** control character must still be
+/// exported as valid JSON (escaped `\n`), so the strict serde parser of
+/// `from_node_link_json` accepts the round-trip. The previous chained
+/// `replace` (only `"` and `\`) let raw control chars through, producing
+/// JSON that serde_json rejects ("control character found while parsing a
+/// string").
+#[test]
+fn node_link_json_escapes_raw_control_chars_in_debug() {
+    use mirt_core::PayloadNode;
+
+    #[derive(Clone)]
+    struct RawCtl;
+    impl std::fmt::Debug for RawCtl {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a\nb\t c") // raw control chars, on purpose
+        }
+    }
+
+    type P = PayloadNode<RawCtl, i64>;
+    let mut g: Graph<Multitree, P> = Graph::new();
+    g.add_node(PayloadNode::new(1, RawCtl));
+    g.add_node(PayloadNode::new(2, RawCtl));
+    g.link(1, 2).expect("link ok");
+
+    let json = g.to_node_link_json();
+    assert!(json.contains("\\n"), "newline must be escaped: {json:?}");
+    assert!(json.contains("\\t"), "tab must be escaped: {json:?}");
+    let back: Graph<Multitree, P> =
+        Graph::from_node_link_json(&json, |id, _label| PayloadNode::new(id, RawCtl))
+            .expect("round-trip read of valid JSON");
+    assert_eq!(back.all_ids(), g.all_ids());
+}

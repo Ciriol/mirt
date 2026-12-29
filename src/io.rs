@@ -389,20 +389,21 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     {
         let doc = parse_graphml(xml)?;
         let mut g: Graph<C, N, E, Ix> = Graph::new();
-        let mut id_map: std::collections::HashMap<String, Ix> = std::collections::HashMap::new();
+        // Borrowed keys: the document outlives the map, no per-node String clone.
+        let mut id_map: std::collections::HashMap<&str, Ix> = std::collections::HashMap::new();
         for (index, (original_id, label)) in doc.nodes.iter().enumerate() {
             let ix = Ix::from_usize(index);
-            id_map.insert(original_id.clone(), ix);
+            id_map.insert(original_id.as_str(), ix);
             let payload = make_payload(ix, original_id, label);
             crate::validation::check_fresh_payload(ix, &payload)
                 .map_err(GraphMlError::InvalidPayload)?;
             g.add_node(payload);
         }
         for (source, target) in &doc.edges {
-            let Some(&s) = id_map.get(source) else {
+            let Some(&s) = id_map.get(source.as_str()) else {
                 return Err(GraphMlError::UnknownEndpoint(source.clone()));
             };
-            let Some(&t) = id_map.get(target) else {
+            let Some(&t) = id_map.get(target.as_str()) else {
                 return Err(GraphMlError::UnknownEndpoint(target.clone()));
             };
             g.link_weighted(s, t, E::default())
