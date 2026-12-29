@@ -827,6 +827,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pre-fix code) plus valid-cyclic controls pinning the witness and the
   single `make_payload` call per node. `routed_*` importers are unchanged
   (their petgraph branch tolerating undeclared endpoints is documented).
+- *(io)* **`routed_from_node_link_json` / `routed_from_graphml`: the petgraph
+  branch short-circuited validation (MAJOR, follow-up of MR #140 which
+  explicitly left `routed_*` unchanged)** — the fully routed importers built
+  cyclic input directly from the parsed document without the reader's
+  constraint-independent guarantees, so self-loops, duplicate links/edges and
+  invalid payloads were **silently accepted** on the petgraph branch (self-loop
+  edges, parallel edges, payload id mismatches stored without error) while
+  `auto_from_*` rejects the same inputs. Self-loops and duplicate links/edges
+  are now rejected **before classification** on every path
+  (`InvalidLink(SelfLoop)` / `InvalidLink(AlreadyExists)`), and the payload
+  contract is enforced explicitly on the petgraph branch
+  (`InvalidPayload`; `make_payload` is still called exactly once per node,
+  including nodes added on the fly). The documented routing escape hatch is
+  **kept**: undeclared endpoints remain tolerated on the petgraph branch only
+  (added on the fly with an empty label) — on the graph branches the reader
+  still rejects them, so that single defect remains branch-dependent by
+  design. Behavior change: cyclic inputs carrying self-loops, duplicate
+  links/edges or invalid payloads now return the structured error instead of
+  a petgraph graph. Tests: 8 rejection cases (5 node-link JSON + 3 GraphML,
+  all fail on the pre-fix code) plus controls pinning the kept escape hatch
+  (1 new GraphML control; the JSON control pre-existed).
 
 ### Documentation
 - *(model)* **Corrected the "unique path ⇒ unique LCA" claims** (plan note
