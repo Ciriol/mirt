@@ -5,13 +5,14 @@ on:
   push:
     branches: [master]
 
-# Permissions explicites (CodeQL actions/missing-workflow-permissions) :
-# checkout en lecture seule + OIDC (id-token) pour l'upload Codecov
-# tokenless de codecov-action v7 — sans id-token: write l'upload échouerait
-# silencieusement (fail_ci_if_error: false).
+# Permissions explicites au niveau workflow (CodeQL
+# actions/missing-workflow-permissions) : lecture seule partout.
+# L'OIDC `id-token: write` est scopé au seul job qui en a besoin (job
+# `quality`, upload Codecov tokenless de codecov-action v7) : un token OIDC
+# au niveau workflow serait exposé à tout code de PR exécuté dans
+# n'importe quel job (risque d'exfiltration).
 permissions:
   contents: read
-  id-token: write
   # Requis par dorny/paths-filter (job `changes`) pour lister les fichiers
   # modifiés d'une PR via l'API REST — lecture seule.
   pull-requests: read
@@ -215,6 +216,13 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (github.event_name == 'push' || needs.changes.result != 'success' || needs.changes.outputs.ci == 'true') }}
     runs-on: ubuntu-latest
+    # Scoping OIDC (P0, triage lot 20 agents) : seul ce job a besoin d'un
+    # id-token (codecov-action v7 tokenless) — anciennement accordé au
+    # niveau workflow à tous les jobs. Les permissions job remplacent
+    # entièrement celles du workflow pour ce job.
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable

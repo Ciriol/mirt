@@ -362,6 +362,13 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   arbitrage séparé : `topological_order` départage les ex-aequo par id
   *décroissant* (tri ascendant + `pop()` en fin), alors que sa doc dit
   « ascending id » — préexistant, non modifié ici.
+- *(ci)* **Durcissement supply-chain (P0, triage lot 20 agents 2026-12-29)** —
+  `id-token: write` n'est plus accordé au niveau **workflow** dans
+  `.github/workflows/ci.yml` : il est scopé au seul job `quality` qui en a
+  besoin (upload Codecov tokenless via codecov-action v7), le code de PR
+  exécuté dans les autres jobs ne reçoit plus de token OIDC. Les permissions
+  workflow sont désormais en lecture seule (`contents: read`,
+  `pull-requests: read`).
 
 ### Corrigé
 - *(io)* **Durcissement fail-closed des lecteurs dans `src/io.rs` (rapport

@@ -340,6 +340,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Observation flagged for a separate arbitration: `topological_order`
   breaks ties by *descending* id (ascending sort + `pop()` from the end),
   while its doc says "ascending id" — pre-existing, not changed here.
+- *(ci)* **Supply-chain hardening (P0, triage lot 20 agents 2026-12-29)** —
+  `id-token: write` is no longer granted at **workflow** level in
+  `.github/workflows/ci.yml`: it is scoped to the single `quality` job that
+  needs it (tokenless Codecov upload via codecov-action v7), so PR code
+  running in any other job no longer receives an OIDC token. Workflow-level
+  permissions are now read-only (`contents: read`, `pull-requests: read`).
 
 ### Fixed
 - *(io)* **Fail-closed hardening of the readers in `src/io.rs` (review-io
