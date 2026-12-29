@@ -362,6 +362,24 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   arbitrage séparé : `topological_order` départage les ex-aequo par id
   *décroissant* (tri ascendant + `pop()` en fin), alors que sa doc dit
   « ascending id » — préexistant, non modifié ici.
+- *(ci)* **Durcissement supply-chain (P0, triage lot 20 agents 2026-12-29)** —
+  `id-token: write` n'est plus accordé au niveau **workflow** dans
+  `.github/workflows/ci.yml` : il est scopé au seul job `quality` qui en a
+  besoin (upload Codecov tokenless via codecov-action v7), le code de PR
+  exécuté dans les autres jobs ne reçoit plus de token OIDC. Les permissions
+  workflow sont désormais en lecture seule (`contents: read`,
+  `pull-requests: read`).
+- *(binder)* L'image de base Binder est désormais épinglée **par digest**
+  (`ghcr.io/ciriol/mirt-binder-base:latest@sha256:571a0c97c1086fc476a3f6aa9432112d1d8017a8dfe4ee9df8203abbc84e0b88`,
+  P0 triage lot 20 agents 2026-12-29) et non plus par le seul tag mutable
+  `:latest` ; le commentaire du Dockerfile documente comment rafraîchir le
+  digest.
+- *(docs)* `AGENTS.md` documente désormais l'exception délibérée à « tout
+  doit passer » : `cargo semver-checks check-release` est différé au moment de
+  la release (tourne en CI avec `continue-on-error: true`, décision
+  mainteneur 2026-12-27, breaking changes pre-1.0 intentionnels). Cela résout
+  la dérive entre AGENTS.md et `.github/workflows/ci.yml` signalée par
+  l'audit du lot 20 (P0) sans changer le comportement de la CI.
 
 ### Corrigé
 - *(io)* **Durcissement fail-closed des lecteurs dans `src/io.rs` (rapport

@@ -18,7 +18,17 @@
 # - the .crate tarballs cache is dropped (registry/src + index are kept so
 #   evcxr `:dep` still resolves mirt-core's dependencies offline — the
 #   repo's Cargo.lock is COPY'd along).
-FROM ghcr.io/ciriol/mirt-binder-base:latest
+#
+# The base image is pinned BY DIGEST (P0, supply-chain, triage lot 20
+# agents 2026-12-29): the `:latest` tag alone is mutable and could be
+# re-pointed by anyone with push rights on ghcr.io/ciriol/mirt-binder-base.
+# The tag is kept for readability; the digest makes the pull immutable.
+# To refresh after a new base build (workflow binder-base.yml):
+#   TOKEN=$(curl -s "https://ghcr.io/token?scope=repository:ciriol/mirt-binder-base:pull" | jq -r .token)
+#   curl -s -D - -o /dev/null -H "Authorization: Bearer $TOKEN" \
+#     -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+#     https://ghcr.io/v2/ciriol/mirt-binder-base/manifests/latest | grep -i docker-content-digest
+FROM ghcr.io/ciriol/mirt-binder-base:latest@sha256:571a0c97c1086fc476a3f6aa9432112d1d8017a8dfe4ee9df8203abbc84e0b88
 
 USER root
 WORKDIR /home/jovyan

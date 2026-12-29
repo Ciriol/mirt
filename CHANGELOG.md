@@ -340,6 +340,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Observation flagged for a separate arbitration: `topological_order`
   breaks ties by *descending* id (ascending sort + `pop()` from the end),
   while its doc says "ascending id" — pre-existing, not changed here.
+- *(ci)* **Supply-chain hardening (P0, triage lot 20 agents 2026-12-29)** —
+  `id-token: write` is no longer granted at **workflow** level in
+  `.github/workflows/ci.yml`: it is scoped to the single `quality` job that
+  needs it (tokenless Codecov upload via codecov-action v7), so PR code
+  running in any other job no longer receives an OIDC token. Workflow-level
+  permissions are now read-only (`contents: read`, `pull-requests: read`).
+- *(binder)* The Binder base image is now pinned **by digest**
+  (`ghcr.io/ciriol/mirt-binder-base:latest@sha256:571a0c97c1086fc476a3f6aa9432112d1d8017a8dfe4ee9df8203abbc84e0b88`,
+  P0 triage lot 20 agents 2026-12-29) instead of the mutable `:latest` tag
+  alone; the Dockerfile comment documents how to refresh the digest.
+- *(docs)* `AGENTS.md` now documents the deliberate exception to "everything
+  must pass": `cargo semver-checks check-release` is deferred to release time
+  (runs in CI with `continue-on-error: true`, maintainer decision
+  2026-12-27, intentional pre-1.0 breaking changes). This resolves the
+  drift between AGENTS.md and `.github/workflows/ci.yml` flagged by the
+  lot 20 audit (P0) without changing CI behavior.
 
 ### Fixed
 - *(io)* **Fail-closed hardening of the readers in `src/io.rs` (review-io
