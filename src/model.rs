@@ -1504,6 +1504,70 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             .any(|&w| w != child && self.reachable(w, child))
     }
 
+    // MR-6c élargi (note 119 G3): helpers shared by the set-operation
+    // rebuilds `union`, `intersection` and `difference`. As in MR-6c
+    // strict, only byte-for-byte identical loop bodies are mutualized;
+    // the edge-SELECTION loops stay inline at each call site (they encode
+    // the set semantics), and `union`'s node-copy loop stays inline (it
+    // iterates `other` into a `self.clone()` base — a different shape).
+
+    /// Copies the nodes with the given ids from `self` into `g`: payloads
+    /// cloned, links cleared, id re-set from the map key (normalizes an
+    /// incoherent key/id mismatch to the key), in the given order.
+    ///
+    /// Byte-for-byte the node-copy loop shared by `intersection` and
+    /// `difference` (ascending id order, `get` + skip on missing id).
+    fn copy_ids_into(&self, g: &mut Self, ids: &[Ix])
+    where
+        N: Clone,
+    {
+        for &id in ids {
+            let Some(n) = self.get(id) else {
+                continue; // unreachable: id comes from self's own keys
+            };
+            let mut n2 = n.clone();
+            n2.clear_links(); // adjacency is rebuilt by link_weighted below
+            n2.set_id(id);
+            g.add_node(n2);
+        }
+    }
+
+    /// Re-applies an edge list onto `g`, fail-closed: the list is sorted
+    /// first (deterministic first-error witness), every edge must carry a
+    /// weight entry in `weights_source` ([`LinkError::MissingWeight`]
+    /// otherwise — never silently dropped or defaulted), then edges are
+    /// re-applied through [`Graph::link_weighted`] in ascending order.
+    ///
+    /// Byte-for-byte the re-application tail shared by `intersection` and
+    /// `difference` (weights from `self`); `union` reuses the same helper
+    /// with `weights_source = other` and maps the error into
+    /// [`UnionError::InvalidLink`] at its call site.
+    fn reapply_edges_fail_closed(
+        g: &mut Self,
+        weights_source: &Self,
+        mut edge_list: Vec<(Ix, Ix)>,
+    ) -> Result<(), LinkError<Ix>>
+    where
+        N: Clone,
+        E: Clone,
+    {
+        edge_list.sort_unstable();
+        let mut links: Vec<(Ix, Ix, E)> = Vec::with_capacity(edge_list.len());
+        for (a, b) in edge_list {
+            let Some(w) = weights_source.weights().get(&(a, b)) else {
+                return Err(LinkError::MissingWeight {
+                    origin: a,
+                    destination: b,
+                });
+            };
+            links.push((a, b, w.clone()));
+        }
+        for (a, b, w) in links {
+            g.link_weighted(a, b, w)?;
+        }
+        Ok(())
+    }
+
     /// Sub-multitree induced by a node predicate: keeps the nodes for which
     /// `pred` holds and the links whose both endpoints are kept (edge weights
     /// are preserved).
@@ -2722,6 +2786,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             return Err(UnionError::NodeIdConflict(id));
         }
         let mut g = self.clone();
+        // MR-6c élargi (note 119 G3): node-copy loop kept inline on purpose
+        // — it iterates `other`'s nodes into a `self.clone()` base, a
+        // different shape from `copy_ids_into` (used by
+        // `intersection`/`difference`).
         for (&id, n) in other.nodes() {
             let mut n2 = n.clone();
             n2.clear_links(); // adjacency is rebuilt by link_weighted below
@@ -2739,20 +2807,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 edge_list.push((a, b));
             }
         }
-        edge_list.sort_unstable();
-        let mut links: Vec<(Ix, Ix, E)> = Vec::with_capacity(edge_list.len());
-        for (a, b) in edge_list {
-            let Some(w) = other.weights().get(&(a, b)) else {
-                return Err(UnionError::InvalidLink(LinkError::MissingWeight {
-                    origin: a,
-                    destination: b,
-                }));
-            };
-            links.push((a, b, w.clone()));
-        }
-        for (a, b, w) in links {
-            g.link_weighted(a, b, w).map_err(UnionError::InvalidLink)?;
-        }
+        // MR-6c élargi (note 119 G3): sorted fail-closed re-application
+        // mutualized into `reapply_edges_fail_closed` (shared with
+        // `intersection`/`difference`); `union` differs only by the weight
+        // source (`other`) and the error wrapping, both explicit here.
+        // The edge-SELECTION loop above stays inline (all of `other`'s
+        // links).
+        Self::reapply_edges_fail_closed(&mut g, other, edge_list)
+            .map_err(UnionError::InvalidLink)?;
         Ok(g)
     }
 
@@ -2785,15 +2847,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             .copied()
             .collect();
         common.sort_unstable();
-        for id in common {
-            let Some(n) = self.get(id) else {
-                continue; // unreachable: id comes from self's own keys
-            };
-            let mut n2 = n.clone();
-            n2.clear_links(); // adjacency is rebuilt by link_weighted below
-            n2.set_id(id);
-            g.add_node(n2);
-        }
+        // MR-6c élargi (note 119 G3): node-copy loop mutualized into
+        // `copy_ids_into` (byte-for-byte identical in `difference`).
+        self.copy_ids_into(&mut g, &common);
         // common links (same endpoint pair in both graphs), weights from self.
         // Adjacency is the link source of truth on both sides; a common link
         // without a weight entry in `self` (incoherent input) is refused
@@ -2807,20 +2863,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 }
             }
         }
-        edge_list.sort_unstable();
-        let mut links: Vec<(Ix, Ix, E)> = Vec::with_capacity(edge_list.len());
-        for (a, b) in edge_list {
-            let Some(w) = self.weights().get(&(a, b)) else {
-                return Err(LinkError::MissingWeight {
-                    origin: a,
-                    destination: b,
-                });
-            };
-            links.push((a, b, w.clone()));
-        }
-        for (a, b, w) in links {
-            g.link_weighted(a, b, w)?;
-        }
+        // MR-6c élargi (note 119 G3): sorted fail-closed re-application
+        // mutualized into `reapply_edges_fail_closed` (byte-for-byte
+        // identical tail in `difference`; `union` reuses it with
+        // weights_source = other + UnionError mapping). The edge-SELECTION
+        // loop above stays inline: it encodes the intersection semantics.
+        Self::reapply_edges_fail_closed(&mut g, self, edge_list)?;
         Ok(g)
     }
 
@@ -2866,15 +2914,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             .copied()
             .collect();
         kept.sort_unstable();
-        for id in kept {
-            let Some(n) = self.get(id) else {
-                continue; // unreachable: id comes from self's own keys
-            };
-            let mut n2 = n.clone();
-            n2.clear_links(); // adjacency is rebuilt by link_weighted below
-            n2.set_id(id);
-            g.add_node(n2);
-        }
+        // MR-6c élargi (note 119 G3): node-copy loop mutualized into
+        // `copy_ids_into` (byte-for-byte identical in `intersection`).
+        self.copy_ids_into(&mut g, &kept);
         // links of self with both endpoints surviving (see doc note above).
         // Adjacency is the link source of truth; a surviving link without a
         // weight entry (incoherent input) is refused instead of being
@@ -2891,20 +2933,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 }
             }
         }
-        edge_list.sort_unstable();
-        let mut links: Vec<(Ix, Ix, E)> = Vec::with_capacity(edge_list.len());
-        for (a, b) in edge_list {
-            let Some(w) = self.weights().get(&(a, b)) else {
-                return Err(LinkError::MissingWeight {
-                    origin: a,
-                    destination: b,
-                });
-            };
-            links.push((a, b, w.clone()));
-        }
-        for (a, b, w) in links {
-            g.link_weighted(a, b, w)?;
-        }
+        // MR-6c élargi (note 119 G3): sorted fail-closed re-application
+        // mutualized into `reapply_edges_fail_closed` (see `intersection`).
+        // The edge-SELECTION loop above stays inline: it encodes the
+        // difference semantics (surviving endpoints).
+        Self::reapply_edges_fail_closed(&mut g, self, edge_list)?;
         Ok(g)
     }
 
@@ -4579,6 +4612,44 @@ mod lot_b_regression_tests {
         assert!(g.edge_is_redundant(1, 4));
         assert!(!g.edge_is_redundant(1, 2));
         assert!(!g.edge_is_redundant(99, 4));
+    }
+
+    /// MR-6c élargi (note 119 G3): `copy_ids_into` normalizes an
+    /// incoherent key/id mismatch to the map key (`set_id`) and silently
+    /// skips a missing id (defensive `get` + continue).
+    #[test]
+    fn copy_ids_into_normalizes_key_and_skips_missing() {
+        let mut nodes = HashMap::new();
+        nodes.insert(5, node(7, vec![], vec![])); // incoherent: key 5, node id 7
+        let g = graph(nodes);
+        let mut out: Graph = Graph::new();
+        g.copy_ids_into(&mut out, &[5, 99]);
+        assert_eq!(out.nodes().len(), 1); // 99 skipped
+        assert_eq!(out.nodes()[&5].id(), 5); // normalized to the key
+    }
+
+    /// MR-6c élargi (note 119 G3): `reapply_edges_fail_closed` sorts the
+    /// edge list INSIDE the helper, so the first error witness is
+    /// deterministic even on an unsorted input — here two weightless
+    /// edges: the unsorted input would report (3,1) first, the sorted
+    /// order reports (2,3).
+    #[test]
+    fn reapply_edges_fail_closed_sorts_before_first_error() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![]));
+        nodes.insert(2, node(2, vec![], vec![]));
+        nodes.insert(3, node(3, vec![], vec![]));
+        let g = graph(nodes); // no weight entries at all
+        let mut out: Graph = Graph::new();
+        g.copy_ids_into(&mut out, &[1, 2, 3]);
+        let err = Graph::reapply_edges_fail_closed(&mut out, &g, vec![(3, 1), (2, 3)]).unwrap_err();
+        assert_eq!(
+            err,
+            LinkError::MissingWeight {
+                origin: 2,
+                destination: 3
+            }
+        );
     }
 
     /// Alert #2: generations must terminate on a cyclic graph and must not
