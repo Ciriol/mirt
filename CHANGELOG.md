@@ -154,6 +154,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   change; 10 unit tests.
 
 ### Changed
+- *(model)* **BREAKING (pre-1.0, authorized by batch task `wl-bidir-impl`,
+  2026-12-29): `canonical_hash` / `canonical_hash_fast` now use bidirectional
+  1-WL** — colour refinement hashing, at each round, the node's colour
+  together with the **sorted colours of its parents and of its children**
+  (`next[v] = H(color[v], parents, children)`), instead of children only.
+  `canonical_hash` iterates up to `n` rounds (n = node count, defensive
+  fixpoint break kept); `canonical_hash_fast` runs exactly 2 rounds and no
+  longer reuses `bottom_up_labels` (both share the new private helper
+  `wl_bidir_colors`). **All hash values returned by these two functions
+  change** (breaking pre-1.0); `dfs_sequence_hash` and `bottom_up_labels` are
+  unchanged. Motivation (audit 2026-12-29): the children-only refinement was
+  not adequate — counter-example at n=4 (`{1→3, 2→3, node 4 isolated}` vs
+  `{1→4, 2→3}`, same hash, non-isomorphic: in-degree multisets [0,0,0,2] vs
+  [0,0,1,1]) and 70 collisions for n≤6 by exhaustive enumeration; the
+  bidirectional WL gives 0 collisions at n≤6 with the invariance under id
+  renumbering preserved (validated by exhaustive enumeration, identical
+  names = worst case). Documented WL-1 limit: no 1-WL variant is adequate in
+  general — the biregular n=8 pair (alternating C8 vs 2×C4) collides for
+  every WL-1; pinned as a canary test in `tests/hash_wl.rs`, together with the
+  n=4 regression test and the id-renumbering invariance test. Rustdoc of both
+  functions updated accordingly: the « WL-1 adequate on multitrees » claim and
+  the arXiv:2208.04216 reference were removed from `canonical_hash` (that
+  paper is about path-query learning, not supportive); reference is now
+  Weisfeiler & Lehman 1968.
 - *(model)* **MR-6c élargi (note 119 G3): set-operation rebuild loops
   mutualized** — `union`/`intersection`/`difference` now share the private
   helpers `copy_ids_into` (node-copy body, byte-for-byte identical in

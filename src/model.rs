@@ -2296,16 +2296,75 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         label
     }
 
-    /// Fast canonical hash: a **single** bottom-up pass (one
-    /// `bottom_up_labels` traversal) instead of iterating WL to a fixpoint.
-    /// Same invariance as [`Graph::canonical_hash`] (under id renumbering and
-    /// child order) at O(V + E log E) instead of O(rounds · (V + E)).
+    /// Bidirectional 1-WL colour refinement, shared by
+    /// [`Graph::canonical_hash`] and [`Graph::canonical_hash_fast`]: the
+    /// initial colour of each node is its `label_hash` (name, alias); each
+    /// round sets `next[v] = H(color[v], sorted parent colours, sorted child
+    /// colours)`. At most `max_rounds` rounds run, stopping early if the
+    /// colouring reaches a fixpoint (defensive break — a fixpoint is stable
+    /// under further rounds, so this only saves work).
+    ///
+    /// Adjacency is read with `get()`, not indexing: dangling parent/child
+    /// ids are ignored rather than panicking (they are reported by
+    /// [`Graph::check_invariants`]).
+    fn wl_bidir_colors(&self, max_rounds: usize) -> HashMap<Ix, u64> {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+        let ids = self.all_ids();
+        let mut color: HashMap<Ix, u64> = ids
+            .iter()
+            .map(|&id| {
+                let n = &self.nodes[&id];
+                let mut h = DefaultHasher::new();
+                n.label_hash(&mut h);
+                (id, h.finish())
+            })
+            .collect();
+        for _ in 0..max_rounds.max(1) {
+            let mut next: HashMap<Ix, u64> = HashMap::with_capacity(ids.len());
+            for &id in &ids {
+                let n = &self.nodes[&id];
+                // get(), not indexing: dangling parent/child ids are ignored
+                // rather than panicking (they are reported by check_invariants)
+                let mut parent_colors: Vec<u64> = n
+                    .parents()
+                    .iter()
+                    .filter_map(|p| color.get(p).copied())
+                    .collect();
+                parent_colors.sort_unstable();
+                let mut child_colors: Vec<u64> = n
+                    .children()
+                    .iter()
+                    .filter_map(|c| color.get(c).copied())
+                    .collect();
+                child_colors.sort_unstable();
+                let mut h = DefaultHasher::new();
+                color[&id].hash(&mut h);
+                parent_colors.hash(&mut h);
+                child_colors.hash(&mut h);
+                next.insert(id, h.finish());
+            }
+            if next == color {
+                break;
+            }
+            color = next;
+        }
+        color
+    }
+
+    /// Fast canonical hash: **2 rounds of bidirectional WL refinement** —
+    /// each round hashes the node's colour with the sorted colours of its
+    /// parents *and* its children (see [`Graph::canonical_hash`]) — instead
+    /// of iterating WL to its fixpoint (up to `n` rounds). Same invariance as
+    /// [`Graph::canonical_hash`] (under id renumbering and neighbour order)
+    /// and the same documented WL-1 limit (the biregular n=8 pair of
+    /// `tests/hash_wl.rs` still collides), at O(V + E log E) for the 2 rounds.
     #[must_use]
     pub fn canonical_hash_fast(&self) -> u64 {
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
-        let label = self.bottom_up_labels();
-        let mut finals: Vec<u64> = label.values().copied().collect();
+        let color = self.wl_bidir_colors(2);
+        let mut finals: Vec<u64> = color.values().copied().collect();
         finals.sort_unstable();
         let mut h = DefaultHasher::new();
         finals.hash(&mut h);
@@ -2354,50 +2413,24 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         h.finish()
     }
 
-    /// Canonical hash of the multitree, invariant under node-id renumbering:
-    /// 1-WL (Weisfeiler-Lehman) colour refinement — initial colour = (name,
-    /// alias), then each round hashes the node's colour with the sorted
-    /// colours of its children, until stable; the hash of the sorted final
-    /// colours is returned. Sufficient to compare multitrees up to structure
-    /// (the multitree property makes WL-1 adequate here).
-    /// Ref: arXiv:2208.04216 (canonical reconstruction of multitrees).
+    /// Canonical hash of the multitree, invariant under node-id renumbering
+    /// and neighbour order: **bidirectional 1-WL** (Weisfeiler & Lehman, 1968)
+    /// colour refinement — initial colour = `label_hash(name, alias)` (so the
+    /// hash compares structure *and* names), then each round sets
+    /// `next[v] = H(color[v], sorted parent colours, sorted child colours)`,
+    /// for at most `n` rounds (`n` = node count); the loop stops early only
+    /// on a fixpoint (defensive break, generically never taken). The returned
+    /// hash is `H(sorted final colours)`.
+    ///
+    /// Documented limit: no 1-WL variant is adequate in general — the
+    /// biregular pair at n=8 (alternating C8 vs 2×C4, see `tests/hash_wl.rs`)
+    /// gets the same hash under every WL-1 refinement, this one included.
     #[must_use]
     pub fn canonical_hash(&self) -> u64 {
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
-        let ids = self.all_ids();
-        let mut color: HashMap<Ix, u64> = ids
-            .iter()
-            .map(|&id| {
-                let n = &self.nodes[&id];
-                let mut h = DefaultHasher::new();
-                n.label_hash(&mut h);
-                (id, h.finish())
-            })
-            .collect();
-        for _ in 0..ids.len().max(1) {
-            let mut next: HashMap<Ix, u64> = HashMap::new();
-            for &id in &ids {
-                let n = &self.nodes[&id];
-                // get(), not indexing: dangling child ids are ignored rather
-                // than panicking (they are reported by check_invariants)
-                let mut child_colors: Vec<u64> = n
-                    .children()
-                    .iter()
-                    .filter_map(|c| color.get(c).copied())
-                    .collect();
-                child_colors.sort_unstable();
-                let mut h = DefaultHasher::new();
-                color[&id].hash(&mut h);
-                child_colors.hash(&mut h);
-                next.insert(id, h.finish());
-            }
-            if next == color {
-                break;
-            }
-            color = next;
-        }
-        let mut final_colors: Vec<u64> = ids.iter().map(|id| color[id]).collect();
+        let color = self.wl_bidir_colors(self.nodes.len());
+        let mut final_colors: Vec<u64> = color.values().copied().collect();
         final_colors.sort_unstable();
         let mut h = DefaultHasher::new();
         final_colors.hash(&mut h);

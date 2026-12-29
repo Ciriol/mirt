@@ -164,6 +164,31 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   10 tests unitaires.
 
 ### Modifié
+- *(model)* **BREAKING (pre-1.0, autorisé par la tâche batch `wl-bidir-impl`,
+  2026-12-29) : `canonical_hash` / `canonical_hash_fast` utilisent désormais
+  un 1-WL bidirectionnel** — le raffinement de couleurs hashe, à chaque round,
+  la couleur du nœud avec les **couleurs triées de ses parents et de ses
+  enfants** (`next[v] = H(color[v], parents, enfants)`), au lieu des seuls
+  enfants. `canonical_hash` itère au plus `n` rounds (n = nombre de nœuds, break
+  défensif sur fixpoint conservé) ; `canonical_hash_fast` fait exactement
+  2 rounds et ne réutilise plus `bottom_up_labels` (les deux partagent le
+  nouveau helper privé `wl_bidir_colors`). **Toutes les valeurs de hash
+  renvoyées par ces deux fonctions changent** (breaking pre-1.0) ;
+  `dfs_sequence_hash` et `bottom_up_labels` sont inchangés. Motivation (audit
+  2026-12-29) : le raffinement « enfants-seulement » n'était pas adéquat —
+  contre-exemple à n=4 (`{1→3, 2→3, nœud 4 isolé}` vs `{1→4, 2→3}`, même hash,
+  non isomorphes : multisets d'in-degrés [0,0,0,2] vs [0,0,1,1]) et 70
+  collisions à n≤6 par énumération exhaustive ; le WL bidirectionnel donne
+  0 collision à n≤6 avec l'invariance sous renumérotation des ids préservée
+  (validé par énumération exhaustive, noms identiques = pire cas). Limite WL-1
+  documentée : aucun WL-1 n'est adéquat en général — la paire biregulière n=8
+  (C8 alterné vs 2×C4 alterné) collisionne pour tout WL-1 ; épinglée comme
+  test canari dans `tests/hash_wl.rs`, avec le test de régression n=4 et le
+  test d'invariance par renumérotation. Rustdoc des deux fonctions mise à jour
+  en conséquence : l'affirmation « WL-1 adéquat sur les multitarbres » et la
+  référence arXiv:2208.04216 ont été retirées de `canonical_hash` (ce papier
+  porte sur l'apprentissage par requêtes de chemins, non supportif) ;
+  référence désormais Weisfeiler & Lehman 1968.
 - *(model)* **MR-6c élargi (note 119 G3) : boucles de rebuild des opérations
   d'ensembles mutualisées** — `union`/`intersection`/`difference` partagent
   désormais les helpers privés `copy_ids_into` (corps de copie de nœuds,
