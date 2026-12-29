@@ -29,13 +29,21 @@ git cliff --unreleased
 ## 2. Update documentation
 
 - [ ] `README.md` and `README.fr.md` — version, new features
-- [ ] `CHANGELOG.md` — generate the release section (config `cliff.toml`):
-      `git cliff --unreleased --tag vX.Y.Z --prepend CHANGELOG.md`
-      (prepends `[X.Y.Z]` below the header, above previous sections; the
-      curated history is preserved; **never persist an `[Unreleased]`
-      section** — it would duplicate at release time)
+- [ ] `CHANGELOG.md` — the curated `[Unreleased]` section (filled at each
+      MR) **becomes** the release section: retitle `## [Unreleased]` to
+      `## [X.Y.Z] — YYYY-MM-DD` (release date) and insert a fresh empty
+      `[Unreleased]` skeleton (`### Added` / `### Changed` / `### Fixed`)
+      above it for the next cycle. Cross-check with `git cliff --unreleased`
+      (config `cliff.toml`): a stdout preview of what the conventional
+      commits since the last tag would generate — investigate any commit
+      missing from the curated section. **Do NOT use
+      `git cliff --prepend CHANGELOG.md` while a curated `[Unreleased]`
+      section exists**: the generated section would be inserted above it and
+      the curated one would remain as a zombie section (duplication,
+      demonstrated 2026-12-29 on a /tmp copy, repo untouched).
 - [ ] `CHANGELOG.fr.md` — mirror the entry **manually** (bilingual file,
-      not generated)
+      not generated): retitle its `[Unreleased]` the same way and mirror the
+      content
 - [ ] `docs/README.md` — version, architecture changes
 - [ ] `docs/roadmap.md` and `docs/roadmap.fr.md` — move delivered items to "Delivered" section
 
