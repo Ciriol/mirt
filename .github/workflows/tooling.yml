@@ -63,13 +63,37 @@ jobs:
           tar xzf /tmp/prek.tar.gz -C /tmp
           sudo install -m 0755 /tmp/prek-x86_64-unknown-linux-musl/prek /usr/local/bin/prek
           prek --version
+      - name: Installer testwash v0.21.0 (version + sha256)
+        run: |
+          curl -fsSL -o /tmp/tw.tar.gz https://github.com/Echolonius/testwash/releases/download/v0.21.0/testwash-linux-x86_64.tar.gz
+          echo "e483ba7d0c2303d6d5bfcc25cfe09b41af2f7c00d0141d8b56875234c9304a00  /tmp/tw.tar.gz" | sha256sum -c -
+          tar xzf /tmp/tw.tar.gz -C /tmp
+          sudo install -m 0755 /tmp/testwash /usr/local/bin/testwash
+          testwash --version
       - name: Validation du manifeste + dry-run (sans vibe installé)
         run: |
           yq -p=toml -o=json '.' .vibe/batch/tasks.toml | jq -e '.tasks | length > 0' > /dev/null
           .vibe/batch/run-batch.sh --dry-run --no-fetch
       - name: Validation de la configuration prek
         run: prek validate-config .pre-commit-config.yaml
-      - name: Hooks pre-commit (betterleaks + syntaxe batch)
+      - name: Hooks pre-commit (betterleaks + testwash + syntaxe batch)
         run: prek run --all-files
       - name: Tests E2E du kit via le hook pre-push (shims, sans API)
         run: prek run batch-kit-tests --stage pre-push
+
+  testwash:
+    name: test-integrity / testwash (anti test-washing)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # diff base/head complet de la PR
+      # Action épinglée par SHA (tag v0.21.0) ; elle refuse le binaire si le
+      # SHA256SUMS ne colle pas et vérifie la provenance GitHub (attestation).
+      - name: testwash — bloque tests affaiblis/skippés/supprimés et tampering CI
+        uses: Echolonius/testwash@d2db9b54be87cd23f7caa31493cf1efce2c7762f # v0.21.0
+        with:
+          verify-provenance: true
+          fail-on: error
+          format: text

@@ -1,0 +1,12 @@
+# testwash — garde-fou anti test-washing (https://github.com/Echolonius/testwash)
+# v0.21.0, MIT, binaire autonome zero-LLM (install : scripts/install.sh, SHA256SUMS vérifié).
+# Utilisé à 3 niveaux : hook prek (--staged), job CI tooling.yml (diff PR), guard
+# TESTWASH du kit batch .vibe/batch (mode write, diff du worktree vs base).
+# mirt n'a pas de dette legacy : fail_on = "error", pas de baseline de départ.
+profile = "standard"
+fail_on = "error"
+max_errors = 0
+
+# Périmètre : code et tests Rust + workflows CI (tampering) + configs agents.
+include = ["src/**", "tests/**", "benches/**", "examples/**", ".github/**", ".pre-commit-config.yaml"]
+ignore = ["target/**", "docs/**", "*.md"]

@@ -58,6 +58,7 @@ pas des versions minimales garanties.
 | `stat`, `realpath` GNU | permissions et chemins canoniques | options GNU `-c` et `-m` requises |
 | `grep`, `sed`, `awk`, `diff`, `xargs`, `mktemp`, `id` | outils Unix du kit | requis |
 | `betterleaks` | scan indépendant des artefacts | 2.0.3 |
+| `testwash` | guard TESTWASH anti test-washing (mode write) | 0.21.0, requis en write |
 | `vibe` | runs headless | 3.2.9 testée |
 | `prek` | hooks locaux | 0.6.2, optionnel pour un run |
 | `shellcheck` | analyse statique | optionnel, avertissement dans le doctor |
@@ -93,6 +94,19 @@ printf '%s  %s\n' \
   '/tmp/betterleaks-2.0.3.tar.gz' | sha256sum -c -
 tar xzf /tmp/betterleaks-2.0.3.tar.gz -C /tmp betterleaks
 install -Dm0755 /tmp/betterleaks "$HOME/.local/bin/betterleaks"
+```
+
+Pour `testwash` 0.21.0 (guard TESTWASH, requis en mode write ; release Linux x64 et
+SHA-256 épinglés dans `.github/workflows/tooling.yml`) :
+
+```bash
+curl -fsSL -o /tmp/testwash-0.21.0.tar.gz \
+  https://github.com/Echolonius/testwash/releases/download/v0.21.0/testwash-linux-x86_64.tar.gz
+printf '%s  %s\n' \
+  'e483ba7d0c2303d6d5bfcc25cfe09b41af2f7c00d0141d8b56875234c9304a00' \
+  '/tmp/testwash-0.21.0.tar.gz' | sha256sum -c -
+tar xzf /tmp/testwash-0.21.0.tar.gz -C /tmp testwash
+install -Dm0755 /tmp/testwash "$HOME/.local/bin/testwash"
 ```
 
 Vérifier au minimum :
