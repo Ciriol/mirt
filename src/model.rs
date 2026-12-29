@@ -779,20 +779,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let mut desc: HashMap<Ix, HashSet<Ix>> = HashMap::with_capacity(self.nodes.len());
         let mut anc: HashMap<Ix, HashSet<Ix>> = HashMap::with_capacity(self.nodes.len());
         for &id in self.nodes.keys() {
-            // forward BFS from id
-            let mut seen = HashSet::from([id]);
-            let mut out = HashSet::new();
-            let mut queue = VecDeque::from([id]);
-            while let Some(cur) = queue.pop_front() {
-                if let Some(n) = self.get(cur) {
-                    for &c in n.children() {
-                        if seen.insert(c) {
-                            out.insert(c);
-                            queue.push_back(c);
-                        }
-                    }
-                }
-            }
+            // forward BFS from id — MR-6a (note 119 G2): shared helper
+            let out = self.bfs_reachable_set(id, |n: &N| n.children());
             desc.insert(id, out);
             anc.insert(id, HashSet::new());
         }
@@ -919,19 +907,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// sorted by id.
     #[must_use]
     pub fn descendant_ids(&self, id: Ix) -> Vec<Ix> {
-        let mut seen = HashSet::from([id]);
-        let mut out = Vec::new();
-        let mut queue = VecDeque::from([id]);
-        while let Some(cur) = queue.pop_front() {
-            if let Some(n) = self.get(cur) {
-                for &c in n.children() {
-                    if seen.insert(c) {
-                        out.push(c);
-                        queue.push_back(c);
-                    }
-                }
-            }
-        }
+        // MR-6a (note 119 G2): inline BFS mutualized into the shared helper
+        // (src/traversal.rs); sorted output unchanged.
+        let mut out: Vec<Ix> = self
+            .bfs_reachable_set(id, |n: &N| n.children())
+            .into_iter()
+            .collect();
         out.sort_unstable();
         out
     }
@@ -940,19 +921,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// sorted by id.
     #[must_use]
     pub fn ancestor_ids(&self, id: Ix) -> Vec<Ix> {
-        let mut seen = HashSet::from([id]);
-        let mut out = Vec::new();
-        let mut queue = VecDeque::from([id]);
-        while let Some(cur) = queue.pop_front() {
-            if let Some(n) = self.get(cur) {
-                for &p in n.parents() {
-                    if seen.insert(p) {
-                        out.push(p);
-                        queue.push_back(p);
-                    }
-                }
-            }
-        }
+        // MR-6a (note 119 G2): inline BFS mutualized into the shared helper
+        // (src/traversal.rs); sorted output unchanged.
+        let mut out: Vec<Ix> = self
+            .bfs_reachable_set(id, |n: &N| n.parents())
+            .into_iter()
+            .collect();
         out.sort_unstable();
         out
     }
@@ -971,6 +945,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     }
 
     /// Whether `b` is reachable from `a` by following child links (early-exit BFS).
+    ///
+    /// MR-6a (note 119 G2): deliberately NOT mutualized into
+    /// `bfs_reachable_set` — the early exit avoids allocating a full
+    /// reachable set on this hot validation path (`reaches` → link checks).
     fn reachable(&self, a: Ix, b: Ix) -> bool {
         if a == b {
             return true;
@@ -1318,6 +1296,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             return Some(b);
         }
         let ancestors_a: HashSet<Ix> = self.ancestor_ids(a).into_iter().collect();
+        // MR-6a (note 119 G2): kept inline — early exit at POP time on a
+        // target set, a distinct pattern from the mutualized collect loops.
         let mut seen = HashSet::from([b]);
         let mut queue = VecDeque::from([b]);
         while let Some(cur) = queue.pop_front() {
@@ -4654,6 +4634,27 @@ mod lot_b_regression_tests {
         let mut children = g.nodes()[&1].children.clone();
         children.sort_unstable();
         assert_eq!(children, vec![2, 99]);
+    }
+
+    /// MR-6a (note 119 G2): dangling-id contract of the shared BFS helpers
+    /// (src/traversal.rs) — a dangling id discovered as a neighbor is
+    /// included in the result but never expanded. Raw struct-literal
+    /// construction: the public API validates endpoints and cannot build
+    /// this graph.
+    #[test]
+    fn bfs_helpers_dangling_ids_included_but_not_expanded() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2, 99])); // 99 dangling
+        nodes.insert(2, node(2, vec![1], vec![3]));
+        nodes.insert(3, node(3, vec![2], vec![99])); // 99 dangling again
+        let g = graph(nodes);
+        let set = g.bfs_reachable_set(1, |n: &Node| n.children());
+        assert_eq!(set, HashSet::from([2, 3, 99])); // 99 included...
+        let dist = g.bfs_distances(1, |n: &Node| n.children());
+        assert_eq!(dist.get(&99), Some(&1)); // ...with its distance...
+        assert_eq!(dist.len(), 4); // 1, 2, 3, 99 — 99 never expanded
+        let anc = g.bfs_reachable_set(3, |n: &Node| n.parents());
+        assert_eq!(anc, HashSet::from([1, 2]));
     }
 
     /// Alert #9: orphan weight entries (weights map never validated) created

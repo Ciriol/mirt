@@ -82,6 +82,7 @@ pub mod shortest_path;
 pub mod sort;
 pub mod structure;
 pub mod transaction;
+mod traversal;
 pub mod validation;
 
 pub use builder::{BuildError, BuildOp, GraphBuilder};

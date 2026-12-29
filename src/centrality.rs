@@ -80,6 +80,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// paths (`sigma`) and predecessors, then dependency accumulation in
     /// reverse BFS order, added into `bc`.
     fn accumulate_from(&self, s: Ix, bc: &mut HashMap<Ix, f64>) {
+        // MR-6a (note 119 G2): kept inline — Brandes BFS tracks sigma/preds/
+        // order on top of distances, a strictly richer pattern than
+        // `bfs_distances`; mutualizing it would over-abstract.
         let mut sigma: HashMap<Ix, f64> = HashMap::new();
         let mut dist: HashMap<Ix, i64> = HashMap::new();
         let mut preds: HashMap<Ix, Vec<Ix>> = HashMap::new();
@@ -137,21 +140,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// incoming-distance view used by closeness/harmonic centrality.
     /// Best-effort: dangling parent ids are skipped, no panic.
     fn ancestor_distances(&self, v: Ix) -> HashMap<Ix, usize> {
-        let mut dist: HashMap<Ix, usize> = HashMap::new();
-        let mut queue: VecDeque<Ix> = VecDeque::new();
-        dist.insert(v, 0);
-        queue.push_back(v);
-        while let Some(x) = queue.pop_front() {
-            let Some(&dx) = dist.get(&x) else { continue };
-            let Some(node) = self.get(x) else { continue };
-            for &p in node.parents() {
-                if let std::collections::hash_map::Entry::Vacant(e) = dist.entry(p) {
-                    e.insert(dx + 1);
-                    queue.push_back(p);
-                }
-            }
-        }
-        dist
+        // MR-6a (note 119 G2): inline distance BFS mutualized into the
+        // shared helper (src/traversal.rs); same dangling-id contract.
+        self.bfs_distances(v, |n: &N| n.parents())
     }
 
     /// Closeness centrality of every node, **incoming semantics** (networkx
@@ -330,21 +321,8 @@ mod tests {
         let ids = g.all_ids();
         let mut bc: HashMap<i64, f64> = ids.iter().map(|&id| (id, 0.0)).collect();
         for &s in &ids {
-            // BFS distances from s
-            let mut dist: HashMap<i64, usize> = HashMap::new();
-            let mut queue = VecDeque::new();
-            dist.insert(s, 0);
-            queue.push_back(s);
-            while let Some(v) = queue.pop_front() {
-                let Some(&dv) = dist.get(&v) else { continue };
-                let Some(node) = g.get(v) else { continue };
-                for &w in node.children() {
-                    if let std::collections::hash_map::Entry::Vacant(e) = dist.entry(w) {
-                        e.insert(dv + 1);
-                        queue.push_back(w);
-                    }
-                }
-            }
+            // BFS distances from s — MR-6a (note 119 G2): shared helper
+            let dist: HashMap<i64, usize> = g.bfs_distances(s, |n: &Node| n.children());
             for &t in &ids {
                 if s == t {
                     continue;
@@ -486,20 +464,8 @@ mod tests {
         let ids = g.all_ids();
         let mut all: HashMap<(i64, i64), usize> = HashMap::new();
         for &s in &ids {
-            let mut dist: HashMap<i64, usize> = HashMap::new();
-            let mut queue = VecDeque::new();
-            dist.insert(s, 0);
-            queue.push_back(s);
-            while let Some(v) = queue.pop_front() {
-                let Some(&dv) = dist.get(&v) else { continue };
-                let Some(node) = g.get(v) else { continue };
-                for &w in node.children() {
-                    if let std::collections::hash_map::Entry::Vacant(e) = dist.entry(w) {
-                        e.insert(dv + 1);
-                        queue.push_back(w);
-                    }
-                }
-            }
+            // MR-6a (note 119 G2): shared distance helper
+            let dist: HashMap<i64, usize> = g.bfs_distances(s, |n: &Node| n.children());
             for (&t, &d) in &dist {
                 if s != t {
                     all.insert((s, t), d);

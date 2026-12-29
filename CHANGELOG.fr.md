@@ -235,6 +235,17 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
 - *(ci)* **Dependabot pour les GitHub Actions** — `.github/dependabot.yml`
   (hebdo, lundi 09:00 Europe/Paris) ouvre des PR automatiques de bump des
   actions épinglées par SHA : les épinglages C1 ne figent plus les versions.
+- *(refactor)* **MR-6a : boucles BFS mutualisées (note 119, G2)** — nouveau
+  module privé `src/traversal.rs` avec deux helpers `pub(crate)` :
+  `bfs_reachable_set` (remplace les boucles de collecte inline identiques de
+  `descendant_ids`, `ancestor_ids` et `try_rebuild_closure`) et
+  `bfs_distances` (remplace les boucles de distances inline identiques de
+  `ancestor_distances` et des références naive de test dans `centrality.rs`).
+  Aucun changement de comportement : même contrat d'ids pendants, mêmes
+  sorties ; les boucles à sémantique distincte (`reachable` early-exit sur
+  chemin chaud, `lowest_common_ancestor`, `accumulate_from` de Brandes,
+  `compact_ids` multi-start ordonné, DFS 3-couleurs) restent inline avec
+  commentaires explicatifs. 3 nouveaux tests dont le contrat d'ids pendants.
 
 ### Corrigé
 - *(model)* **collision d'ids frais dans `meld` / `duplicate_subtree` —
