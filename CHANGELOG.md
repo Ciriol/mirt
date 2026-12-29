@@ -197,6 +197,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   « Main Protected » ruleset (a skipped job reports a « skipped » check,
   which counts as green). `concurrency` cancel-in-progress on pull
   requests in ci + tooling.
+- *(ci)* **Dependabot for GitHub Actions** — `.github/dependabot.yml`
+  (weekly, Monday 09:00 Europe/Paris) opens automated PRs bumping the
+  SHA-pinned actions, so the C1 pins no longer freeze versions.
 
 ### Fixed
 - *(model)* **fresh-id collision in `meld` / `duplicate_subtree` — silent

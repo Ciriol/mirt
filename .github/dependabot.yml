@@ -1,0 +1,20 @@
+# Dependabot — bumps automatiques des actions GitHub épinglées par SHA
+# (politique supply-chain C1, vault mirt notes 119/122, PR #85) : sans
+# automatisme, les SHA figent les versions et les correctifs de sécurité
+# des actions ne sont plus pris. Dependabot ouvre une PR par action à
+# mettre à jour ; la CI (path-filtering MR-7b) rejoue la matrice complète
+# car `.github/workflows/**` change.
+#
+# Ecosystem `docker` volontairement absent : binder/Dockerfile référence
+# notre propre image GHCR (bruit inutilisable) et binder/Dockerfile.base a
+# une procédure de bump de digest documentée en commentaire.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/Paris
+    open-pull-requests-limit: 10
