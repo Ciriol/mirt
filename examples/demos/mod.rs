@@ -4,6 +4,7 @@
 //! Submodules:
 //! - `vault`: shared markdown-vault parser (`vault_import`, `vault_health`)
 //! - `cidr`: CIDR prefix containment tree on `Graph<Multitree>` (`cidr_lpm`)
+//! - `ga`: genetic algorithm lineage on `Graph<Dag>` (`ga_lineage`)
 //!
 //! Layout: nodes are placed by **depth** (y) and by **DFS pre-order** (x), so
 //! family branches / task groups stay contiguous and links don't cross —
@@ -12,6 +13,7 @@
 #![allow(dead_code)] // shared module: each example binary uses a subset
 
 pub mod cidr;
+pub mod ga;
 pub mod vault;
 
 use mirt_core::constraints::DateRooted;
