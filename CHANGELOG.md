@@ -188,6 +188,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `rust:slim-bookworm` by multi-arch digest. Tags and branches no longer
   float: updating an action is a deliberate SHA bump (policy documented in
   the ci.yml header).
+- *(ci)* **Job-level path-filtering + concurrency (MR-7b)** — on pull
+  requests, the four CI jobs only run when build-relevant files changed
+  (new `changes` job with `dorny/paths-filter` pinned by SHA); pushes to
+  master always run the full matrix, and a failing filter still runs the
+  jobs (fail-closed). Filtering is job-level `if:` only — never
+  workflow-level `paths-ignore` while the four checks are required by the
+  « Main Protected » ruleset (a skipped job reports a « skipped » check,
+  which counts as green). `concurrency` cancel-in-progress on pull
+  requests in ci + tooling.
 
 ### Fixed
 - *(model)* **fresh-id collision in `meld` / `duplicate_subtree` — silent
