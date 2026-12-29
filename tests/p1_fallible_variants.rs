@@ -149,3 +149,72 @@ fn try_transitive_reduction_refuses_weightless_link() {
         other => panic!("expected MissingWeight {{ origin: 1, destination: 3 }}, got {other:?}"),
     }
 }
+
+// Axe 1 anti-dérive (note vault 124) : côté infaillible des paires filter/TR
+//
+// The tests below pin the INFALLIBLE side of the deliberately distinct
+// contracts (P1 debt, note 106): on the same incoherent input (a kept
+// weightless link), `filter` / `transitive_reduction` default the missing
+// weight to `E::default()` while `try_filter` /
+// `try_transitive_reduction` fail closed with `MissingWeight`. These tests
+// fail if a future refactor unifies the two behaviours.
+
+#[test]
+fn filter_defaults_weight_on_weightless_kept_link() {
+    // Pins the infallible side of the deliberately distinct contract
+    // (P1 debt, note 106): the infallible variant defaults, the
+    // fail-closed variant refuses.
+    let g = weightless_link_graph();
+    let out = g.filter(|_| true);
+    assert!(
+        out.has_child(1, 3),
+        "weightless link is KEPT infallible-side"
+    );
+    assert_eq!(
+        out.edge_weight(1, 3),
+        Some(&0),
+        "weight defaulted to i32::default()"
+    );
+    assert_eq!(
+        out.edge_weight(1, 2),
+        Some(&42),
+        "valid link keeps its weight"
+    );
+}
+
+#[test]
+fn transitive_reduction_defaults_weight_on_weightless_kept_edge() {
+    // 1 -> 3 is not redundant on this fixture: no other child of 1
+    // reaches 3, so the edge is kept with the defaulted weight 0.
+    let g = weightless_link_graph();
+    let out = g.transitive_reduction();
+    assert!(out.has_child(1, 3), "non-redundant weightless edge is KEPT");
+    assert_eq!(
+        out.edge_weight(1, 3),
+        Some(&0),
+        "weight defaulted to i32::default()"
+    );
+    assert_eq!(
+        out.edge_weight(1, 2),
+        Some(&42),
+        "valid edge keeps its weight"
+    );
+}
+
+#[test]
+fn infallible_defaults_vs_fallible_refuses_same_input() {
+    // Same incoherent input, two deliberately different contracts: this
+    // test fails if a future refactor unifies the behaviours.
+    let g = weightless_link_graph();
+    let infallible = g.filter(|_| true);
+    assert_eq!(infallible.edge_weight(1, 3), Some(&0));
+    match g.try_filter(|_| true) {
+        Err(LinkError::MissingWeight {
+            origin,
+            destination,
+        }) => {
+            assert_eq!((origin, destination), (1, 3));
+        }
+        other => panic!("expected MissingWeight {{ origin: 1, destination: 3 }}, got {other:?}"),
+    }
+}

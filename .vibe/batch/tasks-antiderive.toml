@@ -1,0 +1,46 @@
+# Manifeste batch — Axe 1 anti-dérive (note vault 124) : tests de contrat
+# pour le côté infaillible des paires filter/TR (patterns délibérément
+# distincts). Pipeline séquentiel 2 tâches chaînées par REPO_ROOT :
+#   1) antiderive-tests  (write, testgen/flash) : ajoute T1/T2/T3 dans
+#      tests/p1_fallible_variants.rs + exécute les tests. L'orchestrateur
+#      commit ensuite sur agent/batch-antiderive-tests.
+#   2) antiderive-verify (readonly, reviewer/large-4-0) : REPO_ROOT = worktree
+#      de l'étape 1 ; vérifie périmètre, contrats, exécution, pertinence
+#      anti-dérive. Rapport dans runs/antiderive-verify/answer.md.
+#
+# Lancement (depuis la racine du dépôt, master propre) :
+#   BATCH_ROOT=$HOME/.cache/mirt-batch-antiderive/tests .vibe/batch/run-batch.sh \
+#     --manifest .vibe/batch/tasks-antiderive.toml --only antiderive-tests
+#   REPO_ROOT=$HOME/.cache/mirt-batch-antiderive/tests/worktrees/antiderive-tests \
+#     BATCH_ROOT=$HOME/.cache/mirt-batch-antiderive/verify .vibe/batch/run-batch.sh \
+#     --manifest .vibe/batch/tasks-antiderive.toml --only antiderive-verify
+#
+# Toujours valider avec --dry-run avant le run réel (clé API requise).
+
+[defaults]
+agent = "reviewer"
+model = "mistral-large-4-0"
+mode = "readonly"
+max_turns = 60
+time_limit = 2700
+max_price = 5.0
+
+[[tasks]]
+id = "antiderive-tests"
+prompt = "prompts/antiderive-tests.md"
+agent = "testgen"
+model = "mistral-5-0-flash"
+mode = "write"
+max_turns = 40
+time_limit = 1500
+max_price = 2.0
+
+[[tasks]]
+id = "antiderive-verify"
+prompt = "prompts/antiderive-verify.md"
+agent = "reviewer"
+model = "mistral-large-4-0"
+mode = "readonly"
+max_turns = 40
+time_limit = 1500
+max_price = 3.0

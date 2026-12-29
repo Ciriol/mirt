@@ -10,6 +10,18 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Ajouté
+- *(tests)* **Tests de contrat anti-dérive pour les paires délibérément
+  distinctes (note vault 124, Axe 1)** — `filter_defaults_weight_on_weightless_kept_link`,
+  `transitive_reduction_defaults_weight_on_weightless_kept_edge` et
+  `infallible_defaults_vs_fallible_refuses_same_input` dans
+  `tests/p1_fallible_variants.rs` épinglent le côté **infaillible** de la
+  dette P1 (note 106) : sur entrée incohérente, les variantes infaillibles
+  conservent le lien weightless et defaultent son poids à `E::default()`,
+  tandis que les variantes fail-closed refusent avec `MissingWeight`. Seul
+  le côté fail-closed était pinné auparavant ; toute refactor future
+  unifiant les comportements fait désormais échouer ces tests. Produits par
+  un pipeline batch 2 agents (écriture + vérification readonly
+  indépendante), diff revu et tests rejoués par l'orchestrateur.
 - *(examples)* `examples/bench_topological_order.rs` — bench de référence
   pour `Graph::topological_order` (shapes `antichain`/`chain`/`random`,
   checksum `acc` sensible à l'ordre, aperçu `first5` de l'émission et
