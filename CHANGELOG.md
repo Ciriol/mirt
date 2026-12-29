@@ -356,6 +356,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2026-12-27, intentional pre-1.0 breaking changes). This resolves the
   drift between AGENTS.md and `.github/workflows/ci.yml` flagged by the
   lot 20 audit (P0) without changing CI behavior.
+- *(internal, P6-2/3 dedup — lot 20 audit-generalization, constat 15)* —
+  `src/traversal.rs`: new private cores `kahn_order<K: Ord>` (Kahn + min-heap
+  skeleton shared by `topological_order` and
+  `lexicographical_topological_sort`) and `dfs3` (generic iterative 3-color
+  DFS with `on_back_edge` / `on_black_revisit` / `on_finish` callbacks,
+  shared by `find_cycle`, `find_diamond` and the post-order DFS of
+  `dominators::immediate_dominators`). Witness contracts pinned by unit tests
+  (`p6_pin_*` in `src/model.rs`, plus tests in `src/traversal.rs`). Behavior
+  unchanged, no public API change.
 
 ### Fixed
 - *(io)* **Fail-closed hardening of the readers in `src/io.rs` (review-io

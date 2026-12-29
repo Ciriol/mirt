@@ -380,6 +380,15 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   mainteneur 2026-12-27, breaking changes pre-1.0 intentionnels). Cela résout
   la dérive entre AGENTS.md et `.github/workflows/ci.yml` signalée par
   l'audit du lot 20 (P0) sans changer le comportement de la CI.
+- *(interne, P6-2/3 dédup — audit-generalization lot 20, constat 15)* —
+  `src/traversal.rs` : nouveaux cœurs privés `kahn_order<K: Ord>` (squelette
+  Kahn + tas min partagé par `topological_order` et
+  `lexicographical_topological_sort`) et `dfs3` (DFS itératif 3-couleurs
+  générique avec callbacks `on_back_edge` / `on_black_revisit` / `on_finish`,
+  partagé par `find_cycle`, `find_diamond` et le DFS post-ordre de
+  `dominators::immediate_dominators`). Contrats de témoins épinglés par
+  tests unitaires (`p6_pin_*` dans `src/model.rs`, plus tests dans
+  `src/traversal.rs`). Comportement inchangé, aucun changement d'API publique.
 
 ### Corrigé
 - *(io)* **Durcissement fail-closed des lecteurs dans `src/io.rs` (rapport
