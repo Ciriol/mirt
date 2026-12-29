@@ -7,6 +7,10 @@
 //! `Graph<C, N, f64>`, or any domain cost (durations, …). Dijkstra/A* require
 //! **non-negative** costs; `dag_longest_path` is the O(V + E) topological
 //! relaxation and tolerates negative costs (a DAG has no cycle to exploit).
+//! All three families **skip non-finite link costs** (`!w.is_finite()`, NaN
+//! included) — fail-closed: a missing weight rendered `+inf`/`NaN` by the
+//! closure is never relaxed and can never win a maximum (review 2026-12-29,
+//! constat P2-2).
 //!
 //! Refs: Dijkstra 1959; Hart, Nilsson & Raphael 1968 (A*); Cormen et al.,
 //! *Introduction to Algorithms*, ch. 24 (24.5 for DAG paths); networkx
@@ -61,9 +65,20 @@ impl<Ix: IndexType> ShortestPaths<Ix> {
     }
 }
 
-/// f64 wrapper with a total order (non-negative costs) for the binary heap.
+/// Heap key with a total order over **all** `f64` values for the binary heap.
+/// `to_bits()` alone reverses the order on negative values, which made A*
+/// suboptimal with an admissible heuristic that is negative away from the
+/// goal (review 2026-12-29, constat P2-1). The mapping below mirrors
+/// `f64::total_cmp` — flip every bit for negatives, set the sign bit
+/// otherwise — so `a < b` implies `key(a) < key(b)` on the whole `f64` range.
 fn key(cost: f64) -> Reverse<u64> {
-    Reverse(cost.to_bits())
+    let bits = cost.to_bits();
+    let ordered = if cost.is_sign_negative() {
+        !bits
+    } else {
+        bits ^ (1 << 63)
+    };
+    Reverse(ordered)
 }
 
 impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
@@ -117,8 +132,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     }
 
     /// A* from `start` to `goal` with heuristic `h(node)` (must be admissible:
-    /// `h(n) <=` true remaining cost, `h(goal) = 0`). Falls back to plain
-    /// Dijkstra behaviour when the heuristic is zero everywhere.
+    /// `h(n) <=` true remaining cost, `h(goal) = 0`). The heuristic may be
+    /// **negative** away from the goal — admissibility only bounds it from
+    /// above — and optimality is preserved because the heap key orders all
+    /// `f64` monotonically (review 2026-12-29, constat P2-1). Falls back to
+    /// plain Dijkstra behaviour when the heuristic is zero everywhere. Link
+    /// costs that are non-finite or negative are skipped (fail-safe), as in
+    /// [`Graph::dijkstra`].
     /// Ref: Hart, Nilsson & Raphael 1968.
     #[must_use]
     pub fn astar(
@@ -172,9 +192,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// `start = None`, the longest path anywhere in the graph (networkx
     /// `dag_longest_path` semantics). Returns `(path, total_cost)`, both
     /// endpoints inclusive, or `None` if the graph is empty or `s` is unknown.
-    /// On a tie for the maximum cost, the **smallest node id** wins, so the
-    /// returned witness is deterministic across processes (D1, MR-5); NaN
-    /// costs are ordered with `total_cmp` (total order).
+    /// **Non-finite link costs are skipped** (fail-closed, like
+    /// [`Graph::dijkstra`]): a missing weight rendered `+inf` or `NaN` by the
+    /// `cost` closure is never relaxed and can never win the maximum
+    /// (review 2026-12-29, constat P2-2). On a tie for the maximum cost, the
+    /// **smallest node id** wins, so the returned witness is deterministic
+    /// across processes (D1, MR-5); the maximum is computed with `total_cmp`
+    /// (total order).
     /// Ref: Cormen et al., ch. 24.5; networkx `dag_longest_path`; JGraphT
     /// `DAGShortestPath`.
     #[must_use]
@@ -215,7 +239,15 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                     // real end only contains real nodes. Note: the `cost`
                     // closure may then be called with an unknown id —
                     // incoherent graphs already yield meaningless results.
-                    let nd = du + cost(u, v);
+                    let w = cost(u, v);
+                    if !w.is_finite() {
+                        // Non-finite cost (e.g. a missing weight rendered
+                        // +inf/NaN by the closure): skipped, fail-closed,
+                        // exactly like dijkstra/astar (review 2026-12-29,
+                        // constat P2-2).
+                        continue;
+                    }
+                    let nd = du + w;
                     let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
                     if better {
                         dist.insert(v, nd);
@@ -265,9 +297,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
 
     /// Total cost of the longest path (see [`Graph::dag_longest_path`]) without
     /// reconstructing the path — standalone relaxation, no predecessor map.
-    /// `None` under the same conditions. The maximum is computed with
-    /// `total_cmp` (total order), so NaN costs cannot make the result depend
-    /// on the hash-map iteration order (D1, MR-5).
+    /// `None` under the same conditions. Non-finite link costs are skipped
+    /// (fail-closed, same contract as [`Graph::dag_longest_path`], review
+    /// 2026-12-29 constat P2-2); the maximum over the remaining distances is
+    /// computed with `total_cmp` (total order), so the result cannot depend on
+    /// the hash-map iteration order (D1, MR-5).
     #[must_use]
     pub fn dag_longest_path_length(
         &self,
@@ -298,7 +332,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 for &v in n.children() {
                     // No per-edge dangling guard (see `dag_longest_path`):
                     // phantom dist entries are filtered out at the max below.
-                    let nd = du + cost(u, v);
+                    let w = cost(u, v);
+                    if !w.is_finite() {
+                        // Non-finite cost: skipped, fail-closed, exactly
+                        // like `dag_longest_path` / dijkstra / astar
+                        // (review 2026-12-29, constat P2-2).
+                        continue;
+                    }
+                    let nd = du + w;
                     let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
                     if better {
                         dist.insert(v, nd);
@@ -335,8 +376,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// without validation) the weights map may hold orphan entries, which
     /// are ignored **by construction** — the walk iterates real links only,
     /// so no phantom edge can ever be relaxed. Dangling child ids are
-    /// skipped as in [`Graph::dag_longest_path`]. On a tie for the maximum
-    /// cost, the **smallest node id** wins (deterministic witness, D1/MR-5).
+    /// skipped as in [`Graph::dag_longest_path`], and stored **non-finite**
+    /// weights (`+inf`/`NaN`) are skipped too (fail-closed, same contract as
+    /// the closure variants, review 2026-12-29 constat P2-2). On a tie for
+    /// the maximum cost, the **smallest node id** wins (deterministic
+    /// witness, D1/MR-5).
     #[must_use]
     pub fn dag_longest_path_weighted(&self, start: Option<Ix>) -> Option<(Vec<Ix>, f64)>
     where
@@ -375,7 +419,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 let Some(w) = self.weights().get(&(u, v)) else {
                     continue; // real link without stored weight: not relaxed
                 };
-                let nd = du + (*w).into();
+                let w: f64 = (*w).into();
+                if !w.is_finite() {
+                    continue; // stored non-finite weight: not relaxed (P2-2)
+                }
+                let nd = du + w;
                 let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
                 if better {
                     dist.insert(v, nd);
@@ -457,6 +505,76 @@ mod tests {
         let g = weighted_graph();
         let cost = |a: i64, b: i64| g.edge_weight(a, b).copied().unwrap_or(f64::INFINITY);
         assert!(g.astar(4, 1, cost, |_| 0.0).is_none());
+    }
+
+    /// P2-1 (review 2026-12-29): the heap key must order the **whole** `f64`
+    /// range monotonically — plain `to_bits()` reverses negatives, which made
+    /// A* suboptimal with an admissible negative heuristic.
+    #[test]
+    fn key_orders_all_f64_monotonically() {
+        let vals = [
+            f64::NEG_INFINITY,
+            -5.0,
+            -1.0,
+            -0.0,
+            0.0,
+            1.0,
+            5.0,
+            f64::INFINITY,
+        ];
+        for pair in vals.windows(2) {
+            assert!(
+                key(pair[0]).0 < key(pair[1]).0,
+                "key({}) = {:#x} must be < key({}) = {:#x}",
+                pair[0],
+                key(pair[0]).0,
+                pair[1],
+                key(pair[1]).0
+            );
+        }
+    }
+
+    /// P2-1: A* stays optimal with an admissible heuristic that is negative
+    /// away from the goal (integration-level pin in `tests/shortest_path.rs`).
+    #[test]
+    fn astar_admissible_negative_heuristic_is_optimal() {
+        // 1 -> 2 (10), 1 -> 3 (1), 3 -> 2 (1); h(2) = 0, h(_) = -5 otherwise.
+        let mut g: Graph<crate::Dag, Node, f64> = Graph::new();
+        for id in [1, 2, 3] {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link_weighted(1, 2, 10.0).unwrap();
+        g.link_weighted(1, 3, 1.0).unwrap();
+        g.link_weighted(3, 2, 1.0).unwrap();
+        let cost = |a: i64, b: i64| g.edge_weight(a, b).copied().unwrap_or(f64::INFINITY);
+        let h = |n: i64| if n == 2 { 0.0 } else { -5.0 };
+        let sp = g.astar(1, 2, cost, h).unwrap();
+        assert_eq!(sp.dist[&2], 2.0);
+        assert_eq!(sp.path_to(1, 2), Some(vec![1, 3, 2]));
+    }
+
+    /// P2-2 (review 2026-12-29): non-finite costs are skipped fail-closed in
+    /// the whole `dag_longest_path*` family (integration-level pins in
+    /// `tests/shortest_path.rs`).
+    #[test]
+    fn dag_longest_path_skips_non_finite_costs() {
+        let mut g: Graph<crate::Dag, Node, f64> = Graph::new();
+        for id in [1, 2, 3] {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link_weighted(1, 2, 5.0).unwrap();
+        g.link_weighted(1, 3, 1.0).unwrap();
+        let cost = |a: i64, b: i64| {
+            if (a, b) == (1, 3) {
+                f64::INFINITY // missing weight rendered +inf by the closure
+            } else {
+                g.edge_weight(a, b).copied().unwrap_or(f64::INFINITY)
+            }
+        };
+        let (path, total) = g.dag_longest_path(Some(1), cost).unwrap();
+        assert_eq!(path, vec![1, 2]);
+        assert_eq!(total, 5.0);
+        assert_eq!(g.dag_longest_path_length(Some(1), cost), Some(5.0));
     }
 
     /// Diamond DAG with a negative link: 1->2 (2), 1->3 (5), 2->4 (-10),

@@ -650,6 +650,33 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   même graine, contrat d'alias du zéro, validité aux graines bornes)
   plus des tests unitaires sur les états du générateur dans
   `src/random.rs`.
+- *(shortest-path)* **Deux résultats faux corrigés dans
+  `src/shortest_path.rs` (revue 2026-12-29, lot 20, constats P2)**, chacun
+  reproduit par un test en échec avant le correctif et épinglé vert après
+  (`tests/shortest_path.rs`, nouveau fichier) :
+  - **P2-1 — `astar` pouvait retourner un chemin sous-optimal avec une
+    heuristique admissible négative loin du but.** La clé du tas était
+    `Reverse(cost.to_bits())`, qui inverse l'ordre sur les `f64` négatifs :
+    les entrées avec `f = g + h < 0` étaient dépilées après des `f` positifs
+    plus grands (repro : `dist[but] = 10.0` au lieu de `2.0`). `key()` mappe
+    désormais `f64` vers `u64` de façon monotone sur toute la plage (même
+    mapping que `f64::total_cmp`) : l'optimalité vaut pour toute heuristique
+    admissible, négative incluse. Pas de changement d'API ; rustdoc mise à
+    jour.
+  - **P2-2 — la famille `dag_longest_path*` relaxait les coûts non finis.**
+    Contrairement à `dijkstra`/`astar` (qui les sautent), les trois variantes
+    DAG acceptaient tout coût : un poids manquant rendu `+inf` par la fermeture
+    documentée produisait un « plus long chemin » infini (`Some((chemin,
+    inf))`), et `NaN` gagnait le maximum. Les trois variantes sautent désormais
+    les coûts non finis (NaN inclus) — fail-closed, cohérent avec
+    `dijkstra`/`astar` et avec `dag_longest_path_weighted` sur un lien sans
+    poids. La sonde D1c (`tests/p0_determinism.rs`) est mise à jour pour épingler
+    le nouveau résultat déterministe (`Some(0.0)` au lieu de `Some(NaN)`).
+  Impact perf mesuré avec le nouveau groupe criterion `algos`
+  (`benches/bench.rs`, n=1000 seed 42, rounds pré/post alternés épinglés sur un
+  cœur) : pas de régression au-delà du bruit — dijkstra/astar ≈ 0 %,
+  `dag_longest_path` entre -5,6 % et +4,5 % selon le round, dans le critère
+  < 5 %.
 
 ### Documentation
 - *(model)* **Correction des affirmations « chemin unique ⇒ LCA unique »**
