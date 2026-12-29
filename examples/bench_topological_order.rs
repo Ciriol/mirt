@@ -70,12 +70,10 @@ fn main() {
                 pos.insert(x, i);
             }
             for &x in &out {
-                if let Some(node) = g.get(x) {
-                    for &c in node.children() {
-                        match (pos.get(&x), pos.get(&c)) {
-                            (Some(px), Some(pc)) if px < pc => {}
-                            _ => valid = false,
-                        }
+                for &c in g.children(x) {
+                    match (pos.get(&x), pos.get(&c)) {
+                        (Some(px), Some(pc)) if px < pc => {}
+                        _ => valid = false,
                     }
                 }
             }

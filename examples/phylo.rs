@@ -279,9 +279,9 @@ fn demo_network() {
 
     // Parents of the hybrid
     println!("\n--- Parents of hybrid species ---");
-    if let Some(node) = g.get(4) {
-        println!("SpeciesC parents: {:?}", node.parents());
-        for &p in node.parents() {
+    if g.get(4).is_some() {
+        println!("SpeciesC parents: {:?}", g.parents(4));
+        for &p in g.parents(4) {
             if let Some(pn) = g.get(p) {
                 println!("  ← {}", pn.name);
             }

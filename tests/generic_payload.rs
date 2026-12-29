@@ -10,8 +10,6 @@ use mirt_core::model::{Graph, NodeData, NodeId};
 struct Task {
     id: NodeId,
     label: String,
-    parents: Vec<NodeId>,
-    children: Vec<NodeId>,
 }
 
 impl Task {
@@ -19,8 +17,6 @@ impl Task {
         Task {
             id,
             label: label.to_string(),
-            parents: Vec::new(),
-            children: Vec::new(),
         }
     }
 }
@@ -31,28 +27,6 @@ impl NodeData for Task {
     }
     fn set_id(&mut self, id: NodeId) {
         self.id = id;
-    }
-    fn parents(&self) -> &[NodeId] {
-        &self.parents
-    }
-    fn children(&self) -> &[NodeId] {
-        &self.children
-    }
-    fn add_parent(&mut self, id: NodeId) {
-        self.parents.push(id);
-    }
-    fn add_child(&mut self, id: NodeId) {
-        self.children.push(id);
-    }
-    fn remove_parent(&mut self, id: NodeId) {
-        self.parents.retain(|&p| p != id);
-    }
-    fn remove_child(&mut self, id: NodeId) {
-        self.children.retain(|&c| c != id);
-    }
-    fn clear_links(&mut self) {
-        self.parents.clear();
-        self.children.clear();
     }
     fn label_hash<H: std::hash::Hasher>(&self, state: &mut H) {
         use std::hash::Hash;
@@ -93,8 +67,9 @@ fn custom_payload_constrained_graph_end_to_end() {
     assert!(g.dominates(1, 2, 4));
 }
 
-/// `PayloadNode<T>` carries the adjacency itself, so the payload type stays
+/// `PayloadNode<T>` wraps any payload with an id, so the payload type stays
 /// free of any `NodeData` boilerplate — this is the issue #82 use case.
+/// (Chantier A2: the adjacency lives in the `Graph`, not in the wrapper.)
 #[test]
 fn payload_node_wrapper_end_to_end() {
     use mirt_core::model::PayloadNode;
@@ -113,9 +88,9 @@ fn payload_node_wrapper_end_to_end() {
     #[cfg(not(feature = "unchecked"))]
     assert!(g.link(3, 4).is_err());
 
-    // adjacency is owned by the wrapper and driven by the validated link ops
-    assert_eq!(g.get(1).unwrap().children(), &[2, 3]);
-    assert_eq!(g.get(4).unwrap().parents(), &[2]);
+    // adjacency is owned by the graph and driven by the validated link ops
+    assert_eq!(g.children(1), &[2, 3]);
+    assert_eq!(g.parents(4), &[2]);
 
     // payload access: accessor, Deref/DerefMut, payload_mut
     assert_eq!(g.get(2).unwrap().payload(), &("a".to_string(), 1));
@@ -137,23 +112,20 @@ fn payload_node_wrapper_end_to_end() {
     // never a date node
     assert!(!NodeData::is_date_node(g.get(1).unwrap()));
 
-    // serde round-trip of the wrapper itself: id, payload and adjacency all
-    // survive (Graph's own serde is not JSON-key-safe for its `(Ix, Ix)`
+    // serde round-trip of the wrapper itself: id and payload survive
+    // (chantier A2: the wrapper carries no adjacency — that lives in the
+    // graph; Graph's own serde is not JSON-key-safe for its `(Ix, Ix)`
     // weight keys — that is why the crate ships a manual node-link export)
-    let mut node = PayloadNode::new(2, ("a+".to_string(), 9u8));
-    node.add_parent(1);
-    node.add_child(4);
+    let node = PayloadNode::new(2, ("a+".to_string(), 9u8));
     let json = serde_json::to_string(&node).unwrap();
     let back: PayloadNode<Meta, NodeId> = serde_json::from_str(&json).unwrap();
     assert_eq!(back, node);
-    assert_eq!(back.parents(), &[1]);
-    assert_eq!(back.children(), &[4]);
 
     // `compact_ids` renumbers through `NodeData::set_id` and rewrites adjacency
     let map = g.compact_ids();
     assert_eq!(map[&1], 0);
     assert_eq!(map[&4], 3);
     assert_eq!(g.get(0).unwrap().id, 0);
-    assert_eq!(g.get(3).unwrap().parents(), &[1]); // old id 2 renumbered to 1
-    assert_eq!(g.get(0).unwrap().children(), &[1, 2]);
+    assert_eq!(g.parents(3), &[1]); // old id 2 renumbered to 1
+    assert_eq!(g.children(0), &[1, 2]);
 }

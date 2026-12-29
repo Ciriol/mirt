@@ -572,6 +572,25 @@ mod tests {
         );
     }
 
+    /// Moved from tests/validation.rs (chantier A2, arbitrage #5): the
+    /// dangling-reference fixture needs the crate-internal raw adjacency
+    /// bypass. Both audits must reject the corrupted graph.
+    #[cfg(not(feature = "unchecked"))]
+    #[test]
+    fn corrupted_graphs_are_rejected_by_both_audits() {
+        let mut g: Graph<Multitree> = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(2, 3).unwrap();
+        // Dangling reference through the raw adjacency bypass: both audits
+        // must reject.
+        g.adj_mut_raw(3).unwrap().children.push(99);
+        assert!(!g.check_invariants().is_empty());
+        assert!(g.validate_global().is_err());
+    }
+
     #[test]
     fn deep_chain_does_not_overflow_the_stack() {
         // Built through the crate-private raw helper (weighted,
@@ -588,5 +607,48 @@ mod tests {
             g.apply_link_raw(id, id + 1, ());
         }
         assert_eq!(g.validate_global(), Ok(()));
+    }
+
+    /// Chantier A2 (note 126): serde v2 equivalent of the historical
+    /// `deep_json_import_without_weights_is_refused_without_stack_overflow`
+    /// (ex-tests/validation.rs, old wire format — removed with the format
+    /// change). A v2 document with N = 100_000 nodes and N links whose FIRST
+    /// link targets an unknown id: parsing walks the whole depth and the
+    /// fail-closed rebuild refuses immediately — no stack overflow.
+    ///
+    /// Coverage split (the v2 rebuild validates each link, so a full-depth
+    /// walk is quadratic and infeasible at N = 100_000): the deep REBUILD and
+    /// validation paths are pinned by `deep_chain_does_not_overflow_the_stack`
+    /// above (N = 100_000 through `apply_link_raw`); this test pins the deep
+    /// PARSE + refusal path of the v2 import.
+    #[test]
+    fn deep_json_v2_import_refused_at_depth_without_stack_overflow() {
+        const N: i64 = 100_000;
+        let mut json = String::from("{\"nodes\":{");
+        for id in 1..=N {
+            if id > 1 {
+                json.push(',');
+            }
+            json.push_str(&format!(
+                "\"{id}\":{{\"id\":{id},\"name\":\"n{id}\",\"alias\":null,\"created\":0,\"completed\":null}}"
+            ));
+        }
+        json.push_str("},\"links\":[");
+        // First link targets an unknown id -> refused immediately.
+        json.push_str(&format!(
+            "{{\"origin\":1,\"dest\":{},\"weight\":null}}",
+            N + 1
+        ));
+        for id in 1..N {
+            json.push_str(&format!(
+                ",{{\"origin\":{id},\"dest\":{},\"weight\":null}}",
+                id + 1
+            ));
+        }
+        json.push_str("]}");
+        // Refused fail-closed (link to an unknown id) after parsing the whole
+        // depth — no stack overflow. Same assertion form as the other import
+        // refusal tests (serde errors are not structurally matchable).
+        assert!(serde_json::from_str::<Graph<Multitree, Node>>(&json).is_err());
     }
 }

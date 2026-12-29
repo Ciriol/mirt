@@ -5233,6 +5233,8 @@ mod closure_characterization_tests {
     //! authoritative on a desynchronized graph.
 
     use super::*;
+    #[cfg(not(feature = "unchecked"))]
+    use crate::constraints::Dag;
 
     /// Chain 1 -> 2 -> ... -> n built through the public API.
     fn chain(n: i64) -> Graph {
@@ -5631,6 +5633,91 @@ mod closure_characterization_tests {
         assert!(g.closure_valid);
         assert_eq!(g.desc.get(&1).unwrap(), &HashSet::from([2]));
     }
+
+    // ── Moved from tests/p0_closure_integrity.rs (chantier A2, arbitrage #5):
+    // the hand-edited adjacency fixtures need the crate-internal raw bypass
+    // `adj_mut_raw`. Link-behavior probes are gated on `not(unchecked)`.
+
+    /// Defect (note 105): fresh closure + raw-adjacency bypass adding 2 -> 3
+    /// without invalidation → link(3, 1) ACCEPTED the cycle 1->2->3->1 in
+    /// Graph<Dag> (the stale maps claimed 1 does not reach 3).
+    /// Fixture: nodes 1, 2, 3 with initial link 1 -> 2, fresh closure, then
+    /// 2 -> 3 added via the raw bypass, then link(3, 1).
+    #[cfg(not(feature = "unchecked"))]
+    #[test]
+    fn stale_closure_after_raw_edit_no_longer_accepts_a_cycle() {
+        let mut g: Graph<Dag> = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.try_rebuild_closure().unwrap(); // fresh closure
+        // Bypass: add 2 -> 3 through the raw adjacency path — invalidates
+        // the closure.
+        g.adj_mut_raw(2).unwrap().children.push(3);
+        g.adj_mut_raw(3).unwrap().parents.push(2);
+        // link(3, 1) closes the cycle 1 -> 2 -> 3 -> 1: REFUSED with the exact
+        // variant, and the graph is left unchanged (validation runs first).
+        assert_eq!(g.link(3, 1), Err(LinkError::Cycle));
+        assert!(
+            !g.has_child(3, 1),
+            "refused link leaves the graph unchanged"
+        );
+        // The hand-edited graph is incoherent (asymmetric 2->3), but no cycle
+        // was introduced by the refused link.
+        assert!(!g.has_back_edge());
+    }
+
+    /// Plan MR 2 §1: get_mut invalidates conservatively BEFORE returning
+    /// &mut N, even for a payload-only mutation. The flag itself is asserted
+    /// in `get_mut_invalidates_the_closure_conservatively`; here the
+    /// behavioral consequence.
+    #[cfg(not(feature = "unchecked"))]
+    #[test]
+    fn get_mut_payload_only_mutation_also_invalidates() {
+        let mut g: Graph<Dag> = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.try_rebuild_closure().unwrap();
+        g.get_mut(1).unwrap().name = "renamed".to_string(); // payload-only
+        g.adj_mut_raw(2).unwrap().children.push(3);
+        g.adj_mut_raw(3).unwrap().parents.push(2);
+        assert_eq!(
+            g.link(3, 1),
+            Err(LinkError::Cycle),
+            "cycle must be refused even after a payload-only get_mut"
+        );
+    }
+
+    /// P0 MR 2 exit criterion: on an invalid graph the error is returned and
+    /// no fresh (or partial) closure state is exposed. Feature-independent
+    /// (validate_global checks weights under `unchecked` too), so the `Dag`
+    /// type is fully qualified: the module's `Dag` import is gated
+    /// `not(unchecked)`.
+    #[test]
+    fn try_rebuild_closure_refuses_an_incoherent_graph_fail_closed() {
+        let mut g: Graph<crate::constraints::Dag> = Graph::new();
+        g.add_node(Node::new(1, "n1"));
+        g.add_node(Node::new(2, "n2"));
+        // Incoherent (P0 MR 1): symmetric link without a weight entry.
+        g.adj_mut_raw(1).unwrap().children.push(2);
+        g.adj_mut_raw(2).unwrap().parents.push(1);
+        assert_eq!(
+            g.try_rebuild_closure(),
+            Err(ValidationError::MissingWeight { from: 1, to: 2 })
+        );
+        // BFS fallback still answers correctly after the refusal.
+        assert!(g.is_ancestor(1, 2));
+        // After repairing the graph, the rebuild succeeds (idempotent).
+        g.adj_mut_raw(1).unwrap().children.retain(|&c| c != 2);
+        g.adj_mut_raw(2).unwrap().parents.retain(|&p| p != 1);
+        g.link(1, 2).unwrap();
+        g.try_rebuild_closure().unwrap();
+        g.try_rebuild_closure().unwrap();
+        assert!(g.is_ancestor(1, 2));
+    }
 }
 
 #[cfg(test)]
@@ -5725,6 +5812,50 @@ mod try_compact_ids_tests {
         assert_eq!(g.edge_weight(0, 1), Some(&1.5));
         assert_eq!(g.edge_weight(1, 2), Some(&2.5));
     }
+
+    /// Chain 1 -> 2 -> ... -> n built through the public API.
+    fn chain(n: i64) -> Graph<Dag> {
+        let mut g: Graph<Dag> = Graph::new();
+        for id in 1..=n {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        for id in 1..n {
+            g.link(id, id + 1).unwrap();
+        }
+        g
+    }
+
+    /// Moved from tests/transaction.rs (chantier A2, arbitrage #5): the
+    /// dangling-reference fixture needs the crate-internal raw adjacency
+    /// bypass `adj_mut_raw`.
+    #[test]
+    fn try_compact_ids_refuses_incoherent_input_and_matches_compact_ids_otherwise() {
+        // Coherent graph: identical behaviour to compact_ids.
+        let mut g = chain(3);
+        g.remove_node(2).unwrap(); // holes: ids 1, 3
+        let mut h = g.clone();
+        let map_strict = g.try_compact_ids().unwrap();
+        let map_plain = h.compact_ids();
+        assert_eq!(map_strict, map_plain);
+        assert_eq!(g.nodes(), h.nodes());
+        assert_eq!(g.all_ids(), vec![0, 1]);
+
+        // Dangling reference (raw adjacency bypass): strict refuses with a
+        // structured error; the plain variant still drops silently
+        // (documented behavior).
+        let mut g = chain(2);
+        g.adj_mut_raw(1).unwrap().children.push(99);
+        assert!(matches!(
+            g.try_compact_ids(),
+            Err(ValidationError::DanglingLink { from: 1, to: 99 })
+        ));
+        let mut h = chain(2);
+        h.adj_mut_raw(1).unwrap().children.push(99);
+        let _ = h.compact_ids();
+        assert!(!h.has_child(0, 99));
+        // The strict refusal left the graph untouched.
+        assert!(g.has_child(1, 99));
+    }
 }
 
 #[cfg(test)]
@@ -5804,6 +5935,169 @@ mod p1_fallible_variant_tests {
         }
         for _ in 0..8 {
             match g.try_filter(|_| true) {
+                Err(LinkError::MissingWeight {
+                    origin,
+                    destination,
+                }) => assert_eq!((origin, destination), (1, 3)),
+                other => {
+                    panic!("expected MissingWeight {{ origin: 1, destination: 3 }}, got {other:?}")
+                }
+            }
+        }
+    }
+
+    // ── Moved from tests/p1_fallible_variants.rs (chantier A2, arbitrage #5):
+    // incoherent fixtures (weightless link) need the crate-internal raw
+    // adjacency bypass `adj_mut_raw`. The MissingWeight probes are
+    // feature-independent: the weight lookup lives in the try_ variants
+    // themselves, not behind a cfg gate.
+
+    /// Incoherent graph: nodes 1..=3, valid link 1 -> 2 (w 42), plus a
+    /// weightless link 1 -> 3 (adjacency without weight entry and without
+    /// backlink).
+    fn weightless_link_graph() -> Graph<Dag, Node, i32> {
+        let mut g: Graph<Dag, Node, i32> = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link_weighted(1, 2, 42).unwrap();
+        g.adj_mut_raw(1).unwrap().children.push(3);
+        g
+    }
+
+    #[test]
+    fn try_filter_refuses_weightless_link_with_exact_witness() {
+        let g = weightless_link_graph();
+        match g.try_filter(|_| true) {
+            Err(LinkError::MissingWeight {
+                origin,
+                destination,
+            }) => {
+                assert_eq!((origin, destination), (1, 3));
+            }
+            other => {
+                panic!("expected MissingWeight {{ origin: 1, destination: 3 }}, got {other:?}")
+            }
+        }
+    }
+
+    #[test]
+    fn try_filter_predicate_can_exclude_the_incoherent_link() {
+        // keeping only nodes 1 and 2 drops the weightless 1 -> 3 link: Ok
+        let g = weightless_link_graph();
+        let out = g
+            .try_filter(|n| n.id <= 2)
+            .expect("incoherent link excluded by the predicate");
+        assert!(out.has_child(1, 2));
+        assert!(!out.has_child(1, 3));
+        assert_eq!(out.edge_weight(1, 2), Some(&42));
+    }
+
+    #[test]
+    fn try_transitive_reduction_refuses_weightless_link() {
+        let g = weightless_link_graph();
+        // 1 -> 3 is not redundant (no other child of 1 reaches 3), so the
+        // weight check fires with a deterministic witness
+        match g.try_transitive_reduction() {
+            Err(LinkError::MissingWeight {
+                origin,
+                destination,
+            }) => {
+                assert_eq!((origin, destination), (1, 3));
+            }
+            other => {
+                panic!("expected MissingWeight {{ origin: 1, destination: 3 }}, got {other:?}")
+            }
+        }
+    }
+
+    // Axe 1 anti-dérive (note vault 124) : côté infaillible des paires
+    // filter/TR — the same incoherent input, two deliberately distinct
+    // contracts.
+
+    #[test]
+    fn filter_defaults_weight_on_weightless_kept_link() {
+        // Pins the infallible side of the deliberately distinct contract
+        // (P1 debt, note 106): the infallible variant defaults, the
+        // fail-closed variant refuses.
+        let g = weightless_link_graph();
+        let out = g.filter(|_| true);
+        assert!(
+            out.has_child(1, 3),
+            "weightless link is KEPT infallible-side"
+        );
+        assert_eq!(
+            out.edge_weight(1, 3),
+            Some(&0),
+            "weight defaulted to i32::default()"
+        );
+        assert_eq!(
+            out.edge_weight(1, 2),
+            Some(&42),
+            "valid link keeps its weight"
+        );
+    }
+
+    #[test]
+    fn transitive_reduction_defaults_weight_on_weightless_kept_edge() {
+        // 1 -> 3 is not redundant on this fixture: no other child of 1
+        // reaches 3, so the edge is kept with the defaulted weight 0.
+        let g = weightless_link_graph();
+        let out = g.transitive_reduction();
+        assert!(out.has_child(1, 3), "non-redundant weightless edge is KEPT");
+        assert_eq!(
+            out.edge_weight(1, 3),
+            Some(&0),
+            "weight defaulted to i32::default()"
+        );
+        assert_eq!(
+            out.edge_weight(1, 2),
+            Some(&42),
+            "valid edge keeps its weight"
+        );
+    }
+
+    #[test]
+    fn infallible_defaults_vs_fallible_refuses_same_input() {
+        // Same incoherent input, two deliberately different contracts: this
+        // test fails if a future refactor unifies the behaviours.
+        let g = weightless_link_graph();
+        let infallible = g.filter(|_| true);
+        assert_eq!(infallible.edge_weight(1, 3), Some(&0));
+        match g.try_filter(|_| true) {
+            Err(LinkError::MissingWeight {
+                origin,
+                destination,
+            }) => {
+                assert_eq!((origin, destination), (1, 3));
+            }
+            other => {
+                panic!("expected MissingWeight {{ origin: 1, destination: 3 }}, got {other:?}")
+            }
+        }
+    }
+
+    /// Mirror of `try_filter_error_witness_is_deterministic` for
+    /// `try_transitive_reduction`: two weightless links 1 -> 4 and 1 -> 3
+    /// injected through the raw adjacency bypass in REVERSE sorted order
+    /// (children unsorted: [2, 4, 3]). On this fixture both weightless edges
+    /// are non-redundant (no other child of 1 reaches 3 nor 4), so they are
+    /// kept, and the weight check fires on the first one in the internally
+    /// sorted id/children order — the witness must be (1, 3) on every
+    /// repetition, regardless of insertion order.
+    #[test]
+    fn try_transitive_reduction_first_witness_deterministic() {
+        let mut g: Graph<Dag, Node, i32> = Graph::new();
+        for id in 1..=4 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link_weighted(1, 2, 42).unwrap(); // valid weighted link
+        // two weightless links via the raw adjacency bypass, in reverse
+        // sorted order
+        g.adj_mut_raw(1).unwrap().children.push(4);
+        g.adj_mut_raw(1).unwrap().children.push(3); // children unsorted: [2, 4, 3]
+        for _ in 0..8 {
+            match g.try_transitive_reduction() {
                 Err(LinkError::MissingWeight {
                     origin,
                     destination,
@@ -6178,5 +6472,391 @@ mod lot_diamond_agree_tests {
             "3 -> 1 créerait un cycle : hors du domaine de contrat sondé"
         );
         assert!(matches!(g.link(3, 1), Err(LinkError::Cycle)));
+    }
+}
+
+/// Moved from tests/model.rs and tests/p0_algo_panics.rs (chantier A2,
+/// arbitrage #5): incoherent fixtures (dangling child / hand-edited cycle)
+/// need the crate-internal raw adjacency bypass `adj_mut_raw`. The tests
+/// still call the same public API they originally tested.
+#[cfg(all(test, not(feature = "unchecked")))]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod a2_migrated_fixture_tests {
+    use super::*;
+    use crate::constraints::Dag;
+
+    fn node(id: NodeId, name: &str) -> Node {
+        Node::new(id, name)
+    }
+
+    fn graph_with(links: &[(NodeId, NodeId)], names: &[(NodeId, &str)]) -> Graph {
+        let mut g = Graph::new();
+        for (id, name) in names {
+            g.add_node(node(*id, name));
+        }
+        for &(a, b) in links {
+            g.link(a, b).unwrap();
+        }
+        g
+    }
+
+    // Valid multitree: 1->{2,7}, 2->4, 6->3, 3->5, cross link 4->5.
+    fn p1_graph() -> Graph {
+        graph_with(
+            &[(1, 2), (1, 7), (2, 4), (6, 3), (3, 5), (4, 5)],
+            &[
+                (1, "root"),
+                (2, "a"),
+                (3, "b"),
+                (4, "c"),
+                (5, "d"),
+                (6, "root2"),
+                (7, "e"),
+            ],
+        )
+    }
+
+    fn dag_with(links: &[(NodeId, NodeId)], n: NodeId) -> Graph<Dag> {
+        let mut g: Graph<Dag> = Graph::new();
+        for id in 1..=n {
+            g.add_node(node(id, &format!("n{id}")));
+        }
+        for &(a, b) in links {
+            g.link(a, b).unwrap();
+        }
+        g
+    }
+
+    #[test]
+    fn check_invariants_healthy_and_broken() {
+        let g = p1_graph();
+        assert!(g.check_invariants().is_empty());
+        // break it: add a dangling child manually through the raw adjacency
+        // bypass (chantier A2: the payload mutators are gone)
+        let mut bad = g.clone();
+        bad.adj_mut_raw(1).unwrap().children.push(999);
+        assert!(bad.check_invariants().iter().any(|p| p.contains("999")));
+    }
+
+    #[test]
+    fn max_antichain_ignores_dangling_descendants() {
+        // Incoherent graph built through the raw adjacency bypass (same way
+        // as hand edits / unvalidated imports): node 1 has a dangling child
+        // 99. `descendant_ids` includes dangling ids; Dilworth must not panic
+        // and must ignore them — same result as the coherent graph 1 -> 2.
+        let mut g = dag_with(&[(1, 2)], 2);
+        g.adj_mut_raw(1).unwrap().children.push(99);
+        let coherent = dag_with(&[(1, 2)], 2);
+        assert_eq!(g.max_antichain(), coherent.max_antichain());
+        assert_eq!(g.min_chain_cover(), coherent.min_chain_cover());
+        assert_eq!(g.max_antichain(), vec![2]);
+        assert_eq!(g.min_chain_cover(), vec![vec![1, 2]]);
+    }
+
+    /// Lot 20, constat P3 n°1 — `dilworth_matching` (chemin de `max_antichain`
+    /// / `min_chain_cover`) ne doit pas paniquer sur un graphe incohérent
+    /// avec descendant **pendant** : `descendant_ids` s'appuie sur
+    /// `bfs_reachable_set` dont le contrat inclut les ids dangling dans le
+    /// résultat, donc `pos[&d]` paniquait (« no entry found for key ») alors
+    /// que `pos` ne contient que les ids réels du graphe. Post-fix : les ids
+    /// dangling sont ignorés (`filter_map(pos.get)`), même résultat que le
+    /// graphe cohérent 1→2 : antichaîne `[2]`, couverture `[[1, 2]]`.
+    #[test]
+    fn probe_dilworth_dangling_descendant_never_panics() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        g.add_node(Node::new(2, "b"));
+        g.link(1, 2).unwrap();
+        g.adj_mut_raw(1).unwrap().children.push(99); // enfant pendant
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            (g.max_antichain(), g.min_chain_cover())
+        }));
+        match result {
+            Ok((a, cover)) => {
+                assert_eq!(
+                    a,
+                    vec![2],
+                    "PROBE lot20: ids pendants ignorés → antichaîne [2], obtenu {a:?}"
+                );
+                assert_eq!(
+                    cover,
+                    vec![vec![1, 2]],
+                    "PROBE lot20: ids pendants ignorés → couverture [[1, 2]], obtenue {cover:?}"
+                );
+            }
+            Err(_) => panic!(
+                "PROBE lot20: max_antichain/min_chain_cover a paniqué (pos[&d] sur id dangling) au lieu d'ignorer l'id"
+            ),
+        }
+    }
+
+    #[test]
+    fn classify_forest_as_multitree() {
+        // forest: two disjoint chains (1 -> 2, 3 -> 4 -> 5) + one isolated node
+        let links = [(1, 2), (3, 4), (4, 5)];
+        let g = dag_with(&links, 6);
+        assert_eq!(g.classify_constraints(), ConstraintClass::Multitree);
+        // same raw node/link lists through the public raw-input classifier
+        assert_eq!(
+            crate::classify_raw_structure(&[1, 2, 3, 4, 5, 6], &links),
+            ConstraintClass::Multitree
+        );
+        // a forest containing a diamond still classifies as Dag …
+        let g = dag_with(&[(1, 2), (1, 3), (2, 4), (3, 4), (5, 6)], 6);
+        assert!(matches!(
+            g.classify_constraints(),
+            ConstraintClass::Dag { .. }
+        ));
+        // … and a forest containing a cycle classifies as Cyclic (cycle built
+        // by raw adjacency injection, the documented use case for
+        // classification)
+        let mut g = dag_with(&[(1, 2), (3, 4)], 4);
+        g.adj_mut_raw(2).unwrap().children.push(1); // 2 -> 1 closes the cycle 1->2->1
+        assert!(matches!(
+            g.classify_constraints(),
+            ConstraintClass::Cyclic { .. }
+        ));
+    }
+
+    /// Asserts a cycle witness is real: every consecutive pair (and
+    /// last->first) must be an actual link of the graph.
+    fn assert_valid_cycle_witness(g: &Graph<Dag>, cycle: &[NodeId]) {
+        assert!(!cycle.is_empty());
+        for w in cycle.windows(2) {
+            assert!(
+                g.has_child(w[0], w[1]),
+                "witness step {} -> {} must be a real link",
+                w[0],
+                w[1]
+            );
+        }
+        assert!(
+            g.has_child(*cycle.last().unwrap(), cycle[0]),
+            "witness must close the loop"
+        );
+    }
+
+    #[test]
+    fn classify_cycle_with_witness() {
+        // Incoherent (cyclic) graph built by raw adjacency injection — the
+        // documented use case for classification (unvalidated data).
+        let mut g = dag_with(&[(1, 2), (2, 3)], 3);
+        g.adj_mut_raw(3).unwrap().children.push(1); // 3 -> 1 closes the cycle 1->2->3->1
+        match g.classify_constraints() {
+            ConstraintClass::Cyclic { cycle } => {
+                assert_valid_cycle_witness(&g, &cycle);
+                assert_eq!(cycle.len(), 3);
+            }
+            other => panic!("expected Cyclic, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn classify_self_loop() {
+        let mut g = dag_with(&[], 1);
+        g.adj_mut_raw(1).unwrap().children.push(1); // 1 -> 1
+        match g.classify_constraints() {
+            ConstraintClass::Cyclic { cycle } => {
+                assert_eq!(cycle, vec![1]);
+            }
+            other => panic!("expected Cyclic, got {other:?}"),
+        }
+    }
+}
+
+/// Moved from tests/p0_weight_integrity.rs and tests/transaction.rs
+/// (chantier A2, arbitrage #5): the incoherent fixtures (weightless or
+/// dangling links) need the crate-internal raw adjacency bypass
+/// `adj_mut_raw` — the public API validates every link and always stores a
+/// weight. The tests still call the same public API they originally tested.
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod p0_weight_integrity_tests {
+    use super::*;
+    use crate::constraints::Multitree;
+
+    /// Builds a `Multitree` graph with `i32` weights from (id, name) nodes and
+    /// (origin, dest, weight) links.
+    fn weighted_graph(
+        nodes: &[(i64, &str)],
+        links: &[(i64, i64, i32)],
+    ) -> Graph<Multitree, Node, i32> {
+        let mut g: Graph<Multitree, Node, i32> = Graph::new();
+        for &(id, name) in nodes {
+            g.add_node(Node::new(id, name));
+        }
+        for &(o, d, w) in links {
+            g.link_weighted(o, d, w).expect("valid weighted link");
+        }
+        g
+    }
+
+    /// Incoherent graph: one symmetric weightless link `1 -> 2` through the
+    /// raw adjacency bypass (the way incoherent graphs arise in practice:
+    /// hand edits, unvalidated imports).
+    fn weightless_link_graph() -> Graph<Multitree, Node, i32> {
+        let mut g: Graph<Multitree, Node, i32> = Graph::new();
+        g.add_node(Node::new(1, "n1"));
+        g.add_node(Node::new(2, "n2"));
+        g.adj_mut_raw(1).unwrap().children.push(2);
+        g.adj_mut_raw(2).unwrap().parents.push(1);
+        g
+    }
+
+    #[test]
+    fn meld_refuses_a_weightless_link_atomically() {
+        // Fail-closed: a weightless link of `other` (incoherent input) is
+        // refused with a deterministic witness in `other`'s id space, and the
+        // original graph is strictly unchanged.
+        let mut a = weighted_graph(&[(1, "root")], &[]);
+        let before = a.clone();
+        let b = weightless_link_graph();
+        let err = a.meld(&b).unwrap_err();
+        assert_eq!(
+            err,
+            LinkError::MissingWeight {
+                origin: 1,
+                destination: 2,
+            }
+        );
+        assert_eq!(a, before, "meld must be atomic on error");
+        // Deterministic witness: same input, same error.
+        let mut a2 = weighted_graph(&[(1, "root")], &[]);
+        assert_eq!(a2.meld(&b).unwrap_err(), err);
+    }
+
+    #[test]
+    fn duplicate_subtree_refuses_a_weightless_internal_link_atomically() {
+        // Fail-closed: an internal link of the copied subtree without a weight
+        // entry is refused; the original graph is strictly unchanged.
+        let mut g = weighted_graph(&[(1, "r"), (2, "a"), (3, "b")], &[(1, 2, 10)]);
+        // Make the internal link 2 -> 3 weightless through the raw bypass.
+        g.add_node(Node::new(3, "b2"));
+        g.adj_mut_raw(2).unwrap().children.push(3);
+        g.adj_mut_raw(3).unwrap().parents.push(2);
+        let before = g.clone();
+        let err = g.duplicate_subtree(2, 1).unwrap_err();
+        assert_eq!(
+            err,
+            LinkError::MissingWeight {
+                origin: 2,
+                destination: 3,
+            }
+        );
+        assert_eq!(g, before, "duplicate_subtree must be atomic on error");
+    }
+
+    #[test]
+    fn validate_global_rejects_a_link_without_weight() {
+        // Defect (note 105): two symmetric payloads carrying 1 -> 2 with no
+        // entry in `weights` passed validate_global (only weight -> link was
+        // checked, not link -> weight).
+        let g = weightless_link_graph();
+        assert_eq!(
+            g.validate_global(),
+            Err(ValidationError::MissingWeight { from: 1, to: 2 })
+        );
+    }
+
+    #[test]
+    fn unlink_on_dangling_adjacency_returns_err_without_panicking() {
+        // Defect (note 105): unlink(1, 99) panicked on `.expect("dest in
+        // graph")` after a dangling adjacency was created through the bypass.
+        let mut g: Graph<Multitree, Node, i32> = Graph::new();
+        g.add_node(Node::new(1, "n1"));
+        g.adj_mut_raw(1).unwrap().children.push(99);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.unlink(1, 99)));
+        match result {
+            Ok(Err(LinkError::NodeNotFound(99))) => {} // structured error
+            Ok(other) => panic!("expected NodeNotFound(99), got {other:?}"),
+            Err(_) => panic!("unlink(1, 99) panicked on a dangling adjacency"),
+        }
+    }
+
+    // --- Bounded sweep (plan MR 1 §5): neighbouring transformations that
+    // --- enumerated the weight table now refuse weightless links fail-closed.
+
+    #[test]
+    fn union_refuses_a_weightless_link_of_the_other_graph() {
+        // Disjoint id sets (union requires them), weightless link in `other`.
+        let a = weighted_graph(&[(10, "a")], &[]);
+        let b = weightless_link_graph();
+        assert_eq!(
+            a.union(&b).unwrap_err(),
+            UnionError::InvalidLink(LinkError::MissingWeight {
+                origin: 1,
+                destination: 2,
+            })
+        );
+    }
+
+    #[test]
+    fn intersection_refuses_a_weightless_common_link() {
+        let a = weightless_link_graph();
+        let b = weightless_link_graph();
+        assert_eq!(
+            a.intersection(&b).unwrap_err(),
+            LinkError::MissingWeight {
+                origin: 1,
+                destination: 2,
+            }
+        );
+    }
+
+    #[test]
+    fn difference_refuses_a_weightless_surviving_link() {
+        let a = weightless_link_graph();
+        let b: Graph<Multitree, Node, i32> = Graph::new(); // nothing removed
+        assert_eq!(
+            a.difference(&b).unwrap_err(),
+            LinkError::MissingWeight {
+                origin: 1,
+                destination: 2,
+            }
+        );
+    }
+
+    #[test]
+    fn contract_nodes_refuses_a_weightless_incident_link() {
+        // keep=1, merge=2; the weightless incident link is 4 -> 2 (a parent
+        // of merge different from keep — edges between keep and merge are
+        // dropped by semantics and need no weight).
+        let mut g = weighted_graph(&[(1, "k"), (2, "m"), (3, "c"), (4, "p")], &[(2, 3, 7)]);
+        g.adj_mut_raw(4).unwrap().children.push(2);
+        g.adj_mut_raw(2).unwrap().parents.push(4);
+        let before = g.clone();
+        assert_eq!(
+            g.contract_nodes(1, 2).unwrap_err(),
+            ContractError::InvalidLink(LinkError::MissingWeight {
+                origin: 4,
+                destination: 2,
+            })
+        );
+        assert_eq!(g, before, "contract_nodes must be atomic on error");
+    }
+
+    /// Moved from tests/transaction.rs: `other` with a dangling child
+    /// (incoherent import via the raw bypass): meld must error and leave
+    /// self unchanged.
+    #[cfg(not(feature = "unchecked"))]
+    #[test]
+    fn meld_remains_atomic_through_the_transaction() {
+        let mut g: Graph<Multitree> = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        let before = g.nodes().clone();
+
+        let mut other: Graph<Multitree> = Graph::new();
+        for id in 10..=11 {
+            other.add_node(Node::new(id, format!("n{id}")));
+        }
+        other.link(10, 11).unwrap();
+        other.adj_mut_raw(11).unwrap().children.push(99); // dangling
+
+        assert!(g.meld(&other).is_err());
+        assert_eq!(g.nodes(), &before, "meld leaked partial writes");
+        assert!(g.get(10).is_none());
     }
 }

@@ -129,12 +129,11 @@ fn node_link_json_no_partial_graph_on_error() {
 #[test]
 fn node_link_json_custom_payload_and_weights() {
     // custom payload type + weighted edges default to E::default()
+    // Chantier A2: a payload carries no adjacency (it lives in the graph).
     #[derive(Debug, Clone, PartialEq)]
     struct P {
         id: i64,
         tag: String,
-        parents: Vec<i64>,
-        children: Vec<i64>,
     }
     impl mirt_core::NodeData<i64> for P {
         fn id(&self) -> i64 {
@@ -143,36 +142,12 @@ fn node_link_json_custom_payload_and_weights() {
         fn set_id(&mut self, id: i64) {
             self.id = id;
         }
-        fn parents(&self) -> &[i64] {
-            &self.parents
-        }
-        fn children(&self) -> &[i64] {
-            &self.children
-        }
-        fn add_parent(&mut self, id: i64) {
-            self.parents.push(id);
-        }
-        fn add_child(&mut self, id: i64) {
-            self.children.push(id);
-        }
-        fn remove_parent(&mut self, id: i64) {
-            self.parents.retain(|&p| p != id);
-        }
-        fn remove_child(&mut self, id: i64) {
-            self.children.retain(|&c| c != id);
-        }
-        fn clear_links(&mut self) {
-            self.parents.clear();
-            self.children.clear();
-        }
     }
 
     let json = r#"{"nodes":[{"id":1,"label":"x"},{"id":2,"label":"y"}],"links":[{"source":1,"target":2}]}"#;
     let g: Graph<Multitree, P, f64> = Graph::from_node_link_json(json, |id, label| P {
         id,
         tag: label.to_string(),
-        parents: Vec::new(),
-        children: Vec::new(),
     })
     .expect("custom payload import");
     assert_eq!(g.get(1).unwrap().tag, "x");

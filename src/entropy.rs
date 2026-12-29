@@ -241,6 +241,39 @@ mod tests {
         g
     }
 
+    /// Moved from tests/p0_algo_panics.rs (chantier A2, arbitrage #5) —
+    /// probe F3: `in_degree_entropy` must not panic (underflow `usize` on
+    /// `nodes().len() - indeg.len()`) when **dangling** parent ids inflate
+    /// `indeg` beyond the node count. The fixture needs the crate-internal
+    /// raw adjacency bypass `adj_mut_raw`. Post-fix: dangling parents are
+    /// ignored → histogram {0: 2} → entropy 0.0.
+    #[test]
+    fn probe_in_degree_entropy_dangling_parents_never_panics() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        g.add_node(Node::new(2, "b"));
+        {
+            let a = g.adj_mut_raw(1).expect("nœud 1 présent");
+            a.parents.push(98);
+            a.parents.push(99);
+            a.parents.push(100); // 3 parents pendants → indeg.len()=3 > nodes().len()=2
+        }
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.in_degree_entropy()));
+        match result {
+            Ok(h) => {
+                assert!(h.is_finite(), "PROBE F3: entropie non finie: {h}");
+                assert_eq!(
+                    h, 0.0,
+                    "PROBE F3: parents pendants ignorés → 2 nœuds de degré entrant 0 → entropie 0.0, obtenu {h}"
+                );
+            }
+            Err(_) => panic!(
+                "PROBE F3: in_degree_entropy a paniqué (underflow usize) au lieu de retourner une valeur"
+            ),
+        }
+    }
+
     #[test]
     fn degree_entropies_on_star_and_path() {
         let s = star();

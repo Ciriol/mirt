@@ -244,13 +244,12 @@ fn graphml_empty_graph() {
 
 #[test]
 fn graphml_custom_payload() {
+    // Chantier A2: a payload carries no adjacency (it lives in the graph).
     #[derive(Debug, Clone, PartialEq)]
     struct P {
         id: i64,
         original: String,
         label: String,
-        parents: Vec<i64>,
-        children: Vec<i64>,
     }
     impl mirt_core::NodeData<i64> for P {
         fn id(&self) -> i64 {
@@ -258,28 +257,6 @@ fn graphml_custom_payload() {
         }
         fn set_id(&mut self, id: i64) {
             self.id = id;
-        }
-        fn parents(&self) -> &[i64] {
-            &self.parents
-        }
-        fn children(&self) -> &[i64] {
-            &self.children
-        }
-        fn add_parent(&mut self, id: i64) {
-            self.parents.push(id);
-        }
-        fn add_child(&mut self, id: i64) {
-            self.children.push(id);
-        }
-        fn remove_parent(&mut self, id: i64) {
-            self.parents.retain(|&p| p != id);
-        }
-        fn remove_child(&mut self, id: i64) {
-            self.children.retain(|&c| c != id);
-        }
-        fn clear_links(&mut self) {
-            self.parents.clear();
-            self.children.clear();
         }
     }
 
@@ -292,8 +269,6 @@ fn graphml_custom_payload() {
         id: ix,
         original: original.to_string(),
         label: label.to_string(),
-        parents: Vec::new(),
-        children: Vec::new(),
     })
     .expect("custom payload import");
     let rec = g.get(0).unwrap();

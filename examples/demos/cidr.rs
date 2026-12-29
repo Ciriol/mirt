@@ -263,27 +263,21 @@ impl std::str::FromStr for Prefix {
     }
 }
 
-/// Node payload: a prefix plus its adjacency lists (`NodeData` impl).
+/// Node payload: just the prefix (chantier A2: adjacency lives in the
+/// `Graph`, not in the payload).
 ///
 /// The `Debug` impl prints only the prefix — it is used as the node label
-/// by [`Graph::to_dot`], so adjacency lists would only add noise.
+/// by [`Graph::to_dot`].
 #[derive(Clone)]
 pub struct PrefixNode {
     id: i64,
     /// The prefix this node represents.
     pub prefix: Prefix,
-    parents: Vec<i64>,
-    children: Vec<i64>,
 }
 
 impl PrefixNode {
     fn new(id: i64, prefix: Prefix) -> Self {
-        PrefixNode {
-            id,
-            prefix,
-            parents: Vec::new(),
-            children: Vec::new(),
-        }
+        PrefixNode { id, prefix }
     }
 }
 
@@ -299,28 +293,6 @@ impl NodeData for PrefixNode {
     }
     fn set_id(&mut self, id: i64) {
         self.id = id;
-    }
-    fn parents(&self) -> &[i64] {
-        &self.parents
-    }
-    fn children(&self) -> &[i64] {
-        &self.children
-    }
-    fn add_parent(&mut self, id: i64) {
-        self.parents.push(id);
-    }
-    fn add_child(&mut self, id: i64) {
-        self.children.push(id);
-    }
-    fn remove_parent(&mut self, id: i64) {
-        self.parents.retain(|&p| p != id);
-    }
-    fn remove_child(&mut self, id: i64) {
-        self.children.retain(|&c| c != id);
-    }
-    fn clear_links(&mut self) {
-        self.parents.clear();
-        self.children.clear();
     }
     fn label_hash<H: std::hash::Hasher>(&self, state: &mut H) {
         use std::hash::Hash;
@@ -415,9 +387,8 @@ impl PrefixTable {
     pub fn lpm_tree(&self, ip: u32) -> Prefix {
         let mut cur = self.root;
         loop {
-            let node = self.node(cur);
-            let prefix = node.prefix;
-            let children = node.children().to_vec();
+            let prefix = self.node(cur).prefix;
+            let children = self.graph.children(cur).to_vec();
             let next = children
                 .iter()
                 .copied()
@@ -464,9 +435,8 @@ impl PrefixTable {
         let mut chain = Vec::new();
         let mut cur = self.ids.get(&matched).copied();
         while let Some(id) = cur {
-            let node = self.node(id);
-            chain.push(node.prefix);
-            cur = node.parents().first().copied();
+            chain.push(self.node(id).prefix);
+            cur = self.graph.parents(id).first().copied();
         }
         chain
     }
@@ -476,9 +446,8 @@ impl PrefixTable {
         let mut out = Vec::new();
         let mut stack = vec![(self.root, 0usize)];
         while let Some((id, depth)) = stack.pop() {
-            let node = self.node(id);
-            out.push((depth, node.prefix));
-            let mut children = node.children().to_vec();
+            out.push((depth, self.node(id).prefix));
+            let mut children = self.graph.children(id).to_vec();
             children.sort_unstable_by_key(|&c| self.node(c).prefix);
             for &c in children.iter().rev() {
                 stack.push((c, depth + 1));
@@ -801,7 +770,7 @@ mod tests {
         assert!(table.graph().check_invariants().is_empty());
         // strict tree: every non-root node has exactly one parent
         for id in table.graph().all_ids() {
-            let parents = table.node(id).parents();
+            let parents = table.graph().parents(id);
             if id != table.root_id() {
                 assert_eq!(parents.len(), 1, "node {id} must have one parent");
             } else {
