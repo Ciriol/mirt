@@ -5,6 +5,8 @@
 //! - `vault`: shared markdown-vault parser (`vault_import`, `vault_health`)
 //! - `cidr`: CIDR prefix containment tree on `Graph<Multitree>` (`cidr_lpm`)
 //! - `ga`: genetic algorithm lineage on `Graph<Dag>` (`ga_lineage`)
+//! - `loops`: CFG loop condensation (petgraph SCC) + cluster export
+//!   scheduling on `Graph<Dag, PayloadNode<LoopInfo>, f64>` (`loop_export`)
 //!
 //! Layout: nodes are placed by **depth** (y) and by **DFS pre-order** (x), so
 //! family branches / task groups stay contiguous and links don't cross —
@@ -14,6 +16,7 @@
 
 pub mod cidr;
 pub mod ga;
+pub mod loops;
 pub mod vault;
 
 use mirt_core::constraints::DateRooted;
