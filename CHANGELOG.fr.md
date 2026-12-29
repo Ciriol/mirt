@@ -146,6 +146,17 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   uniquement : `Node` et `Graph` sont inchangés. Tests unitaires dans
   `src/model.rs` (`payload_node_tests`), test d'intégration public dans
   `tests/generic_payload.rs` (`payload_node_wrapper_end_to_end`).
+- *(date)* **`date::scale` — zoom sémantique sur les dates (PoC, additif,
+  derrière la feature `dates`)** — nouveaux `Scale` (Nano…MegaYear) et `Stamp`
+  (`Day` / `Instant` / `Deep`) portant la précision déclarée en métadonnée :
+  `Stamp::parse` infère l'échelle (`2026`, `2026-W03`, `2026-01-15`,
+  `...T14:30:45.123`, `65 Ma`, modificateurs GEDCOM), `project(scale)`
+  expand vers une échelle plus grossière en range (n'invente jamais de
+  précision plus fine), `format_at` affiche au zoom choisi, `PartialOrd`
+  ordonne par borne inférieure dans une variante (cross-variantes
+  incomparables). Deep time en années avant 1950 (BP/ka/Ma), hors
+  `time::Date` (±9999 ans). Aucun changement de comportement existant ;
+  10 tests unitaires.
 
 ### Modifié
 - *(model)* **MR-6c élargi (note 119 G3) : boucles de rebuild des opérations
