@@ -25,9 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `diamond_detectors_agree_on_classic_fixtures` pins hand-built fixtures
   (chain/tree/disjoint chains + documented exclusion of cyclic
   candidates). Test-only change; produced by a 2-agent batch pipeline
-  (write + readonly verification). Known limit documented by the agent:
-  the probe exercises the on-the-fly (dormant closure) path of
-  `link_creates_diamond`, not the fresh-closure path.
+  (write + readonly verification), then extended per maintainer
+  arbitration (2026-12-29): a fresh-closure variant
+  (`diamond_detectors_agree_on_seeded_multitrees_fresh_closure`, after
+  `try_rebuild_closure()`) now also pins the **closure-fresh path** of
+  `link_creates_diamond` — the production fast path after an explicit
+  rebuild — closing the limit documented at delivery, and a lower bound
+  on the probed-pair count (`>= 2000`) guards against silent coverage
+  collapse.
 - *(tests)* **Axe 2 anti-drift probes (note vault 124)** —
   `try_transitive_reduction_first_witness_deterministic`
   (`tests/p1_fallible_variants.rs`) pins the deterministic first
