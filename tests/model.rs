@@ -51,6 +51,143 @@ fn date_names() {
     assert!(validate_node_name("").is_err());
     assert!(validate_node_name(&"x".repeat(101)).is_err());
     assert!(validate_node_name(&"x".repeat(100)).is_ok());
+
+    // Multi-scale date names (D1, semantic zoom): bare year, ISO week,
+    // instant, deep time.
+    assert!(is_date_name("2026"));
+    assert!(is_date_name("2026-W03"));
+    assert!(is_date_name("2026-w03")); // lowercase separator
+    assert!(!is_date_name("2019-W53")); // 2019 has 52 ISO weeks
+    assert!(!is_date_name("2026-W54"));
+    assert!(is_date_name("2026-01-15T14:30"));
+    assert!(is_date_name("2026-01-15T14:30:45.123"));
+    assert!(is_date_name("2026-01-15t14:30")); // lowercase separator
+    assert!(!is_date_name("2026-01-15T24:00"));
+    assert!(!is_date_name("2026-01-15T14:60"));
+    assert!(is_date_name("65 Ma"));
+    assert!(is_date_name("12000 BP"));
+    assert!(is_date_name("12ka"));
+    assert!(!is_date_name("-65 Ma"));
+    assert!(!is_date_name("ABT 1900")); // GEDCOM modifiers: not a scale shape
+    assert_eq!(
+        validate_node_name("2026"),
+        Err("name reserved (date format)".to_string())
+    );
+}
+
+/// `DateRooted` rejects links to multi-scale date nodes (D1): a node named
+/// « 2026 » is a date node, so it may not receive a parent.
+#[test]
+fn date_rooted_rejects_multiscale_date_nodes() {
+    let mut g: Graph<DateRooted<Multitree>, Node, ()> = Graph::new();
+    g.add_node(Node::new(1, "2026"));
+    g.add_node(Node::new(2, "task"));
+    assert_eq!(g.link(2, 1), Err(LinkError::CannotUnrootDateNode));
+    // A strict day name behaves the same (pre-existing rule).
+    let mut h: Graph<DateRooted<Multitree>, Node, ()> = Graph::new();
+    h.add_node(Node::new(1, "2026-01-15"));
+    h.add_node(Node::new(2, "task"));
+    assert_eq!(h.link(2, 1), Err(LinkError::CannotUnrootDateNode));
+    // A non-date name is unaffected.
+    let mut k: Graph<DateRooted<Multitree>, Node, ()> = Graph::new();
+    k.add_node(Node::new(1, "2026-13-01")); // invalid date → regular node
+    k.add_node(Node::new(2, "task"));
+    assert!(k.link(2, 1).is_ok());
+}
+
+/// Parity between the hand-rolled multi-scale `is_date_name` (no `time`
+/// dependency) and `date::scale::Stamp::parse` (D1): both must agree on every
+/// scale-shape input. GEDCOM-modified names are excluded on purpose
+/// (`is_date_name` recognizes scale shapes only), as are whitespace-padded
+/// inputs (`Stamp::parse` trims, `is_date_name` does not).
+#[cfg(feature = "dates")]
+#[test]
+fn is_date_name_parity_with_stamp() {
+    use mirt_core::date::scale::Stamp;
+    let check = |s: &str| {
+        assert_eq!(
+            is_date_name(s),
+            Stamp::parse(s).is_some(),
+            "parity mismatch on {s:?}"
+        );
+    };
+    // Bare years: every year 0000-9999 valid; wrong shapes invalid.
+    for year in 0..=9999 {
+        check(&format!("{year:04}"));
+    }
+    for s in ["202", "20260", "20a6", "+2026", "-2026", "２０２６"] {
+        check(s);
+    }
+    // ISO weeks: every year — W01/W52 always exist, W53 varies, W54 never.
+    // Years 0..=9998 are exhaustive; year 9999 is handled below because the
+    // Sunday of its W52 falls in year 10000, outside `time::Date`'s range.
+    for year in 0..=9998 {
+        check(&format!("{year:04}-W01"));
+        check(&format!("{year:04}-W52"));
+        check(&format!("{year:04}-W53"));
+        check(&format!("{year:04}-W54"));
+    }
+    check("9999-W01");
+    check("9999-W53"); // 9999 has 52 ISO weeks → both refuse
+    check("9999-W54");
+    // Documented boundary difference: « 9999-W52 » is a valid week shape
+    // (is_date_name accepts it) but its Sunday is 10000-01-02, outside
+    // `time::Date`'s ±9999 range, so Stamp::parse refuses it.
+    assert!(is_date_name("9999-W52"));
+    assert!(Stamp::parse("9999-W52").is_none());
+    for s in [
+        "2026-W3",
+        "2026-W003",
+        "2026-w03",
+        "2026-W00",
+        "2026-W3x",
+        "26-W03",
+        "02026-W03",
+    ] {
+        check(s);
+    }
+    // Instants.
+    for s in [
+        "2026-01-15T14",
+        "2026-01-15T14:30",
+        "2026-01-15T14:30:45",
+        "2026-01-15T14:30:45.1",
+        "2026-01-15T14:30:45.123456789",
+        "2026-01-15t14:30",
+        "2026-01-15T4:3:2",
+        "2026-01-15T24:00",
+        "2026-01-15T14:60",
+        "2026-01-15T14:30:60",
+        "2026-01-15T14:30:45.",
+        "2026-01-15T14:30:45.1234567890",
+        "2026-01-15T14:30.5",
+        "2026-01-15T14:30:45.1.2",
+        "2026-02-30T14:30",
+        "2026-1-15T14:30",
+        "2026-01-15 14:30",
+        "2026-01-15T14:30:45:67",
+    ] {
+        check(s);
+    }
+    // Deep time.
+    for s in [
+        "65 Ma",
+        "65Ma",
+        "65 ma",
+        "12 ka",
+        "12ka",
+        "12000 BP",
+        "12000bp",
+        "0 Ma",
+        "-65 Ma",
+        "+65 Ma",
+        "abc Ma",
+        "65 Ga",
+        "65",
+        "9999999999999999999999 Ma", // i64 overflow
+    ] {
+        check(s);
+    }
 }
 
 /// Parity between the hand-rolled `is_date_name` (no `time` dependency)

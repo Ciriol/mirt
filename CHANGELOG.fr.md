@@ -416,6 +416,21 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   - Contrats épinglés par des tests unitaires de caractérisation
     (`p6_pin_*` dans `src/model.rs` et `src/traversal.rs`) ; les 364 tests
     passent sans modification.
+- *(model)* **BREAKING (pre-1.0, arbitré maintainer 2026-12-29, bibliothèque
+  à utilisateur unique) : `is_date_name` reconnaît désormais toutes les
+  échelles de dates** — années nues (`2026`), semaines ISO (`2026-W03`),
+  instants (`2026-01-15T14:30[:45[.123]]`) et deep time (`65 Ma`, `12000 BP`,
+  `12 ka`) en plus du strict `YYYY-MM-DD`. En conséquence
+  `Node::is_date_node`, `validate_node_name` (noms de format date réservés)
+  et `validate_date_node_name` acceptent ces formes : un nœud nommé « 2026 »
+  est désormais un nœud date et `DateRooted` rejette les liens vers lui.
+  Toujours implémenté sans la crate `time` (invariant de parité entre
+  features) ; l'existence de la semaine ISO 53 est calculée à la main
+  (algorithme de Sakamoto). Les noms à modificateurs GEDCOM (`ABT 1900`) ne
+  sont pas reconnus (formes d'échelle uniquement). Différence de borne
+  connue : `9999-W52` est accepté comme forme mais `date::scale::Stamp::parse`
+  le refuse (dimanche en an 10000, hors plage `time::Date`). Dépend de
+  `date::scale` (MR #136).
 
 ### Corrigé
 - *(io)* **Durcissement fail-closed des lecteurs dans `src/io.rs` (rapport
