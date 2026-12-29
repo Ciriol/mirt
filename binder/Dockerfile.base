@@ -23,7 +23,11 @@
 #   docker push ghcr.io/ciriol/mirt-binder-base:latest
 # Then make the package PUBLIC in GitHub package settings so mybinder can
 # pull it anonymously.
-FROM rust:slim-bookworm
+# Digest épinglé (supply-chain C1, vault mirt notes 119/122, 2026-12-29) :
+# index multi-arch de rust:slim-bookworm au 2026-12-29. Pour rafraîchir la
+# base, résoudre à nouveau le digest (`docker buildx imagetools inspect
+# rust:slim-bookworm`) et mettre à jour la ligne FROM ci-dessous.
+FROM rust:slim-bookworm@sha256:44ea468e7683beb9fa9f0f02813fc256b289d7e23a359a1a71ac0233534ea8b2
 
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \

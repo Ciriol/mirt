@@ -16,6 +16,9 @@
 #   gh api repos/Ciriol/mirt/packages --jq '.[] | {name: .name, visibility: .visibility}'
 name: binder-base
 
+# Actions épinglées par SHA de commit (supply-chain C1, vault mirt notes
+# 119/122) — politique de mise à jour documentée dans l'en-tête de ci.yml.
+
 on:
   workflow_dispatch:
 
@@ -28,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
