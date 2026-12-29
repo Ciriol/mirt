@@ -568,9 +568,19 @@ impl<N, E, Ix: IndexType> std::fmt::Debug for AutoImport<N, E, Ix> {
 ///
 /// The document is parsed twice (once for classification, once by the
 /// selected reader) — import-path cost, not a hot path. All the selected
-/// reader's guarantees apply (duplicate ids, out-of-`Ix`-range ids rejected
-/// with [`NodeLinkError::IdOutOfRange`] before classification, fail-closed
-/// link validation, payload construction via `make_payload`).
+/// reader's guarantees apply on **every** path, including the cyclic one
+/// (MAJOR fix 2026-12-29: the cyclic branch previously returned its witness
+/// without calling the reader, so duplicate ids, undeclared endpoints,
+/// self-loops, duplicate links and invalid payloads could escape rejection).
+/// Concretely, before classification: file ids are range-checked
+/// ([`NodeLinkError::IdOutOfRange`]), duplicate node ids are rejected
+/// ([`NodeLinkError::DuplicateNode`]), and links referencing undeclared
+/// endpoints, self-loops and duplicate links are rejected
+/// ([`NodeLinkError::InvalidLink`]) — the reader's constraint-independent
+/// guarantees. Payloads are validated by the selected reader on the graph
+/// branches and explicitly on the cyclic branch before the witness is
+/// returned ([`NodeLinkError::InvalidPayload`]); `make_payload` is called
+/// exactly once per node on every path.
 ///
 /// Like the underlying reader, constraint validation is skipped under the
 /// `unchecked` feature — do not use that feature on untrusted input.
@@ -584,24 +594,61 @@ where
     E: Clone + Default,
 {
     let doc: NodeLinkDoc = serde_json::from_str(json)?;
-    // File ids are range-checked before classification: a saturated id must
-    // not reach `classify_structure` (fail-closed, same as the readers).
+    // Ids are range-checked and duplicate node ids rejected upfront (same
+    // guarantee as the readers and `routed_from_node_link_json`, on every
+    // path including the cyclic one).
+    let mut seen: std::collections::HashSet<Ix> = std::collections::HashSet::new();
     let nodes: Vec<Ix> = doc
         .nodes
         .iter()
-        .map(|n| file_id_to_ix(n.id))
+        .map(|n| -> Result<Ix, NodeLinkError<Ix>> {
+            let id = file_id_to_ix(n.id)?;
+            if !seen.insert(id) {
+                return Err(NodeLinkError::DuplicateNode(id));
+            }
+            Ok(id)
+        })
         .collect::<Result<_, _>>()?;
+    // Links: range-checked, then the reader's constraint-independent link
+    // guarantees mirrored upfront — undeclared endpoints, self-loops and
+    // duplicate links are rejected before classification (previously they
+    // could escape on the cyclic branch, which never calls the reader).
+    let mut link_set: std::collections::HashSet<(Ix, Ix)> = std::collections::HashSet::new();
     let links: Vec<(Ix, Ix)> = doc
         .links
         .iter()
         .map(|l| -> Result<(Ix, Ix), NodeLinkError<Ix>> {
             let source = file_id_to_ix(l.source)?;
             let target = file_id_to_ix(l.target)?;
+            if !seen.contains(&source) {
+                return Err(NodeLinkError::InvalidLink(LinkError::NodeNotFound(source)));
+            }
+            if !seen.contains(&target) {
+                return Err(NodeLinkError::InvalidLink(LinkError::NodeNotFound(target)));
+            }
+            if source == target {
+                return Err(NodeLinkError::InvalidLink(LinkError::SelfLoop));
+            }
+            if !link_set.insert((source, target)) {
+                return Err(NodeLinkError::InvalidLink(LinkError::AlreadyExists));
+            }
             Ok((source, target))
         })
         .collect::<Result<Vec<_>, NodeLinkError<Ix>>>()?;
     match crate::model::classify_structure(&nodes, &links) {
-        ConstraintClass::Cyclic { cycle } => Ok(AutoImport::Cyclic { cycle }),
+        ConstraintClass::Cyclic { cycle } => {
+            // The fail-closed reader is not called on this branch: validate
+            // the payload contract explicitly before returning the witness
+            // (same guarantee as the readers; `make_payload` is called once
+            // per node here, exactly as on the graph branches).
+            for (node, &id) in doc.nodes.iter().zip(nodes.iter()) {
+                let label = node.label.as_deref().unwrap_or("");
+                let payload = make_payload(id, label);
+                crate::validation::check_fresh_payload(id, &payload)
+                    .map_err(NodeLinkError::InvalidPayload)?;
+            }
+            Ok(AutoImport::Cyclic { cycle })
+        }
         ConstraintClass::Multitree => Ok(AutoImport::Multitree(Graph::<
             crate::constraints::Multitree,
             N,
@@ -626,16 +673,24 @@ where
 /// [`AutoImport`]).
 ///
 /// GraphML string ids are mapped to sequential internal ids in declaration
-/// order (as in [`Graph::from_graphml`]); the classification runs on that
-/// mapped structure, and endpoints undeclared in the document get fresh
-/// ids beyond the declared ones for classification only — the selected
-/// reader still rejects them with [`GraphMlError::UnknownEndpoint`].
+/// order (as in [`Graph::from_graphml`]), and the classification runs on that
+/// mapped structure.
 ///
 /// The document is parsed twice (once for classification, once by the
-/// selected reader). All the selected reader's guarantees apply
-/// (fail-closed link validation, directed-only, an id space larger than
-/// `Ix` rejected with [`GraphMlError::IdSpaceExhausted`] before
-/// classification, payload construction via `make_payload`).
+/// selected reader). All the selected reader's guarantees apply on **every**
+/// path, including the cyclic one (MAJOR fix 2026-12-29: the cyclic branch
+/// previously returned its witness without calling the reader, so undeclared
+/// endpoints, self-loops, duplicate edges and invalid payloads could escape
+/// rejection). `parse_graphml` already rejects malformed XML, missing
+/// attributes, duplicate node ids, nested `<node>` and non-directed
+/// `edgedefault`; before classification this function additionally rejects
+/// edges referencing undeclared nodes ([`GraphMlError::UnknownEndpoint`]),
+/// self-loops and duplicate edges ([`GraphMlError::InvalidLink`]), and the id
+/// space larger than `Ix` ([`GraphMlError::IdSpaceExhausted`]). Payloads are
+/// validated by the selected reader on the graph branches and explicitly on
+/// the cyclic branch before the witness is returned
+/// ([`GraphMlError::InvalidPayload`]); `make_payload` is called exactly once
+/// per node on every path.
 #[cfg(feature = "graphml")]
 pub fn auto_from_graphml<N, E, Ix: IndexType>(
     xml: &str,
@@ -646,8 +701,11 @@ where
     E: Clone + Default,
 {
     let doc = parse_graphml::<Ix>(xml)?;
-    // Map string ids to sequential internal ids (declaration order);
-    // undeclared edge endpoints get fresh ids beyond the declared ones.
+    // Map string ids to sequential internal ids (declaration order).
+    // Undeclared edge endpoints are rejected upfront (reader guarantee, every
+    // path including the cyclic one) instead of being added on the fly for
+    // classification — previously they could escape `UnknownEndpoint` on the
+    // cyclic branch, which never calls the reader.
     let mut id_map: std::collections::HashMap<String, Ix> = std::collections::HashMap::new();
     let mut nodes: Vec<Ix> = Vec::with_capacity(doc.nodes.len());
     for (original_id, _) in &doc.nodes {
@@ -655,30 +713,37 @@ where
         id_map.insert(original_id.clone(), ix);
         nodes.push(ix);
     }
+    let mut link_set: std::collections::HashSet<(Ix, Ix)> = std::collections::HashSet::new();
     let mut links: Vec<(Ix, Ix)> = Vec::with_capacity(doc.edges.len());
     for (s, t) in &doc.edges {
-        let s_ix = match id_map.get(s) {
-            Some(&ix) => ix,
-            None => {
-                let ix = seq_index_to_ix(nodes.len(), doc.nodes.len())?;
-                nodes.push(ix);
-                id_map.insert(s.clone(), ix);
-                ix
-            }
+        let Some(&s_ix) = id_map.get(s) else {
+            return Err(GraphMlError::UnknownEndpoint(s.clone()));
         };
-        let t_ix = match id_map.get(t) {
-            Some(&ix) => ix,
-            None => {
-                let ix = seq_index_to_ix(nodes.len(), doc.nodes.len())?;
-                nodes.push(ix);
-                id_map.insert(t.clone(), ix);
-                ix
-            }
+        let Some(&t_ix) = id_map.get(t) else {
+            return Err(GraphMlError::UnknownEndpoint(t.clone()));
         };
+        if s_ix == t_ix {
+            return Err(GraphMlError::InvalidLink(LinkError::SelfLoop));
+        }
+        if !link_set.insert((s_ix, t_ix)) {
+            return Err(GraphMlError::InvalidLink(LinkError::AlreadyExists));
+        }
         links.push((s_ix, t_ix));
     }
     match crate::model::classify_structure(&nodes, &links) {
-        ConstraintClass::Cyclic { cycle } => Ok(AutoImport::Cyclic { cycle }),
+        ConstraintClass::Cyclic { cycle } => {
+            // The fail-closed reader is not called on this branch: validate
+            // the payload contract explicitly before returning the witness
+            // (same guarantee as the readers; `make_payload` is called once
+            // per node here, exactly as on the graph branches).
+            for (index, (original_id, label)) in doc.nodes.iter().enumerate() {
+                let ix = seq_index_to_ix(index, doc.nodes.len())?;
+                let payload = make_payload(ix, original_id, label);
+                crate::validation::check_fresh_payload(ix, &payload)
+                    .map_err(GraphMlError::InvalidPayload)?;
+            }
+            Ok(AutoImport::Cyclic { cycle })
+        }
         ConstraintClass::Multitree => Ok(AutoImport::Multitree(Graph::<
             crate::constraints::Multitree,
             N,

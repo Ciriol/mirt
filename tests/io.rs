@@ -274,6 +274,86 @@ fn auto_json_still_rejects_malformed_and_duplicates() {
     assert!(matches!(err, NodeLinkError::DuplicateNode(1)));
 }
 
+// ─── Cyclic inputs must not short-circuit validation (MAJOR fix) ──────────
+// The cyclic branch returns a witness without calling the fail-closed
+// reader; the reader's constraint-independent guarantees are now mirrored
+// upfront. Each test below pairs an explicit cycle (1 ↔ 2) with one
+// structural violation and asserts the structured error, not a witness.
+
+#[test]
+fn auto_json_cyclic_duplicate_nodes_rejected() {
+    let json = r#"{"nodes":[{"id":1},{"id":1},{"id":2}],
+        "links":[{"source":1,"target":2},{"source":2,"target":1}]}"#;
+    let err = auto_from_node_link_json::<Node, (), i64>(json, node).unwrap_err();
+    assert!(matches!(err, NodeLinkError::DuplicateNode(1)));
+}
+
+#[test]
+fn auto_json_cyclic_undeclared_endpoint_rejected() {
+    let json = r#"{"nodes":[{"id":1},{"id":2}],
+        "links":[{"source":1,"target":2},{"source":2,"target":1},{"source":2,"target":3}]}"#;
+    let err = auto_from_node_link_json::<Node, (), i64>(json, node).unwrap_err();
+    assert!(matches!(
+        err,
+        NodeLinkError::InvalidLink(LinkError::NodeNotFound(3))
+    ));
+}
+
+#[test]
+fn auto_json_cyclic_self_loop_rejected() {
+    let json = r#"{"nodes":[{"id":1},{"id":2}],
+        "links":[{"source":1,"target":2},{"source":2,"target":1},{"source":1,"target":1}]}"#;
+    let err = auto_from_node_link_json::<Node, (), i64>(json, node).unwrap_err();
+    assert!(matches!(
+        err,
+        NodeLinkError::InvalidLink(LinkError::SelfLoop)
+    ));
+}
+
+#[test]
+fn auto_json_cyclic_duplicate_link_rejected() {
+    let json = r#"{"nodes":[{"id":1},{"id":2}],
+        "links":[{"source":1,"target":2},{"source":2,"target":1},{"source":1,"target":2}]}"#;
+    let err = auto_from_node_link_json::<Node, (), i64>(json, node).unwrap_err();
+    assert!(matches!(
+        err,
+        NodeLinkError::InvalidLink(LinkError::AlreadyExists)
+    ));
+}
+
+#[test]
+fn auto_json_cyclic_invalid_payload_rejected() {
+    // make_payload reports an id different from the internal id → payload
+    // contract violated; the cyclic branch must reject it too (the reader
+    // is not called on that branch).
+    let json = r#"{"nodes":[{"id":1},{"id":2}],
+        "links":[{"source":1,"target":2},{"source":2,"target":1}]}"#;
+    let err =
+        auto_from_node_link_json::<Node, (), i64>(json, |id, label| Node::new(id + 1000, label))
+            .unwrap_err();
+    assert!(matches!(err, NodeLinkError::InvalidPayload(_)));
+}
+
+#[test]
+fn auto_json_cyclic_valid_still_witnesses_and_calls_payload_once() {
+    // Control: a valid cyclic input still returns the witness, and
+    // make_payload is called exactly once per node (no double call introduced
+    // by the upfront validation).
+    use std::cell::Cell;
+    let calls = Cell::new(0usize);
+    let json = r#"{"nodes":[{"id":1},{"id":2}],
+        "links":[{"source":1,"target":2},{"source":2,"target":1}]}"#;
+    let result = auto_from_node_link_json::<Node, (), i64>(json, |id, label| {
+        calls.set(calls.get() + 1);
+        node(id, label)
+    });
+    match result.expect("auto import") {
+        AutoImport::Cyclic { cycle } => assert_eq!(cycle.len(), 2),
+        other => panic!("expected Cyclic, got {other:?}"),
+    }
+    assert_eq!(calls.get(), 2, "make_payload must be called once per node");
+}
+
 // ─── Fully routed import: cyclic data -> petgraph (issue #7 complete) ───────
 
 #[cfg(feature = "petgraph-compat")]

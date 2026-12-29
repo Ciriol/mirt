@@ -873,6 +873,27 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   0.8112781244591328 depuis une liste de degrés entrants écrite à la main.
   Les tests unitaire étoile/chaîne sont symétriques et ne distinguaient pas
   degrés entrants/sortants — ils passent toujours.
+- *(io)* **`auto_from_node_link_json` / `auto_from_graphml` : la branche
+  cyclique court-circuitait la validation (MAJEUR)** — les deux importateurs
+  auto retournaient le témoin `AutoImport::Cyclic` sans appeler le lecteur
+  fail-closed, si bien que les garanties structurelles du lecteur échappaient
+  sur entrée cyclique : ids de nœuds dupliqués (node-link JSON ; la
+  classification déduplique), extrémités non déclarées (les deux formats ;
+  GraphML ajoutait des ids frais pour la classification), boucles sur soi,
+  liens/arêtes dupliqués et payloads invalides. La validation structurelle
+  s'effectue désormais **avant la classification** sur tous les chemins :
+  plage des ids, ids dupliqués, extrémités non déclarées, boucles sur soi et
+  liens/arêtes dupliqués sont rejetés avec les variantes d'erreur du lecteur ;
+  les payloads sont validés par le lecteur sur les branches graphe et
+  explicitement sur la branche cyclique avant le témoin (`make_payload` est
+  toujours appelé exactement une fois par nœud sur chaque chemin).
+  Changement de comportement : une entrée cyclique violant le contrat
+  structurel du lecteur renvoie désormais l'erreur structurée au lieu d'un
+  témoin. Tests : 6 cas cycliques invalides node-link JSON + 6 GraphML
+  (tous en échec sur le code pré-fix) plus des contrôles cycliques valides
+  épinglant le témoin et l'appel unique de `make_payload` par nœud. Les
+  importateurs `routed_*` sont inchangés (la tolérance de la branche
+  petgraph aux extrémités non déclarées est documentée).
 
 ### Documentation
 - *(model)* **Correction des affirmations « chemin unique ⇒ LCA unique »**
