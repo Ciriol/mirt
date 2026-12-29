@@ -116,3 +116,57 @@ fn probe_path_to_valid_chain_preserved() {
     assert_eq!(sp.path_to(1, 1), Some(vec![1]));
     assert_eq!(sp.path_to(1, 99), None);
 }
+
+/// Lot 20, constat P3 n°1 — `dilworth_matching` (chemin de `max_antichain`
+/// / `min_chain_cover`) ne doit pas paniquer sur un graphe incohérent avec
+/// descendant **pendant** : `descendant_ids` s'appuie sur
+/// `bfs_reachable_set` dont le contrat inclut les ids dangling dans le
+/// résultat, donc `pos[&d]` paniquait (« no entry found for key ») alors
+/// que `pos` ne contient que les ids réels du graphe. Atteignable depuis
+/// l'API publique via le bypass documenté `get_mut(1).add_child(99)` (ou
+/// une désérialisation non validée). Post-fix : les ids dangling sont
+/// ignorés (`filter_map(pos.get)`), même résultat que le graphe cohérent
+/// 1→2 : antichaîne `[2]`, couverture `[[1, 2]]`.
+#[test]
+fn probe_dilworth_dangling_descendant_never_panics() {
+    let mut g: Graph = Graph::new();
+    g.add_node(Node::new(1, "a"));
+    g.add_node(Node::new(2, "b"));
+    g.link(1, 2).unwrap();
+    {
+        let n1 = g.get_mut(1).expect("nœud 1 présent");
+        n1.add_child(99); // enfant pendant : dans descendant_ids, absent de pos
+    }
+    let result = catch_unwind(std::panic::AssertUnwindSafe(|| {
+        (g.max_antichain(), g.min_chain_cover())
+    }));
+    match result {
+        Ok((a, cover)) => {
+            assert_eq!(
+                a,
+                vec![2],
+                "PROBE lot20: ids pendants ignorés → antichaîne [2], obtenu {a:?}"
+            );
+            assert_eq!(
+                cover,
+                vec![vec![1, 2]],
+                "PROBE lot20: ids pendants ignorés → couverture [[1, 2]], obtenue {cover:?}"
+            );
+        }
+        Err(_) => panic!(
+            "PROBE lot20: max_antichain/min_chain_cover a paniqué (pos[&d] sur id dangling) au lieu d'ignorer l'id"
+        ),
+    }
+}
+
+/// Préservation lot 20 — graphe cohérent 1→2 (aucun id pendant) : le
+/// résultat Dilworth est inchangé par le fix.
+#[test]
+fn probe_dilworth_coherent_graph_preserved() {
+    let mut g: Graph = Graph::new();
+    g.add_node(Node::new(1, "a"));
+    g.add_node(Node::new(2, "b"));
+    g.link(1, 2).unwrap();
+    assert_eq!(g.max_antichain(), vec![2]);
+    assert_eq!(g.min_chain_cover(), vec![vec![1, 2]]);
+}

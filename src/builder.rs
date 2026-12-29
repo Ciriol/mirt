@@ -114,21 +114,26 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> GraphBuilder<C, N, E, Ix
     /// # Errors
     /// [`BuildError::DuplicateNodeId`] if the id was already declared, or
     /// [`BuildError::Validation`] with the operation index if the payload
-    /// carries pre-filled adjacency.
+    /// carries pre-filled adjacency. Rejection is **atomic**: on error the
+    /// builder is left unchanged — nothing is journaled and the id is not
+    /// marked as seen, so it can be declared again afterwards.
     pub fn add_node(&mut self, node: N) -> Result<&mut Self, BuildError<Ix>> {
         let id = node.id();
-        if !self.seen_ids.insert(id) {
-            return Err(BuildError::DuplicateNodeId {
-                index: self.ops.len(),
-                id,
-            });
-        }
+        // Validate the payload before touching `seen_ids`, so that a rejected
+        // declaration does not consume the id (the invariant « `seen_ids`
+        // mirrors the journaled `AddNode` ops » stays exact on error paths).
         crate::validation::check_fresh_payload(id, &node).map_err(|source| {
             BuildError::Validation {
                 index: Some(self.ops.len()),
                 source,
             }
         })?;
+        if !self.seen_ids.insert(id) {
+            return Err(BuildError::DuplicateNodeId {
+                index: self.ops.len(),
+                id,
+            });
+        }
         self.ops.push(BuildOp::AddNode(node));
         Ok(self)
     }

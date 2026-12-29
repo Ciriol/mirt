@@ -7,7 +7,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use mirt_core::{
-    BuildError, BuildOp, Dag, DateRooted, Graph, GraphBuilder, Multitree, Node, ValidationError,
+    BuildError, BuildOp, Dag, DateRooted, Graph, GraphBuilder, Multitree, Node, NodeData,
+    ValidationError,
 };
 
 fn dag_builder(ids: &[i64]) -> GraphBuilder<Dag> {
@@ -209,4 +210,100 @@ fn builder_agrees_with_link_by_link_on_random_sequences() {
             assert!(g.check_invariants().is_empty());
         }
     }
+}
+
+/// Payload with pre-filled adjacency: only constructible through a custom
+/// `NodeData` impl (the adjacency fields of `Node` are private) — exactly
+/// what `check_fresh_payload` rejects at declaration time.
+#[derive(Clone, Debug, PartialEq)]
+struct Smuggled {
+    id: i64,
+    children: Vec<i64>,
+}
+
+impl NodeData<i64> for Smuggled {
+    fn id(&self) -> i64 {
+        self.id
+    }
+    fn set_id(&mut self, id: i64) {
+        self.id = id;
+    }
+    fn parents(&self) -> &[i64] {
+        &[]
+    }
+    fn children(&self) -> &[i64] {
+        &self.children
+    }
+    fn add_parent(&mut self, _id: i64) {}
+    fn add_child(&mut self, id: i64) {
+        self.children.push(id);
+    }
+    fn remove_parent(&mut self, _id: i64) {}
+    fn remove_child(&mut self, id: i64) {
+        self.children.retain(|&c| c != id);
+    }
+    fn clear_links(&mut self) {
+        self.children.clear();
+    }
+}
+
+/// Lot 20, constat P3 n°2 — non-atomicité de `GraphBuilder::add_node` :
+/// `seen_ids.insert` avait lieu **avant** `check_fresh_payload` et l'id
+/// n'était pas retiré sur le chemin d'erreur, donc après un rejet le
+/// builder refusait à tort toute déclaration ultérieure du même id
+/// (`DuplicateNodeId` sur un id jamais journalisé). Le rejet doit être
+/// atomique : état du builder inchangé, id redevenable.
+#[test]
+fn add_node_rejected_payload_does_not_consume_the_id() {
+    let mut b: GraphBuilder<Dag, Smuggled> = GraphBuilder::new();
+    let err = match b.add_node(Smuggled {
+        id: 1,
+        children: vec![2],
+    }) {
+        Err(e) => e,
+        Ok(_) => panic!("un payload avec adjacency pré-remplie doit être rejeté"),
+    };
+    assert!(
+        matches!(
+            err,
+            BuildError::Validation {
+                source: ValidationError::UnexpectedAdjacency { id: 1 },
+                ..
+            }
+        ),
+        "erreur attendue UnexpectedAdjacency{{id:1}}, obtenu {err:?}"
+    );
+    assert!(b.is_empty(), "aucune opération journalisée après rejet");
+
+    // Comportement fautif avant fix : DuplicateNodeId { index: 0, id: 1 }
+    // ici, l'id 1 n'ayant jamais été journalisé.
+    {
+        let res = b.add_node(Smuggled {
+            id: 1,
+            children: Vec::new(),
+        });
+        assert!(
+            res.is_ok(),
+            "l'id rejeté ne doit pas être consommé : le ré-ajout doit réussir, obtenu {:?}",
+            res.err()
+        );
+    }
+    assert_eq!(b.len(), 1, "une seule opération journalisée");
+
+    // Le fail-fast sur doublon reste actif après un ajout accepté.
+    let err = match b.add_node(Smuggled {
+        id: 1,
+        children: Vec::new(),
+    }) {
+        Err(e) => e,
+        Ok(_) => panic!("un doublon d'id doit être refusé"),
+    };
+    assert!(
+        matches!(err, BuildError::DuplicateNodeId { index: 1, id: 1 }),
+        "doublon attendu, obtenu {err:?}"
+    );
+
+    let g = b.build().unwrap();
+    assert_eq!(g.all_ids(), vec![1]);
+    assert_eq!(g.validate_global(), Ok(()));
 }

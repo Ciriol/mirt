@@ -1260,6 +1260,21 @@ fn max_antichain_on_random_multitrees() {
     }
 }
 
+#[test]
+fn max_antichain_ignores_dangling_descendants() {
+    // Incoherent graph built through the documented `get_mut` bypass (same
+    // way as hand edits / unvalidated imports): node 1 has a dangling child
+    // 99. `descendant_ids` includes dangling ids; Dilworth must not panic and
+    // must ignore them — same result as the coherent graph 1 -> 2.
+    let mut g = dag_with(&[(1, 2)], 2);
+    g.get_mut(1).unwrap().add_child(99);
+    let coherent = dag_with(&[(1, 2)], 2);
+    assert_eq!(g.max_antichain(), coherent.max_antichain());
+    assert_eq!(g.min_chain_cover(), coherent.min_chain_cover());
+    assert_eq!(g.max_antichain(), vec![2]);
+    assert_eq!(g.min_chain_cover(), vec![vec![1, 2]]);
+}
+
 // ─── Set operations (group A7 follow-up): intersection & difference ─────────
 
 #[test]

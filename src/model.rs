@@ -1032,6 +1032,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// id order, so the matching (and hence the outputs of
     /// [`Graph::max_antichain`] / [`Graph::min_chain_cover`]) is stable
     /// across runs.
+    ///
+    /// On an incoherent graph (dangling adjacency, e.g. via the
+    /// [`Graph::get_mut`] bypass or unvalidated deserialization —
+    /// `descendant_ids` includes dangling ids), those dangling ids are
+    /// **ignored** rather than causing a panic: the result is the same as
+    /// on the coherent subgraph.
     #[allow(clippy::type_complexity)]
     fn dilworth_matching(
         &self,
@@ -1049,9 +1055,16 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
 
         // Comparability relation: comp[i] = positions of the strict
         // descendants of ids[i], ascending (deterministic neighbour order).
+        // Dangling descendant ids (incoherent graph) are skipped, as for
+        // dangling parents everywhere else: `descendant_ids` includes them,
+        // `pos` does not — index with `get`, never `pos[&d]`.
         let mut comp: Vec<Vec<usize>> = Vec::with_capacity(n);
         for &id in &ids {
-            let mut d: Vec<usize> = self.descendant_ids(id).iter().map(|&d| pos[&d]).collect();
+            let mut d: Vec<usize> = self
+                .descendant_ids(id)
+                .iter()
+                .filter_map(|&d| pos.get(&d).copied())
+                .collect();
             d.sort_unstable();
             comp.push(d);
         }
@@ -1103,6 +1116,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// reachability. Returns the node ids sorted ascending (deterministic
     /// across runs).
     ///
+    /// Dangling adjacency references (incoherent graph — [`Graph::get_mut`]
+    /// bypass or unvalidated deserialization) are ignored, never a panic:
+    /// the result equals the one on the coherent subgraph.
+    ///
     /// Complexity: `O(n·(n+e))` for the transitive closure (one BFS per
     /// node) plus `O(n·m_c)` for the matching, where `m_c` is the number
     /// of comparable pairs — fine for small to medium graphs; the
@@ -1131,6 +1148,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Each returned chain is a list of node ids ordered by reachability
     /// (each node is a strict ancestor of the next); chains are ordered
     /// by their first element (deterministic across runs).
+    ///
+    /// Dangling adjacency references (incoherent graph — [`Graph::get_mut`]
+    /// bypass or unvalidated deserialization) are ignored, never a panic:
+    /// the result equals the one on the coherent subgraph.
     ///
     /// Complexity: same as [`Graph::max_antichain`] (shared computation).
     #[must_use]
