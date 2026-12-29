@@ -183,6 +183,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mechanical getter / trait-mutator rewrites, semantics preserved).
 
 ### Fixed
+- *(model)* **fresh-id collision in `meld` / `duplicate_subtree` — silent
+  node loss fixed** (backlog note 119, finding F8, proven by phase-0
+  probes): fresh ids were computed through `to_usize`/`from_usize` —
+  `to_usize` **wraps** negative ids (`-1i64 as usize` = `usize::MAX`) and
+  `from_usize` **saturates** at the type's max, so (a) with any negative id
+  present, every fresh id collapsed to the same `Ix::MAX` value, and (b)
+  with `max_id == Ix::MAX` (even with strictly positive ids), `max + 1`
+  saturated back onto the existing max id. The raw node insertion being an
+  unconditional `HashMap::insert`, a colliding fresh id **silently replaced
+  the existing node**: data loss with `Ok(())` returned (payloads
+  overwritten, nodes dropped), `SelfLoop` when a remapped link fell onto
+  itself, or an « add with overflow » panic in debug for
+  `duplicate_subtree`. Fresh ids are now allocated in the **Ix space**
+  (max over `Ix: Ord`, then ascending successors), strictly above every id
+  present — the documented « max id + 1, … » contract and the D2
+  ascending-order assignment are unchanged for all previously-working
+  inputs. When no id above the maximum exists (`max == Ix::MAX`) or can be
+  computed (max ≥ 0 not representable as `usize`, exotic 32-bit targets),
+  the operation fails closed with the new `LinkError::IdSpaceExhausted {
+  max_id }` variant (additive on the `#[non_exhaustive]` enum) and the
+  graph is left unchanged. Phase-0 probes: `tests/p0_meld_fresh_ids.rs` —
+  7/7 failed on the unfixed code (4× silent `Ok` with node/payload loss,
+  1× debug overflow panic, 2× `SelfLoop`), 8/8 green after the fix (incl.
+  1 preservation probe passing before and after). `duplicate_subtree` had
+  the same defect class and is fixed in the same MR (scope extension, as
+  `random_dag` was in MR-3).
 - *(shortest_path, model, community)* **deterministic witnesses and sums**
   (backlog note 119, findings D1+D2+D3): three results depended on the
   randomized HashMap iteration order. `dag_longest_path` /

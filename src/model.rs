@@ -277,6 +277,19 @@ pub enum LinkError<Ix: IndexType = i64> {
         /// Link destination (in the source graph's id space).
         destination: Ix,
     },
+    /// No fresh id can be allocated above the current maximum id.
+    /// Returned by [`Graph::meld`] and [`Graph::duplicate_subtree`] when a
+    /// fresh id is required but the id space is exhausted: the maximum id
+    /// present equals the type's maximum, or is not representable as
+    /// `usize` on this platform (exotic 32-bit targets with `i64`/`u64`
+    /// ids). Fail-closed: the operation is refused and the graph is left
+    /// unchanged (F8, vault note 119 — previously the fresh id collided
+    /// with an existing id and silently replaced its node).
+    #[error("{}", format!("no fresh id available above max id {}", .max_id))]
+    IdSpaceExhausted {
+        /// The maximum id present in the graph(s) at the time of the call.
+        max_id: Ix,
+    },
 }
 
 /// Error returned by [`Graph::all_topological_sorts`] when the enumeration
@@ -2920,6 +2933,78 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     }
 }
 
+/// Allocate `count` fresh node ids, all **strictly above** every id in
+/// `taken`, in ascending order (F8, vault note 119).
+///
+/// The allocation is computed in the **Ix space** (max over `Ix: Ord`, then
+/// successors), not through `to_usize` alone: `to_usize` wraps negative ids
+/// (`-1i64 as usize` is `usize::MAX`) and `from_usize` saturates at the
+/// type's max, so a `usize`-space maximum makes every fresh id collide with
+/// an existing one — and the raw node insertion being an unconditional
+/// `HashMap::insert`, the collision silently **replaces** the existing node
+/// (data loss with `Ok` returned, or a `SelfLoop` when a link is remapped
+/// onto itself).
+///
+/// Returns [`LinkError::IdSpaceExhausted`] when no id above the current
+/// maximum exists (`max == Ix::MAX`) or can be computed (max ≥ 0 not
+/// representable as `usize` — exotic 32-bit targets with `i64`/`u64` ids).
+///
+/// Relies on the documented [`IndexType::from_usize`] contract (saturating
+/// at the type's max): `from_usize(usize::MAX)` is the type's maximum and
+/// `from_usize(0)` is zero.
+fn allocate_fresh_ids<Ix: IndexType>(
+    taken: &HashSet<Ix>,
+    count: usize,
+) -> Result<Vec<Ix>, LinkError<Ix>> {
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let zero = Ix::from_usize(0);
+    let ix_max = Ix::from_usize(usize::MAX);
+    // Starting point of the monotone scan, in usize space.
+    let mut k: usize = match taken.iter().max().copied() {
+        None => 0,
+        Some(m) if m == ix_max => {
+            return Err(LinkError::IdSpaceExhausted { max_id: m });
+        }
+        // All taken ids are negative: zero is above every one of them.
+        Some(m) if m < zero => 0,
+        Some(m) => {
+            if !m.is_representable_as_index() {
+                // m ≥ 0 but not representable as usize (32-bit targets with
+                // i64/u64 ids): from_usize cannot produce an id above m.
+                return Err(LinkError::IdSpaceExhausted { max_id: m });
+            }
+            // m != ix_max and representable → to_usize(m) < usize::MAX.
+            m.to_usize() + 1
+        }
+    };
+    let mut out: Vec<Ix> = Vec::with_capacity(count);
+    while out.len() < count {
+        let cand = Ix::from_usize(k);
+        if taken.contains(&cand) || out.contains(&cand) {
+            if cand == ix_max {
+                // from_usize saturates: every further k yields ix_max,
+                // already taken → exhausted.
+                return Err(LinkError::IdSpaceExhausted { max_id: ix_max });
+            }
+        } else {
+            out.push(cand);
+        }
+        match k.checked_add(1) {
+            Some(nk) => k = nk,
+            None => {
+                // k == usize::MAX was the last representable step.
+                if out.len() < count {
+                    return Err(LinkError::IdSpaceExhausted { max_id: ix_max });
+                }
+                break;
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Domain-specific operations available when the payload is the task [`Node`]
 /// (completion status, backpropagation, name-based sorting, subtree
 /// duplication, meld).
@@ -2929,6 +3014,10 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
     /// (max id + 1, ...), keeps names/aliases but not completion state (a copied
     /// task starts incomplete). The graft link is validated like any other
     /// (`validate_new_link`): cycle/diamond errors are returned unchanged.
+    /// Fresh ids are allocated in the Ix space, strictly above every id of
+    /// `self` (F8, note 119); when no such id exists (maximum id == `Ix::MAX`)
+    /// the operation fails with [`LinkError::IdSpaceExhausted`] and `self` is
+    /// left unchanged.
     ///
     /// Internal links of the copy keep their **original weights**, read from
     /// `self` (not from an induced subgraph): a link without a weight entry
@@ -2979,19 +3068,22 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
             }
         }
 
-        let mut id_map: HashMap<Ix, Ix> = HashMap::new();
-        let first_new = Ix::from_usize(
-            self.nodes
-                .keys()
-                .copied()
-                .map(|k| k.to_usize())
-                .max()
-                .unwrap_or(0)
-                + 1,
-        );
-        for (k, old) in member_ids.iter().enumerate() {
-            let new_id = Ix::from_usize(first_new.to_usize() + k);
-            id_map.insert(*old, new_id);
+        let mut id_map: HashMap<Ix, Ix> = HashMap::with_capacity(member_ids.len());
+        // Fresh ids for the copy (F8, vault note 119): allocated in the
+        // **Ix space**, strictly above every id of `self`, assigned in the
+        // sorted member order (as before) — previously computed via
+        // `to_usize` (wraps negative ids, and `max + 1` could overflow) +
+        // `from_usize` (saturates), which made fresh ids collide and
+        // silently replace existing nodes. Fail-closed:
+        // `IdSpaceExhausted` leaves `self` unchanged.
+        let taken: HashSet<Ix> = self.nodes.keys().copied().collect();
+        let fresh_ids = allocate_fresh_ids(&taken, member_ids.len())?;
+        for (i, &old) in member_ids.iter().enumerate() {
+            let Some(&new) = fresh_ids.get(i) else {
+                // unreachable: allocate_fresh_ids returns exactly count ids
+                return Err(LinkError::IdSpaceExhausted { max_id: old });
+            };
+            id_map.insert(old, new);
         }
         // The copy gets fresh ids, so the graft link cannot create a cycle or a
         // diamond; only check that the parent exists (final link() validates).
@@ -3054,7 +3146,11 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
     /// before the transaction starts, so the first reported error is
     /// deterministic. Fresh ids on conflict are assigned in **ascending
     /// original-id order** of `other`'s nodes, so the merged graph is
-    /// deterministic across processes (D2, MR-5).
+    /// deterministic across processes (D2, MR-5). Fresh ids are allocated in
+    /// the Ix space, strictly above every id present in either graph (F8,
+    /// note 119); when no such id exists (maximum id == `Ix::MAX`) the
+    /// operation fails with [`LinkError::IdSpaceExhausted`] and `self` is
+    /// left unchanged.
     /// Ref: Demaine et al., "Confluently Persistent Tries" (meld operation),
     /// here constrained to keep the no-diamond property.
     pub fn meld(&mut self, other: &Graph<C, Node<Ix>, E, Ix>) -> Result<(), LinkError<Ix>>
@@ -3089,59 +3185,68 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
             links.push((a, b, w.clone()));
         }
 
+        // Fresh ids on conflict (F8, vault note 119): allocated upfront in
+        // the **Ix space**, strictly above every id present in either graph,
+        // so they can never collide with a kept id — previously computed via
+        // `to_usize` (wraps negative ids) + `from_usize` (saturates), which
+        // made fresh ids collide and silently replace existing nodes.
+        // Fail-closed: `IdSpaceExhausted` is returned before any mutation.
+        let taken: HashSet<Ix> = self
+            .nodes()
+            .keys()
+            .chain(other.nodes().keys())
+            .copied()
+            .collect();
+        // Conflicts = ids of `other` already present in `self`. Detected
+        // against `self` (not the evolving transaction): fresh ids are
+        // strictly above every id of either graph, so a node of `other`
+        // added earlier in the loop can never make a later id conflict.
+        let conflicts: Vec<Ix> = other
+            .all_ids()
+            .iter()
+            .copied()
+            .filter(|id| self.nodes().contains_key(id))
+            .collect();
+        let fresh_ids = allocate_fresh_ids(&taken, conflicts.len())?;
+        // Full id map upfront: kept ids map to themselves, conflicting ids
+        // to their fresh id, assigned in **ascending original-id order**
+        // (`all_ids` is sorted) so the merged graph is deterministic across
+        // processes (D2, MR-5).
+        let mut id_map: HashMap<Ix, Ix> = HashMap::with_capacity(other.nodes().len());
+        for &id in other.all_ids().iter() {
+            id_map.insert(id, id);
+        }
+        for (i, &old) in conflicts.iter().enumerate() {
+            let Some(&new) = fresh_ids.get(i) else {
+                // unreachable: allocate_fresh_ids returns exactly count ids
+                return Err(LinkError::IdSpaceExhausted { max_id: old });
+            };
+            id_map.insert(old, new);
+        }
+
         // Clone-on-write via the transaction MVP (phase 3): identical
         // behaviour to the previous hand-rolled clone — atomic on any link
         // error — now expressed through GraphTransaction.
         let mut tx = self.transaction();
-        let mut id_map: HashMap<Ix, Ix> = HashMap::new();
-        // Fresh ids start above every id present in either graph, so they
-        // can never collide with a kept id.
-        let mut next_fresh = tx
-            .graph()
-            .nodes()
-            .keys()
-            .chain(other.nodes().keys())
-            .map(|k| k.to_usize())
-            .max()
-            .map_or(0, |m| m.saturating_add(1));
         // Iterate `other`'s nodes in **ascending id order** (`all_ids` is
-        // sorted): when several nodes conflict, fresh ids are assigned in a
-        // deterministic order (D2, MR-5 — previously the randomized HashMap
-        // iteration order of `other.nodes()` decided which conflicting node
-        // got which fresh id, so the merged graph varied across processes).
+        // sorted); each node is added under its mapped id with its payload
+        // preserved (documented behavior).
         for &id in other.all_ids().iter() {
             let Some(n) = other.nodes().get(&id) else {
                 continue; // unreachable: all_ids lists exactly the node keys
             };
-            let new_id = if tx.graph().nodes().contains_key(&id) {
-                // Conflict: the node of `other` is added with a fresh id
-                // (documented behavior) and its payload is preserved.
-                let nid = Ix::from_usize(next_fresh);
-                next_fresh = next_fresh.saturating_add(1);
-                tx.add_node_raw(Node::<Ix> {
-                    id: nid,
-                    name: n.name.clone(),
-                    alias: n.alias.clone(),
-                    created: n.created,
-                    completed: n.completed,
-                    parents: Vec::new(),
-                    children: Vec::new(),
-                });
-                nid
-            } else {
-                // No conflict: the node keeps its id.
-                tx.add_node_raw(Node::<Ix> {
-                    id,
-                    name: n.name.clone(),
-                    alias: n.alias.clone(),
-                    created: n.created,
-                    completed: n.completed,
-                    parents: Vec::new(),
-                    children: Vec::new(),
-                });
-                id
+            let Some(&new_id) = id_map.get(&id) else {
+                continue; // unreachable: id_map covers exactly all_ids
             };
-            id_map.insert(id, new_id);
+            tx.add_node_raw(Node::<Ix> {
+                id: new_id,
+                name: n.name.clone(),
+                alias: n.alias.clone(),
+                created: n.created,
+                completed: n.completed,
+                parents: Vec::new(),
+                children: Vec::new(),
+            });
         }
         for (a, b, w) in links {
             // get(), not indexing: a dangling endpoint id in `other`
