@@ -101,6 +101,20 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   `tests/generic_payload.rs` (`payload_node_wrapper_end_to_end`).
 
 ### Modifié
+- *(model)* **MR-6c (note 119 G3) : boucles de rebuild de sous-graphe
+  mutualisées** — la boucle de copie de nœuds byte-for-byte identique de
+  `filter`/`try_filter` et `transitive_reduction`/`try_transitive_reduction`
+  est désormais partagée via les helpers privés `copy_nodes_into` /
+  `copy_all_nodes_into`, et le check de redondance de la réduction
+  transitive via `edge_is_redundant`. Les boucles de re-liaison restent
+  volontairement inline (commenté à chaque site d'appel) : elles diffèrent
+  par l'ordre d'itération (HashMap vs trié, pour un premier témoin d'erreur
+  déterministe) et par la politique d'erreur/poids (ignorée + repli
+  `E::default()` vs fail-closed `MissingWeight`). Comportement inchangé ;
+  nouveau test de non-régression
+  `edge_is_redundant_diamond_and_missing_origin`. Les boucles de rebuild de
+  `union`/`intersection`/`difference` sont hors périmètre de cette MR
+  (suite ultérieure).
 - *(ci)* **Matrice de tests à features cochées** — nouveau job
   `test / checked features` qui exécute `cargo test` + examples avec
   `dates,node-link-json,graphml,petgraph-compat` **sans** `unchecked` :

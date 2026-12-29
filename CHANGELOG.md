@@ -95,6 +95,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/generic_payload.rs` (`payload_node_wrapper_end_to_end`).
 
 ### Changed
+- *(model)* **MR-6c (note 119 G3): sub-graph rebuild loops mutualized** —
+  the byte-for-byte identical node-copy loop of `filter`/`try_filter` and
+  `transitive_reduction`/`try_transitive_reduction` is now shared through
+  the private helpers `copy_nodes_into`/`copy_all_nodes_into`, and the
+  transitive-reduction redundancy check through `edge_is_redundant`. The
+  re-link loops intentionally stay inline (documented at each call site):
+  they differ in iteration order (HashMap vs sorted, for a deterministic
+  first-error witness) and in error/weight policy (ignore + `E::default()`
+  fallback vs fail-closed `MissingWeight`). Behavior unchanged; new
+  regression test `edge_is_redundant_diamond_and_missing_origin`.
+  The `union`/`intersection`/`difference` rebuild loops are out of this
+  MR's scope (follow-up).
 - *(ci)* **Checked-feature test matrix** — new `test / checked features`
   job runs `cargo test` + examples with
   `dates,node-link-json,graphml,petgraph-compat` **without** `unchecked`:

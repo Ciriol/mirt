@@ -1446,6 +1446,64 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         self.filter(|n| sub.contains(&n.id()))
     }
 
+    // MR-6c (note 119 G3): mutualized helpers shared by the four
+    // sub-graph rebuild functions (`filter`, `try_filter`,
+    // `transitive_reduction`, `try_transitive_reduction`). Only the loops
+    // that were byte-for-byte identical are mutualized here; the re-link
+    // loops stay inline at each call site (a comment there says why):
+    // they differ in iteration order (HashMap vs sorted, for a
+    // deterministic first-error witness) and in error/weight policy
+    // (ignore + `E::default()` fallback vs fail-closed `MissingWeight`).
+    //
+    // Private to this module: all four callers live in `model.rs` (unlike
+    // the MR-6a/6b traversal helpers, which are shared with `centrality`).
+
+    /// Copies the nodes satisfying `pred` into `out`, with links cleared.
+    ///
+    /// Byte-for-byte the node-copy loop `filter`/`try_filter` historically
+    /// ran inline; the transitive-reduction pair uses
+    /// [`Graph::copy_all_nodes_into`] (predicate constantly true).
+    fn copy_nodes_into(&self, out: &mut Self, pred: impl Fn(&N) -> bool)
+    where
+        N: Clone,
+    {
+        for n in self.nodes.values() {
+            if pred(n) {
+                let mut copy = n.clone();
+                copy.clear_links();
+                out.add_node(copy);
+            }
+        }
+    }
+
+    /// Copies ALL nodes into `out`, with links cleared (predicate
+    /// constantly true) — the historical inline loop of the
+    /// transitive-reduction pair.
+    fn copy_all_nodes_into(&self, out: &mut Self)
+    where
+        N: Clone,
+    {
+        self.copy_nodes_into(out, |_| true);
+    }
+
+    /// Redundancy check of the transitive-reduction pair: edge
+    /// `origin -> child` is redundant iff another child `w` of `origin`
+    /// reaches `child` (early-exit BFS reachability, polynomial on any
+    /// input — see the `transitive_reduction` rustdoc).
+    ///
+    /// Byte-for-byte the check both variants historically ran inline. A
+    /// missing origin cannot make an edge redundant (callers iterate over
+    /// existing nodes); returning false keeps the edge so the fail-closed
+    /// variant reports the incoherence instead of panicking here.
+    fn edge_is_redundant(&self, origin: Ix, child: Ix) -> bool {
+        let Some(n) = self.get(origin) else {
+            return false;
+        };
+        n.children()
+            .iter()
+            .any(|&w| w != child && self.reachable(w, child))
+    }
+
     /// Sub-multitree induced by a node predicate: keeps the nodes for which
     /// `pred` holds and the links whose both endpoints are kept (edge weights
     /// are preserved).
@@ -1465,13 +1523,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         E: Clone + Default,
     {
         let mut out = Graph::new();
-        for n in self.nodes.values() {
-            if pred(n) {
-                let mut copy = n.clone();
-                copy.clear_links();
-                out.add_node(copy);
-            }
-        }
+        // MR-6c (note 119 G3): node-copy loop mutualized into
+        // `copy_nodes_into` (byte-for-byte identical in the four rebuild
+        // functions). The re-link loop below stays inline on purpose:
+        // unsorted HashMap order, `let _ =` error ignoring and the
+        // `E::default()` fallback on a missing weight entry are the
+        // infallible contract — `try_filter` re-links in sorted order and
+        // fails closed with `MissingWeight`.
+        self.copy_nodes_into(&mut out, pred);
         for (&id, n) in &self.nodes {
             if !out.nodes.contains_key(&id) {
                 continue;
@@ -1507,13 +1566,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         E: Clone + Default,
     {
         let mut out = Graph::new();
-        for n in self.nodes.values() {
-            if pred(n) {
-                let mut copy = n.clone();
-                copy.clear_links();
-                out.add_node(copy);
-            }
-        }
+        // MR-6c (note 119 G3): node-copy loop mutualized into
+        // `copy_nodes_into` (see `filter`). The re-link loop below stays
+        // inline on purpose: sorted ids/children give a deterministic
+        // first-error witness and `?` / `MissingWeight` are the fail-closed
+        // contract — `filter` ignores errors and defaults missing weights.
+        self.copy_nodes_into(&mut out, pred);
         let mut ids: Vec<Ix> = self.nodes.keys().copied().collect();
         ids.sort_unstable();
         for id in ids {
@@ -2030,17 +2088,20 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         E: Clone + Default,
     {
         let mut out = Graph::new();
-        for n in self.nodes.values() {
-            let mut copy = n.clone();
-            copy.clear_links();
-            out.add_node(copy);
-        }
+        // MR-6c (note 119 G3): node-copy loop mutualized into
+        // `copy_all_nodes_into` and the redundancy check into
+        // `edge_is_redundant` (byte-for-byte identical in both variants).
+        // The re-link loop stays inline on purpose: unsorted order,
+        // `let _ =` error ignoring and the `E::default()` fallback on a
+        // missing weight entry are the infallible contract —
+        // `try_transitive_reduction` re-links in sorted order and fails
+        // closed with `MissingWeight`.
+        self.copy_all_nodes_into(&mut out);
         for (&id, n) in &self.nodes {
             for &c in n.children() {
                 // keep edge id->c only if no other path id->...->c exists,
                 // i.e. no other child w of id reaches c
-                let redundant = n.children().iter().any(|&w| w != c && self.reachable(w, c));
-                if !redundant {
+                if !self.edge_is_redundant(id, c) {
                     if let Some(w) = self.weights.get(&(id, c)) {
                         let _ = out.link_weighted(id, c, w.clone());
                     } else {
@@ -2070,11 +2131,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         E: Clone + Default,
     {
         let mut out = Graph::new();
-        for n in self.nodes.values() {
-            let mut copy = n.clone();
-            copy.clear_links();
-            out.add_node(copy);
-        }
+        // MR-6c (note 119 G3): node-copy loop mutualized into
+        // `copy_all_nodes_into` and the redundancy check into
+        // `edge_is_redundant` (see `transitive_reduction`). The re-link
+        // loop stays inline on purpose: sorted ids/children give a
+        // deterministic first-error witness and `?` / `MissingWeight` are
+        // the fail-closed contract.
+        self.copy_all_nodes_into(&mut out);
         let mut ids: Vec<Ix> = self.nodes.keys().copied().collect();
         ids.sort_unstable();
         for id in ids {
@@ -2084,8 +2147,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             for c in children {
                 // keep edge id->c only if no other path id->...->c exists,
                 // i.e. no other child w of id reaches c
-                let redundant = n.children().iter().any(|&w| w != c && self.reachable(w, c));
-                if redundant {
+                if self.edge_is_redundant(id, c) {
                     continue;
                 }
                 match self.weights.get(&(id, c)) {
@@ -4422,6 +4484,26 @@ mod lot_b_regression_tests {
         nodes.insert(3, node(3, vec![1, 2], vec![]));
         let g = graph(nodes);
         assert_eq!(g.topological_order(), vec![1, 2, 3]);
+    }
+
+    /// MR-6c (note 119 G3): the mutualized redundancy check
+    /// (`edge_is_redundant`) keeps its historical semantics — in the
+    /// diamond 1->2, 1->3, 2->4, 3->4, 1->4 the edge 1->4 is redundant
+    /// (child 2 reaches 4) while 1->2 is not; a missing origin cannot make
+    /// an edge redundant (defensive branch: callers iterate over existing
+    /// nodes, and false keeps the edge so the fail-closed variant reports
+    /// the incoherence instead of panicking here).
+    #[test]
+    fn edge_is_redundant_diamond_and_missing_origin() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2, 3, 4]));
+        nodes.insert(2, node(2, vec![1], vec![4]));
+        nodes.insert(3, node(3, vec![1], vec![4]));
+        nodes.insert(4, node(4, vec![1, 2, 3], vec![]));
+        let g = graph(nodes);
+        assert!(g.edge_is_redundant(1, 4));
+        assert!(!g.edge_is_redundant(1, 2));
+        assert!(!g.edge_is_redundant(99, 4));
     }
 
     /// Alert #2: generations must terminate on a cyclic graph and must not
