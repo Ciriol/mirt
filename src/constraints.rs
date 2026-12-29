@@ -45,8 +45,8 @@ pub trait Constraints: Sized + 'static {
     ///
     /// # Errors
     ///
-    /// The first violated constraint as a [`LinkError`] (`Cycle`, `Diamond`,
-    /// `CannotUnrootDateNode`, …, depending on the set).
+    /// The first violated constraint as a [`LinkError`] (`SelfLoop`, `Cycle`,
+    /// `Diamond`, `CannotUnrootDateNode`, …, depending on the set).
     fn check_link<G: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
         g: &Graph<G, N, E, Ix>,
         origin: Ix,
@@ -85,6 +85,11 @@ pub trait GlobalConstraints: Constraints {
 /// Strict multitree constraints (default): no self-loops, no cycles, no
 /// diamonds. Purely structural — date nodes are *not* special here.
 ///
+/// The self-loop rule is enforced by the API guards
+/// ([`Graph::validate_new_link`], [`Graph::link_weighted`]) *and*, as
+/// defense-in-depth, by [`Constraints::check_link`] itself, so a direct
+/// call to the trait on `origin == dest` is rejected too.
+///
 /// Trees and forests are special cases: a **tree** is a connected
 /// `Multitree` with a single root and at most one parent per node; a
 /// **forest** is a `Multitree` whose connected components are trees.
@@ -100,13 +105,15 @@ pub struct Multitree;
 
 impl Constraints for Multitree {
     /// Validate a tentative link under the strict multitree constraints:
-    /// rejects a cycle (`dest` already reaches `origin`) and a diamond (the
+    /// rejects a self-loop (`origin == dest`, an O(1) check performed first),
+    /// a cycle (`dest` already reaches `origin`) and a diamond (the
     /// new edge would close a second directed path between some pair).
     ///
     /// # Complexity
     ///
-    /// Two reachability queries on the graph *without* the tentative edge,
-    /// on a graph with `V` nodes and `E` links:
+    /// The self-loop check is **O(1)** (a plain id comparison, no graph
+    /// lookup). Then two reachability queries on the graph *without* the
+    /// tentative edge, on a graph with `V` nodes and `E` links:
     ///
     /// - **Fresh incremental closure** ([`Graph::try_rebuild_closure`] called
     ///   after the last structural change): the cycle check is **O(1)** on
@@ -125,12 +132,21 @@ impl Constraints for Multitree {
     ///
     /// # Errors
     ///
-    /// [`LinkError::Cycle`] or [`LinkError::Diamond`].
+    /// [`LinkError::SelfLoop`] (when `origin == dest`), [`LinkError::Cycle`]
+    /// or [`LinkError::Diamond`].
     fn check_link<G: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
         g: &Graph<G, N, E, Ix>,
         origin: Ix,
         dest: Ix,
     ) -> Result<(), LinkError<Ix>> {
+        // Defense-in-depth (C5, note vault 125, arbitrage mainteneur 2026-12-29) :
+        // les gardes API (validate_new_link / link_weighted) rejettent déjà
+        // origin == dest avec LinkError::SelfLoop avant d'appeler check_link ;
+        // cette garde aligne le trait sur son contrat documenté (« no self-loops »)
+        // pour tout appelant direct de check_link. Coût O(1).
+        if origin == dest {
+            return Err(LinkError::SelfLoop);
+        }
         // Adding origin -> dest creates a cycle iff dest already reaches origin.
         if g.reaches(dest, origin) {
             return Err(LinkError::Cycle);
@@ -168,11 +184,14 @@ pub struct Dag;
 
 impl Constraints for Dag {
     /// Validate a tentative link under the relaxed DAG constraints: rejects
-    /// a cycle only (`dest` already reaches `origin`); diamonds are allowed.
+    /// a self-loop (`origin == dest`, an O(1) check performed first) and a
+    /// cycle (`dest` already reaches `origin`); diamonds are allowed.
     ///
     /// # Complexity
     ///
-    /// One reachability query on a graph with `V` nodes and `E` links:
+    /// The self-loop check is **O(1)** (a plain id comparison, no graph
+    /// lookup). Then one reachability query on a graph with `V` nodes and
+    /// `E` links:
     /// **O(1)** on average with a fresh incremental closure
     /// ([`Graph::try_rebuild_closure`]), **O(V+E)** otherwise (on-the-fly
     /// BFS). Measured on a random n=1000 DAG (`docs/benchmarks.md`):
@@ -180,12 +199,21 @@ impl Constraints for Dag {
     ///
     /// # Errors
     ///
+    /// [`LinkError::SelfLoop`] (when `origin == dest`) or
     /// [`LinkError::Cycle`].
     fn check_link<G: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
         g: &Graph<G, N, E, Ix>,
         origin: Ix,
         dest: Ix,
     ) -> Result<(), LinkError<Ix>> {
+        // Defense-in-depth (C5, note vault 125, arbitrage mainteneur 2026-12-29) :
+        // les gardes API (validate_new_link / link_weighted) rejettent déjà
+        // origin == dest avec LinkError::SelfLoop avant d'appeler check_link ;
+        // cette garde aligne le trait sur son contrat documenté (« no self-loops »)
+        // pour tout appelant direct de check_link. Coût O(1).
+        if origin == dest {
+            return Err(LinkError::SelfLoop);
+        }
         // Adding origin -> dest creates a cycle iff dest already reaches origin.
         if g.reaches(dest, origin) {
             return Err(LinkError::Cycle);
@@ -254,7 +282,10 @@ impl<C> Eq for DateRooted<C> {}
 
 impl<C: Constraints> Constraints for DateRooted<C> {
     /// Validate a tentative link: rejects links whose destination is a date
-    /// node (the opt-in domain rule), then delegates to `C::check_link`.
+    /// node **first** (the opt-in domain rule — so `CannotUnrootDateNode`
+    /// wins over any structural error, including a self-loop whose
+    /// destination is a date node), then delegates to `C::check_link`
+    /// (which itself rejects `origin == dest` with [`LinkError::SelfLoop`]).
     ///
     /// # Complexity
     ///

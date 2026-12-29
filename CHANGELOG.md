@@ -669,6 +669,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one core): no regression beyond noise — dijkstra/astar ≈ 0 %,
   `dag_longest_path` between -5.6 % and +4.5 % depending on the round, within
   the < 5 % criterion.
+- *(constraints)* **Self-loop guard in `Constraints::check_link` (C5, note
+  vault 125 — maintainer design arbitration 2026-12-29)** — a direct trait
+  call `check_link(g, a, a)` used to return `Ok(())` (`reaches(a, a)` is
+  false), contradicting the documented « no self-loops » contract, even
+  though the API guards (`validate_new_link` / `link_weighted`) already
+  rejected `origin == dest` with `LinkError::SelfLoop` before calling
+  `check_link` (even under `unchecked`). `Multitree::check_link` and
+  `Dag::check_link` now reject `origin == dest` with `LinkError::SelfLoop`
+  as their first O(1) check (defense-in-depth); `DateRooted` inherits the
+  guard through delegation, its date rule still running first
+  (`CannotUnrootDateNode` wins on a self-loop to a date node). **Public API
+  behavior unchanged** — only direct trait calls change (`Ok` →
+  `Err(SelfLoop)`). Rustdoc aligned (trait, both impls, `Multitree` struct,
+  `DateRooted` check order); 5 integration tests in
+  `tests/c5_check_link_selfloop.rs` (anti-drift: removing the guard fails
+  tests 1-3). Produced by a 3-agent batch pipeline (Criterion baseline →
+  modification → after-measurement + readonly verification, verdict
+  CONFORME); same-session interleaved A/B medians within ±2 % on all 5
+  `validate_new_link` benches — the O(1) guard is perf-neutral (the
+  cross-session +5-12 % deltas were machine drift).
 
 ### Documentation
 - *(model)* **Corrected the "unique path ⇒ unique LCA" claims** (plan note

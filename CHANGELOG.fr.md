@@ -723,6 +723,28 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   cœur) : pas de régression au-delà du bruit — dijkstra/astar ≈ 0 %,
   `dag_longest_path` entre -5,6 % et +4,5 % selon le round, dans le critère
   < 5 %.
+- *(constraints)* **Garde self-loop dans `Constraints::check_link` (C5,
+  note vault 125 — arbitrage design mainteneur 2026-12-29)** — un appel
+  direct au trait `check_link(g, a, a)` retournait `Ok(())`
+  (`reaches(a, a)` est faux), en contradiction avec le contrat documenté
+  « no self-loops », alors que les gardes API (`validate_new_link` /
+  `link_weighted`) rejetaient déjà `origin == dest` avec
+  `LinkError::SelfLoop` avant d'appeler `check_link` (même sous
+  `unchecked`). `Multitree::check_link` et `Dag::check_link` rejettent
+  désormais `origin == dest` avec `LinkError::SelfLoop` en premier check
+  O(1) (defense-in-depth) ; `DateRooted` hérite de la garde par délégation,
+  sa règle date s'exécutant toujours en premier (`CannotUnrootDateNode`
+  gagne sur un self-loop vers un nœud date). **Comportement de l'API
+  publique inchangé** — seuls les appels directs au trait changent (`Ok` →
+  `Err(SelfLoop)`). Rustdoc alignée (trait, deux impls, struct `Multitree`,
+  ordre des checks `DateRooted`) ; 5 tests d'intégration dans
+  `tests/c5_check_link_selfloop.rs` (anti-dérive : la suppression de la
+  garde fait échouer les tests 1-3). Produit par un pipeline batch
+  3 agents (baseline Criterion → modification → mesure après +
+  vérification readonly, verdict CONFORME) ; médianes A/B entrelacées
+  même session à ±2 % près sur les 5 benches `validate_new_link` — la
+  garde O(1) est perf-neutre (les deltas inter-sessions de +5-12 % étaient
+  de la dérive machine).
 
 ### Documentation
 - *(model)* **Correction des affirmations « chemin unique ⇒ LCA unique »**

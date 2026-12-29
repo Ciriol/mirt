@@ -1,0 +1,67 @@
+# Manifeste batch — pipeline C5 check_link (note vault 125) : garde self-loop
+# dans le trait Constraints (arbitrage mainteneur 2026-12-29 « garde dans le
+# trait »). Pipeline séquentiel 3 tâches chaînées par REPO_ROOT (même
+# mécanique que le pipeline perf topological_order) :
+#   1) c5-perf-avant  (write, testgen/flash) : REPO_ROOT=dépôt principal
+#      (master) ; baseline Criterion des benches 'validate_new_link' AVANT
+#      modification. Rien à committer (mesure seule).
+#   2) c5-modif       (write, refactor/large-4-0) : REPO_ROOT=worktree de
+#      l'étape 1 ; garde origin==dest -> Err(SelfLoop) en tête de
+#      Multitree::check_link + Dag::check_link, rustdoc alignée, nouveau
+#      fichier de tests d'intégration tests/c5_check_link_selfloop.rs.
+#      L'orchestrateur review + commit sur agent/batch-c5-modif.
+#   3) c5-perf-apres  (readonly, reviewer/large-4-0) : REPO_ROOT=worktree de
+#      l'étape 2 (commit orchestrateur inclus) ; mesure APRÈS + comparaison
+#      à la baseline ({{BASELINE_FILE}}), vérif périmètre/contrats/exécution,
+#      verdict CONFORME.
+#
+# Lancement (depuis la racine du dépôt, master propre) :
+#   BATCH_ROOT=$HOME/.cache/mirt-batch-c5/avant .vibe/batch/run-batch.sh \
+#     --manifest .vibe/batch/tasks-c5-checklink.toml --only c5-perf-avant
+#   REPO_ROOT=$HOME/.cache/mirt-batch-c5/avant/worktrees/c5-perf-avant \
+#     BATCH_ROOT=$HOME/.cache/mirt-batch-c5/modif .vibe/batch/run-batch.sh \
+#     --manifest .vibe/batch/tasks-c5-checklink.toml --only c5-modif
+#   REPO_ROOT=$HOME/.cache/mirt-batch-c5/modif/worktrees/c5-modif \
+#     BATCH_ROOT=$HOME/.cache/mirt-batch-c5/apres .vibe/batch/run-batch.sh \
+#     --manifest .vibe/batch/tasks-c5-checklink.toml --only c5-perf-apres
+#
+# Toujours valider avec --dry-run avant le run réel (clé API requise).
+
+[defaults]
+agent = "reviewer"
+model = "mistral-large-4-0"
+mode = "readonly"
+max_turns = 60
+time_limit = 2700
+max_price = 5.0
+
+[[tasks]]
+id = "c5-perf-avant"
+prompt = "prompts/c5-perf-avant.md"
+agent = "testgen"
+model = "mistral-5-0-flash"
+mode = "write"
+max_turns = 40
+time_limit = 1800
+max_price = 2.0
+
+[[tasks]]
+id = "c5-modif"
+prompt = "prompts/c5-modif.md"
+agent = "refactor"
+model = "mistral-large-4-0"
+mode = "write"
+max_turns = 80
+time_limit = 3000
+max_price = 5.0
+
+[[tasks]]
+id = "c5-perf-apres"
+prompt = "prompts/c5-perf-apres.md"
+agent = "reviewer"
+model = "mistral-large-4-0"
+mode = "readonly"
+max_turns = 60
+time_limit = 2400
+max_price = 4.0
+vars = { BASELINE_FILE = "/home/ciriol/.cache/mirt-batch-c5/avant/runs/c5-perf-avant/answer.md", BASE_REF = "cf26f1c9a1e5ada16401c24f4256a257037aa528" }
