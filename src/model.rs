@@ -1941,30 +1941,38 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         N: fmt::Debug,
         E: fmt::Debug,
     {
-        let mut out = String::from("digraph {\n");
-        out.push_str("  rankdir=TB;\n");
-        out.push_str("  node [shape=box];\n");
+        use std::fmt::Write as _;
+
+        // Deterministic output: sort by id (`nodes` is a HashMap). The
+        // sorted (id, node) pairs are reused for both passes, avoiding one
+        // HashMap lookup per node per pass.
+        let mut nodes: Vec<(&Ix, &N)> = self.nodes.iter().collect();
+        nodes.sort_unstable_by_key(|entry| entry.0);
+        let edge_count: usize = self.nodes.values().map(|n| n.children().len()).sum();
+        let mut out = String::with_capacity(64 + nodes.len() * 48 + edge_count * 40);
+        out.push_str("digraph {\n  rankdir=TB;\n  node [shape=box];\n");
         // Nodes
-        let mut ids: Vec<Ix> = self.nodes.keys().copied().collect();
-        ids.sort_unstable();
-        for id in &ids {
-            if let Some(node) = self.get(*id) {
-                out.push_str(&format!("  \"{}\" [label=\"{:?}\"];\n", id, node));
-            }
+        for (id, node) in nodes.iter() {
+            out.push_str("  \"");
+            write!(out, "{}", id).ok();
+            out.push_str("\" [label=\"");
+            write!(out, "{:?}", node).ok();
+            out.push_str("\"];\n");
         }
         // Edges
-        for id in &ids {
-            if let Some(node) = self.get(*id) {
-                for &child in node.children() {
-                    if let Some(w) = self.weights.get(&(*id, child)) {
-                        out.push_str(&format!(
-                            "  \"{}\" -> \"{}\" [label=\"{:?}\"];\n",
-                            id, child, w
-                        ));
-                    } else {
-                        out.push_str(&format!("  \"{}\" -> \"{}\";\n", id, child));
-                    }
+        for (id, node) in nodes.iter() {
+            for &child in node.children() {
+                out.push_str("  \"");
+                write!(out, "{}", id).ok();
+                out.push_str("\" -> \"");
+                write!(out, "{}", child).ok();
+                out.push('"');
+                if let Some(w) = self.weights.get(&(**id, child)) {
+                    out.push_str(" [label=\"");
+                    write!(out, "{:?}", w).ok();
+                    out.push_str("\"]");
                 }
+                out.push_str(";\n");
             }
         }
         out.push_str("}\n");
@@ -1985,31 +1993,33 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     where
         N: fmt::Debug,
     {
-        let mut out = String::from(
+        use std::fmt::Write as _;
+
+        // Deterministic output: sort by id (`nodes` is a HashMap); the
+        // sorted (id, node) pairs are reused for both passes.
+        let mut nodes: Vec<(&Ix, &N)> = self.nodes.iter().collect();
+        nodes.sort_unstable_by_key(|entry| entry.0);
+        let edge_count: usize = self.nodes.values().map(|n| n.children().len()).sum();
+        let mut out = String::with_capacity(128 + nodes.len() * 72 + edge_count * 40);
+        out.push_str(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
              <graphml xmlns=\"http://graphml.graphdrawing.org/xmlns\">\n\
              \x20 <graph id=\"G\" edgedefault=\"directed\">\n",
         );
-        let mut ids: Vec<Ix> = self.nodes.keys().copied().collect();
-        ids.sort_unstable();
-        for id in &ids {
-            if let Some(node) = self.get(*id) {
-                out.push_str(&format!(
-                    "    <node id=\"{}\">\n      <data key=\"label\">{}</data>\n    </node>\n",
-                    escape_xml_attr(&id.to_string()),
-                    escape_xml_content(&format!("{:?}", node))
-                ));
-            }
+        for (id, node) in nodes.iter() {
+            out.push_str("    <node id=\"");
+            write!(XmlAttrEsc(&mut out), "{}", id).ok();
+            out.push_str("\">\n      <data key=\"label\">");
+            write!(XmlContentEsc(&mut out), "{:?}", node).ok();
+            out.push_str("</data>\n    </node>\n");
         }
-        for id in &ids {
-            if let Some(node) = self.get(*id) {
-                for &child in node.children() {
-                    out.push_str(&format!(
-                        "    <edge source=\"{}\" target=\"{}\"/>\n",
-                        escape_xml_attr(&id.to_string()),
-                        escape_xml_attr(&child.to_string())
-                    ));
-                }
+        for (id, node) in nodes.iter() {
+            for &child in node.children() {
+                out.push_str("    <edge source=\"");
+                write!(XmlAttrEsc(&mut out), "{}", id).ok();
+                out.push_str("\" target=\"");
+                write!(XmlAttrEsc(&mut out), "{}", child).ok();
+                out.push_str("\"/>\n");
             }
         }
         out.push_str("  </graph>\n</graphml>\n");
@@ -2023,39 +2033,47 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Format: `{"nodes": [{"id": 1, "label": "..."}, ...], "links": [{"source": 1, "target": 2}, ...]}`
     ///
     /// JSON is generated manually to avoid adding a serialization dependency.
-    /// O(V + E).
+    /// String bodies are escaped on the fly (`"`, `\`, and control chars),
+    /// so the output is valid JSON even for a custom `Debug` impl that emits
+    /// raw control characters. O(V + E).
     #[must_use]
     pub fn to_node_link_json(&self) -> String
     where
         N: fmt::Debug,
     {
-        let mut ids: Vec<Ix> = self.nodes.keys().copied().collect();
-        ids.sort_unstable();
+        use std::fmt::Write as _;
 
-        let mut out = String::from("{\"nodes\":[");
-        for (i, id) in ids.iter().enumerate() {
+        // Deterministic output: sort by id (`nodes` is a HashMap); the
+        // sorted (id, node) pairs are reused for both passes.
+        let mut nodes: Vec<(&Ix, &N)> = self.nodes.iter().collect();
+        nodes.sort_unstable_by_key(|entry| entry.0);
+        let edge_count: usize = self.nodes.values().map(|n| n.children().len()).sum();
+        let mut out = String::with_capacity(32 + nodes.len() * 56 + edge_count * 28);
+
+        out.push_str("{\"nodes\":[");
+        for (i, (id, node)) in nodes.iter().enumerate() {
             if i > 0 {
                 out.push(',');
             }
-            if let Some(node) = self.get(*id) {
-                // Escape double quotes in Debug output for valid JSON
-                let label = format!("{:?}", node)
-                    .replace('\\', "\\\\")
-                    .replace('"', "\\\"");
-                out.push_str(&format!("{{\"id\":{},\"label\":\"{}\"}}", id, label));
-            }
+            out.push_str("{\"id\":");
+            write!(out, "{}", id).ok();
+            out.push_str(",\"label\":\"");
+            write!(JsonStrEsc(&mut out), "{:?}", node).ok();
+            out.push_str("\"}");
         }
         out.push_str("],\"links\":[");
         let mut first = true;
-        for id in &ids {
-            if let Some(node) = self.get(*id) {
-                for &child in node.children() {
-                    if !first {
-                        out.push(',');
-                    }
-                    first = false;
-                    out.push_str(&format!("{{\"source\":{},\"target\":{}}}", id, child));
+        for (id, node) in nodes.iter() {
+            for &child in node.children() {
+                if !first {
+                    out.push(',');
                 }
+                first = false;
+                out.push_str("{\"source\":");
+                write!(out, "{}", id).ok();
+                out.push_str(",\"target\":");
+                write!(out, "{}", child).ok();
+                out.push('}');
             }
         }
         out.push_str("]}");
@@ -3781,19 +3799,76 @@ fn kuhn_augment(
     false
 }
 
-/// Escape XML special characters in element content: `&`, `<`, `>`.
-/// `&` must be replaced first so the entities introduced by the later
-/// replacements are not re-escaped.
-fn escape_xml_content(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+/// `fmt::Write` adapter appending to the inner `String` with XML **content**
+/// escaping (`&`, `<`, `>`), char by char — same output as a chained
+/// `replace`, without the intermediate `String` allocation.
+struct XmlContentEsc<'a>(&'a mut String);
+
+impl fmt::Write for XmlContentEsc<'_> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let out = &mut self.0;
+        for c in s.chars() {
+            match c {
+                '&' => out.push_str("&amp;"),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                c => out.push(c),
+            }
+        }
+        Ok(())
+    }
 }
 
-/// Escape XML special characters in attribute values: content escapes plus
-/// `"` (attributes are double-quoted in the GraphML export).
-fn escape_xml_attr(s: &str) -> String {
-    escape_xml_content(s).replace('"', "&quot;")
+/// `fmt::Write` adapter for XML **attribute** values: content escapes plus
+/// `"` → `&quot;` (attributes are double-quoted in the GraphML export).
+struct XmlAttrEsc<'a>(&'a mut String);
+
+impl fmt::Write for XmlAttrEsc<'_> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let out = &mut self.0;
+        for c in s.chars() {
+            match c {
+                '&' => out.push_str("&amp;"),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                '"' => out.push_str("&quot;"),
+                c => out.push(c),
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `fmt::Write` adapter appending to the inner `String` with JSON string-body
+/// escaping: `"`, `\`, and control chars < U+0020 (`\n`, `\r`, `\t`, else
+/// `\u00XX`). A raw `write!(JsonStrEsc(&mut out), "{:?}", payload)` therefore
+/// always produces valid JSON — even for a custom `Debug` impl that emits raw
+/// control characters, which the previous chained `replace` (only `"` and
+/// `\`) let through.
+struct JsonStrEsc<'a>(&'a mut String);
+
+impl fmt::Write for JsonStrEsc<'_> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let out = &mut self.0;
+        for c in s.chars() {
+            match c {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                c if (c as u32) < 0x20 => {
+                    const HEX: &[u8; 16] = b"0123456789abcdef";
+                    let n = c as u32;
+                    out.push_str("\\u00");
+                    out.push(char::from(HEX[((n >> 4) & 0xF) as usize]));
+                    out.push(char::from(HEX[(n & 0xF) as usize]));
+                }
+                c => out.push(c),
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Strict `YYYY-MM-DD` calendar date check (date node names).
