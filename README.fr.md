@@ -371,6 +371,21 @@ let mut g: Graph<Multitree, Task, f64> = Graph::new();
 // let idom = g.immediate_dominators(1);
 ```
 
+Cas courant encore plus simple : aucun impl `NodeData` à écrire, `PayloadNode<T>`
+(issue #82) stocke en interne l'id, votre payload et les listes d'adjacence, donc
+`Graph<Multitree, PayloadNode<MonData>, f64>` fonctionne directement :
+
+```rust
+use mirt_core::model::{Graph, PayloadNode};
+use mirt_core::Multitree;
+
+let mut g: Graph<Multitree, PayloadNode<String>, f64> = Graph::new();
+g.add_node(PayloadNode::new(1, "root".to_string()));
+g.add_node(PayloadNode::new(2, "child".to_string()));
+g.link_weighted(1, 2, 3.0)?;
+// g.get(2)?.payload() == "child" ; adjacence lisible via .parents()/.children()
+```
+
 Avec la fonctionnalité `petgraph-compat`, `&Graph` implémente les traits
 `visit` de petgraph, donc les algorithmes dont les bounds sont satisfaits
 tournent sur le graphe contraint :

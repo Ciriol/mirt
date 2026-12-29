@@ -80,6 +80,20 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   remontée profonde d'`intersect_dom` avec arête raccourcie depuis la racine),
   et tests d'intégration du `sort_children` public dans `tests/model.rs`
   (`SortMode::Id` / `Name` / `Status`).
+- *(model)* **`PayloadNode<T, Ix = i64>`** (issue #82, point 1) — wrapper de
+  nœud générique qui stocke en interne `id`, le payload utilisateur `T` et
+  l'adjacence `parents`/`children`, et implémente `NodeData<Ix>` : un payload
+  custom n'a donc plus besoin de ses propres vecteurs d'adjacence ni d'un
+  impl `NodeData` écrit à la main. Accesseurs du payload : `payload()`,
+  `payload_mut()`, `into_payload()`, plus `Deref`/`DerefMut` vers `T` ;
+  l'adjacence reste privée et n'est modifiée que via les opérations de lien
+  validées `Graph::link`/`unlink` (même règle que `Node`). Defaults documentés :
+  `is_date_node()` vaut `false` (un payload générique n'est jamais un nœud
+  date — utiliser le `Node` du domaine avec `DateRooted` quand les nœuds date
+  comptent) et `label_hash` reste structure-only. Ajout rétrocompatible
+  uniquement : `Node` et `Graph` sont inchangés. Tests unitaires dans
+  `src/model.rs` (`payload_node_tests`), test d'intégration public dans
+  `tests/generic_payload.rs` (`payload_node_wrapper_end_to_end`).
 
 ### Modifié
 - *(ci)* **Matrice de tests à features cochées** — nouveau job

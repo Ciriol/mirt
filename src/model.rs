@@ -208,6 +208,170 @@ impl<Ix: IndexType> NodeData<Ix> for Node<Ix> {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// Generic node wrapper: a user payload `T` stored together with the
+/// adjacency lists (`parents`/`children`) that [`NodeData`] requires, so a
+/// custom payload does not have to own and manage those vectors itself
+/// (issue #82). Instead of
+/// `struct Task { id: NodeId, parents: Vec<NodeId>, children: Vec<NodeId> }`
+/// plus a hand-written `NodeData` impl, write
+/// `PayloadNode<Task>` and only define `Task` itself.
+///
+/// # Example
+///
+/// ```
+/// use mirt_core::Multitree;
+/// use mirt_core::model::{Graph, PayloadNode};
+///
+/// let mut g: Graph<Multitree, PayloadNode<String>> = Graph::new();
+/// g.add_node(PayloadNode::new(1, "root".to_string()));
+/// g.add_node(PayloadNode::new(2, "child".to_string()));
+/// g.link(1, 2).unwrap();
+///
+/// let child = g.get(2).unwrap();
+/// assert_eq!(child.payload(), "child");
+/// assert_eq!(child.len(), 5); // `Deref` to the payload: `String::len`
+/// assert_eq!(child.parents(), &[1]);
+/// ```
+///
+/// `PayloadNode` implements [`NodeData<Ix>`], so it plugs directly into
+/// [`Graph<C, N, E, Ix>`](Graph) as the node payload `N`, with any constraint
+/// set and any edge weight type. Adjacency stays private (same rule as
+/// [`Node`] since P1 chantier A1, note 116): the graph mutates it only
+/// through the validated [`Graph::link`] / [`Graph::unlink`] operations.
+///
+/// Two `NodeData` hooks keep their default behaviour, on purpose:
+///
+/// - [`NodeData::is_date_node`] returns `false`: a generic payload carries no
+///   date semantics, so the opt-in [`crate::constraints::DateRooted`]
+///   combinator treats every `PayloadNode` as a regular node. Use the domain
+///   [`Node`] when date nodes matter.
+/// - [`NodeData::label_hash`] hashes nothing: the canonical hash of a graph of
+///   `PayloadNode`s is structure-only and does not depend on `T`. A
+///   payload-sensitive hash requires a manual `NodeData` impl.
+pub struct PayloadNode<T, Ix: IndexType = i64> {
+    /// Unique node identifier.
+    pub id: Ix,
+    /// User payload. Private: read or mutate it through
+    /// [`PayloadNode::payload`], [`PayloadNode::payload_mut`],
+    /// [`PayloadNode::into_payload`], or the `Deref`/`DerefMut` impls.
+    payload: T,
+    /// Parent ids (incoming links). **Private** (same rule as [`Node`] since
+    /// P1 chantier A1, note 116): adjacency is modified only through the
+    /// validated link operations ([`Graph::link`], [`Graph::unlink`]); read
+    /// it with [`PayloadNode::parents`].
+    parents: Vec<Ix>,
+    /// Child ids (outgoing links). **Private**, see [`PayloadNode::parents`];
+    /// read it with [`PayloadNode::children`].
+    children: Vec<Ix>,
+}
+
+impl<T, Ix: IndexType> PayloadNode<T, Ix> {
+    /// Create a node with the given id and payload (no links yet).
+    pub fn new(id: Ix, payload: T) -> Self {
+        PayloadNode {
+            id,
+            payload,
+            parents: Vec::new(),
+            children: Vec::new(),
+        }
+    }
+
+    /// User payload, read-only.
+    pub fn payload(&self) -> &T {
+        &self.payload
+    }
+
+    /// Mutable access to the user payload (id and adjacency are untouched).
+    pub fn payload_mut(&mut self) -> &mut T {
+        &mut self.payload
+    }
+
+    /// Consume the node and return the user payload.
+    pub fn into_payload(self) -> T {
+        self.payload
+    }
+
+    /// Parent ids (incoming links), read-only.
+    ///
+    /// The field is private (same rule as [`Node::parents`]): adjacency is
+    /// modified only through the validated link operations
+    /// ([`Graph::link`], [`Graph::unlink`]).
+    pub fn parents(&self) -> &[Ix] {
+        &self.parents
+    }
+
+    /// Child ids (outgoing links), read-only. See [`PayloadNode::parents`].
+    pub fn children(&self) -> &[Ix] {
+        &self.children
+    }
+
+    /// Whether the node has no parent.
+    pub fn is_root(&self) -> bool {
+        self.parents.is_empty()
+    }
+
+    /// Whether the node has no child.
+    pub fn is_leaf(&self) -> bool {
+        self.children.is_empty()
+    }
+}
+
+impl<T, Ix: IndexType> std::ops::Deref for PayloadNode<T, Ix> {
+    type Target = T;
+
+    /// Dereferences to the payload: fields and methods of `T` are reachable
+    /// directly on the node (`node.len()` for a `String` payload). Inherent
+    /// items of `PayloadNode` (`id`, `parents`, `children`, …) take
+    /// precedence over same-named items of `T`.
+    fn deref(&self) -> &T {
+        &self.payload
+    }
+}
+
+impl<T, Ix: IndexType> std::ops::DerefMut for PayloadNode<T, Ix> {
+    /// Mutable dereference to the payload — see the [`Deref`](PayloadNode#impl-Deref-for-PayloadNode<T,Ix>)
+    /// impl. Prefer [`PayloadNode::payload_mut`] to replace the payload as a
+    /// whole.
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.payload
+    }
+}
+
+impl<T, Ix: IndexType> NodeData<Ix> for PayloadNode<T, Ix> {
+    fn id(&self) -> Ix {
+        self.id
+    }
+    fn set_id(&mut self, id: Ix) {
+        self.id = id;
+    }
+    fn parents(&self) -> &[Ix] {
+        &self.parents
+    }
+    fn children(&self) -> &[Ix] {
+        &self.children
+    }
+    fn add_parent(&mut self, id: Ix) {
+        self.parents.push(id);
+    }
+    fn add_child(&mut self, id: Ix) {
+        self.children.push(id);
+    }
+    fn remove_parent(&mut self, id: Ix) {
+        self.parents.retain(|&p| p != id);
+    }
+    fn remove_child(&mut self, id: Ix) {
+        self.children.retain(|&c| c != id);
+    }
+    fn clear_links(&mut self) {
+        self.parents.clear();
+        self.children.clear();
+    }
+    // `is_date_node` and `label_hash` intentionally keep their trait defaults
+    // (see the struct-level doc): a generic payload is never a date node and
+    // the canonical hash stays structure-only.
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 /// Node completion status.
@@ -5108,5 +5272,129 @@ mod p1_fallible_variant_tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod payload_node_tests {
+    use super::*;
+    use crate::constraints::Dag;
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::Hasher;
+
+    #[test]
+    fn new_and_payload_accessors() {
+        let mut n = PayloadNode::new(7, String::from("hello"));
+        assert_eq!(n.id, 7);
+        assert_eq!(n.payload(), "hello");
+        assert!(n.is_root());
+        assert!(n.is_leaf());
+        assert!(n.parents().is_empty());
+        assert!(n.children().is_empty());
+
+        n.payload_mut().push('!');
+        assert_eq!(n.payload(), "hello!");
+        // `Deref`/`DerefMut` reach the payload directly
+        assert_eq!(n.len(), 6);
+        n.push('?');
+        assert_eq!(&*n, "hello!?");
+
+        assert_eq!(n.into_payload(), "hello!?");
+    }
+
+    #[test]
+    fn node_data_adjacency_mutation_matches_node_semantics() {
+        let mut n: PayloadNode<u32, u32> = PayloadNode::new(1, 10u32);
+        n.add_parent(2);
+        n.add_parent(3);
+        n.add_child(4);
+        n.add_child(4);
+        assert_eq!(n.parents(), &[2, 3]);
+        assert_eq!(n.children(), &[4, 4]);
+        assert!(!n.is_root());
+        assert!(!n.is_leaf());
+
+        n.remove_parent(2);
+        // `remove_*` uses `retain`, exactly like `Node`: every matching id
+        // is removed.
+        n.remove_child(4);
+        assert_eq!(n.parents(), &[3]);
+        assert!(n.children().is_empty());
+
+        n.add_child(5);
+        n.clear_links();
+        assert!(n.is_root());
+        assert!(n.is_leaf());
+
+        n.set_id(9);
+        assert_eq!(n.id(), 9);
+        assert_eq!(n.id, 9);
+    }
+
+    #[test]
+    fn date_node_and_label_hash_keep_documented_defaults() {
+        let a: PayloadNode<u8> = PayloadNode::new(1, 1u8);
+        let b: PayloadNode<u8> = PayloadNode::new(1, 2u8);
+        // a generic payload is never a date node
+        assert!(!a.is_date_node());
+        // structure-only hashing: the payload does not participate, so two
+        // nodes with the same id but different payloads hash identically
+        let hash_of = |n: &PayloadNode<u8>| {
+            let mut h = DefaultHasher::new();
+            n.label_hash(&mut h);
+            h.finish()
+        };
+        assert_eq!(hash_of(&a), hash_of(&b));
+    }
+
+    #[test]
+    fn graph_drives_adjacency_through_link_unlink() {
+        let mut g: Graph<Multitree, PayloadNode<String>> = Graph::new();
+        g.add_node(PayloadNode::new(1, "root".to_string()));
+        g.add_node(PayloadNode::new(2, "a".to_string()));
+        g.add_node(PayloadNode::new(3, "b".to_string()));
+        g.link(1, 2).unwrap();
+        g.link(1, 3).unwrap();
+
+        assert_eq!(g.get(1).unwrap().children(), &[2, 3]);
+        assert!(!g.get(1).unwrap().is_leaf());
+        assert_eq!(g.get(2).unwrap().parents(), &[1]);
+        assert!(!g.get(2).unwrap().is_root());
+
+        g.unlink(1, 3).unwrap();
+        assert_eq!(g.get(3).unwrap().parents(), &[] as &[i64]);
+        assert_eq!(g.get(1).unwrap().children(), &[2]);
+        assert!(g.get(3).unwrap().is_root());
+    }
+
+    #[cfg(not(feature = "unchecked"))]
+    #[test]
+    fn multitree_still_rejects_diamonds_with_payload_node() {
+        let mut g: Graph<Multitree, PayloadNode<String>> = Graph::new();
+        for id in 1..=3 {
+            g.add_node(PayloadNode::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(1, 3).unwrap();
+        // 2 -> 3 would give two paths from 1 to 3: diamond, rejected
+        assert!(matches!(g.link(2, 3), Err(LinkError::Diamond)));
+        assert_eq!(g.get(3).unwrap().parents(), &[1]);
+    }
+
+    #[test]
+    fn compact_ids_renumbers_through_set_id() {
+        let mut g: Graph<Dag, PayloadNode<u32>, ()> = Graph::new();
+        g.add_node(PayloadNode::new(10, 100u32));
+        g.add_node(PayloadNode::new(20, 200u32));
+        g.link(10, 20).unwrap();
+
+        let map = g.compact_ids();
+        assert_eq!(map[&10], 0);
+        assert_eq!(map[&20], 1);
+        assert_eq!(g.get(0).unwrap().id, 0);
+        assert_eq!(g.get(0).unwrap().payload(), &100);
+        assert_eq!(g.get(1).unwrap().parents(), &[0]);
+        assert_eq!(g.get(0).unwrap().children(), &[1]);
     }
 }
