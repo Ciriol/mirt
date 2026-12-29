@@ -190,6 +190,14 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   vers `try_add_node` pour l'insertion validée. Sites d'appel in-repo
   migrés (tests, exemples, benches — réécritures mécaniques getters /
   mutators du trait, sémantique préservée).
+- *(ci)* **Actions GitHub épinglées par SHA de commit (supply-chain, C1)** —
+  tous les `uses:` de `.github/workflows/` (ci, release-dry-run,
+  binder-base ; tooling l'était déjà) référencent désormais un SHA de
+  commit complet avec la version en commentaire, et
+  `binder/Dockerfile.base` épingle `rust:slim-bookworm` par digest
+  multi-arch. Tags et branches ne flottent plus : mettre à jour une action
+  est désormais un bump de SHA délibéré (politique documentée dans
+  l'en-tête de ci.yml).
 
 ### Corrigé
 - *(model)* **collision d'ids frais dans `meld` / `duplicate_subtree` —

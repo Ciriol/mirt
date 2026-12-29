@@ -181,6 +181,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   documented low-level path, now pointing at `try_add_node` for validated
   insertion. In-repo call sites migrated (tests, examples, benches —
   mechanical getter / trait-mutator rewrites, semantics preserved).
+- *(ci)* **GitHub Actions pinned by commit SHA (supply-chain, C1)** — all
+  `uses:` in `.github/workflows/` (ci, release-dry-run, binder-base;
+  tooling was already pinned) now reference a full commit SHA with the
+  version in a comment, and `binder/Dockerfile.base` pins
+  `rust:slim-bookworm` by multi-arch digest. Tags and branches no longer
+  float: updating an action is a deliberate SHA bump (policy documented in
+  the ci.yml header).
 
 ### Fixed
 - *(model)* **fresh-id collision in `meld` / `duplicate_subtree` — silent

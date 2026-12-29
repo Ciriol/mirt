@@ -34,6 +34,15 @@ env:
 # matching the `name:` of the existing jobs; the new `test / checked features`
 # check is added to the ruleset when this workflow lands.
 # ==========================================================================
+#
+# Supply-chain (C1, vault mirt notes 119/122, 2026-12-29): every action is
+# pinned by full commit SHA (`uses: owner/repo@<sha> # <ref>`). SHAs no
+# longer follow tags/branches automatically — to update an action, re-resolve
+# the wanted ref (e.g. `git ls-remote https://github.com/<owner>/<repo>
+# <ref>`) and replace the SHA + comment. Same policy in release-dry-run.yml,
+# binder-base.yml and tooling.yml; binder/Dockerfile.base pins its base
+# image by multi-arch digest.
+# ==========================================================================
 
 jobs:
   # ------------------------------------------------------------------
@@ -44,8 +53,8 @@ jobs:
     name: fmt / clippy / test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       # Standard Rust formatting — must be clean for all files
       - run: cargo fmt --check
@@ -88,9 +97,9 @@ jobs:
     name: test / checked features
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-nextest
 
@@ -125,8 +134,8 @@ jobs:
     name: MSRV 1.89
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.89.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e7034d06f556bc56f6786eea364de027532b4da5 # 1.89.0
       # Cargo.lock is gitignored (library convention): generate it,
       # don't use --locked
       - run: cargo test
@@ -144,12 +153,12 @@ jobs:
     name: supply-chain / semver / coverage
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       # Fast, cached installation of cargo plugins via taiki-e/install-action
       # (much faster than cargo install which recompiles every time)
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-deny, cargo-audit, cargo-semver-checks, cargo-llvm-cov, cargo-nextest
 
@@ -193,7 +202,7 @@ jobs:
       # Upload coverage report to Codecov.
       # fail_ci_if_error: false — don't fail CI if Codecov
       # is unavailable (external service).
-      - uses: codecov/codecov-action@v7
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: lcov.info
           fail_ci_if_error: false
