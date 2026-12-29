@@ -10,6 +10,11 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Ajouté
+- *(examples)* `examples/bench_topological_order.rs` — bench de référence
+  pour `Graph::topological_order` (shapes `antichain`/`chain`/`random`,
+  checksum `acc` sensible à l'ordre, aperçu `first5` de l'émission et
+  auto-vérification `valid` de la validité topologique), utilisé pour les
+  mesures avant/après du correctif min-heap de Kahn.
 - *(model)* `classify_raw_structure(nodes, links)` — équivalent public sur
   entrée brute de `Graph::classify_constraints()`, avec classification
   déterministe Multitree/Dag/Cyclic et témoins. Le classifieur est tolérant
@@ -270,6 +275,21 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   « ascending id » — préexistant, non modifié ici.
 
 ### Corrigé
+- *(model)* **`topological_order` — tie-break aligné sur le contrat documenté
+  + complexité pire cas corrigée** (pipeline batch perf, note 119) : la
+  frontière de Kahn était re-triée (`sort_unstable()`) à chaque itération puis
+  émise avec `pop()` (plus grand id d'abord) — les égalités étaient départagées
+  par id **décroissant** alors que la rustdoc promettait « ties broken by
+  ascending id », et le re-tri à chaque tour rendait les graphes larges en
+  O(V² log V) au lieu du O(V + E) documenté. La frontière est désormais un
+  min-heap `BinaryHeap<Reverse<Ix>>` : égalités départagées par id croissant
+  (conforme à la doc) et O((V + E) log V) ; la mention de complexité de la
+  rustdoc a été ajustée en conséquence. Mesures avec le nouveau bench de
+  référence (release, reps=5) : antichain n=4000 4,38 ms → 0,84 ms (×5,2,
+  scaling redevenu linéaire), chain inchangé (checksum d'ordre bit-identique),
+  `valid=true` partout. Nouveau test de non-régression
+  `topological_order_ties_broken_by_ascending_id` (racines {1,2} + enfant 3 →
+  `[1, 2, 3]`, comparé sans tri préalable).
 - *(model)* **collision d'ids frais dans `meld` / `duplicate_subtree` —
   perte silencieuse de nœuds corrigée** (note de backlog 119, finding F8,
   prouvé par probes phase-0) : les ids frais étaient calculés via

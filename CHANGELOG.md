@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- *(examples)* `examples/bench_topological_order.rs` — reference benchmark
+  for `Graph::topological_order` (shapes `antichain`/`chain`/`random`,
+  order-sensitive checksum `acc`, `first5` emission preview and `valid`
+  topological-validity self-check), used for the before/after measurements
+  of the Kahn min-heap fix.
 - *(model)* `classify_raw_structure(nodes, links)` — public raw-input
   counterpart of `Graph::classify_constraints()`, with deterministic
   Multitree/Dag/Cyclic classification and witnesses. The classifier is
@@ -254,6 +259,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   while its doc says "ascending id" — pre-existing, not changed here.
 
 ### Fixed
+- *(model)* **`topological_order` tie-break aligned with the documented
+  contract + worst-case complexity fixed** (batch perf pipeline, note 119):
+  the Kahn frontier was re-sorted with `sort_unstable()` at every iteration
+  and emitted with `pop()` (largest id first) — ties were broken by
+  **descending** id although the rustdoc promised « ties broken by ascending
+  id », and the per-iteration re-sort made wide graphs O(V² log V) instead
+  of the documented O(V + E). The frontier is now a `BinaryHeap<Reverse<Ix>>`
+  min-heap: ties broken by ascending id (as documented) and O((V + E) log V);
+  the rustdoc complexity mention was updated accordingly. Measured with the
+  new reference bench (release, reps=5): antichain n=4000 4.38 ms → 0.84 ms
+  (×5.2, scaling back to linear), chain unchanged (order checksum
+  bit-identical), `valid=true` everywhere. New regression test
+  `topological_order_ties_broken_by_ascending_id` (roots {1,2} + child 3 →
+  `[1, 2, 3]`, compared without prior sorting).
 - *(model)* **fresh-id collision in `meld` / `duplicate_subtree` — silent
   node loss fixed** (backlog note 119, finding F8, proven by phase-0
   probes): fresh ids were computed through `to_usize`/`from_usize` —

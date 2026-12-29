@@ -1589,7 +1589,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     }
 
     /// Topological order of all nodes (Kahn's algorithm), parents before
-    /// children, ties broken by ascending id. O(V + E).
+    /// children, ties broken by ascending id. O((V + E) log V).
     ///
     /// On an incoherent graph (e.g. deserialized without validation, with a
     /// cycle), Kahn's algorithm cannot emit the nodes inside the cycle:
@@ -1603,19 +1603,24 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // terminates — no separate `done` set is needed. Nodes still in
         // the map at the end are exactly the cycle nodes Kahn cannot emit.
         // MR-6b (note 119 G1): construction mutualized into `indeg_map`
-        // (src/traversal.rs); emission loop unchanged.
+        // (src/traversal.rs). Emission via a min-heap on the id
+        // (`BinaryHeap<Reverse<Ix>>`, same pattern as
+        // `lexicographical_topological_sort`): smallest id first, without
+        // re-sorting the frontier at every step.
         let mut indeg: HashMap<Ix, usize> = self.indeg_map();
-        let mut queue: Vec<Ix> = indeg
-            .iter()
-            .filter(|(_, d)| **d == 0)
-            .map(|(&n, _)| n)
-            .collect();
-        for &n in &queue {
+        let mut heap: std::collections::BinaryHeap<std::cmp::Reverse<Ix>> =
+            std::collections::BinaryHeap::new();
+        for (&n, &d) in &indeg {
+            if d == 0 {
+                heap.push(std::cmp::Reverse(n));
+            }
+        }
+        let seeds: Vec<Ix> = heap.iter().map(|std::cmp::Reverse(n)| *n).collect();
+        for &n in &seeds {
             indeg.remove(&n);
         }
-        queue.sort_unstable();
         let mut out = Vec::with_capacity(self.nodes.len());
-        while let Some(n) = queue.pop() {
+        while let Some(std::cmp::Reverse(n)) = heap.pop() {
             out.push(n);
             if let Some(node) = self.get(n) {
                 for &c in node.children() {
@@ -1633,11 +1638,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                     };
                     if ready {
                         indeg.remove(&c);
-                        queue.push(c);
+                        heap.push(std::cmp::Reverse(c));
                     }
                 }
             }
-            queue.sort_unstable();
         }
         // Nodes still in the map are inside a cycle (unreached by Kahn):
         // appended so that every node appears exactly once in the result.
@@ -4401,6 +4405,21 @@ mod lot_b_regression_tests {
         nodes.insert(1, node(1, vec![], vec![])); // isolated root
         nodes.insert(2, node(2, vec![3], vec![3]));
         nodes.insert(3, node(3, vec![2], vec![2]));
+        let g = graph(nodes);
+        assert_eq!(g.topological_order(), vec![1, 2, 3]);
+    }
+
+    /// Emission order contract: with several available roots, ties are broken
+    /// by ASCENDING id (rustdoc contract) — roots {1, 2} feeding a shared
+    /// child 3 must emit `[1, 2, 3]`, not the descending order a sorted
+    /// Vec popped from the back would produce. Result compared as-is, no
+    /// sorting before the assertion.
+    #[test]
+    fn topological_order_ties_broken_by_ascending_id() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![3]));
+        nodes.insert(2, node(2, vec![], vec![3]));
+        nodes.insert(3, node(3, vec![1, 2], vec![]));
         let g = graph(nodes);
         assert_eq!(g.topological_order(), vec![1, 2, 3]);
     }

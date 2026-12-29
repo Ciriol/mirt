@@ -1,0 +1,65 @@
+# Manifeste du kit batch mirt — pipeline PERF topological_order (lot séquentiel).
+# Teste l'automatisme multi-agents « perf avant → modification → perf après ».
+#
+# Les 3 tâches NE DOIVENT PAS être lancées ensemble (dépendance séquentielle) :
+# l'orchestrateur les exécute une par une avec --only et un BATCH_ROOT neuf,
+# en chaînant les REPO_ROOT :
+#   1) topo-perf-avant : REPO_ROOT=dépôt principal (master), write -> crée le
+#      bench + baseline. L'orchestrateur commit ensuite le bench sur
+#      agent/batch-topo-perf-avant.
+#   2) topo-modif : REPO_ROOT=worktree de l'étape 1 (branche du bench), write ->
+#      BinaryHeap dans topological_order. L'orchestrateur review + commit sur
+#      agent/batch-topo-modif.
+#   3) topo-perf-apres : REPO_ROOT=worktree de l'étape 2, readonly -> mesure
+#      après + comparaison à la baseline ({{BASELINE_FILE}}).
+#
+# Exemples de lancement (depuis la racine du dépôt) :
+#   BATCH_ROOT=$HOME/.cache/mirt-batch-topo/avant .vibe/batch/run-batch.sh \
+#     --manifest .vibe/batch/tasks-topo-perf.toml --only topo-perf-avant
+#   REPO_ROOT=$HOME/.cache/mirt-batch-topo/avant/worktrees/topo-perf-avant \
+#     BATCH_ROOT=$HOME/.cache/mirt-batch-topo/modif .vibe/batch/run-batch.sh \
+#     --manifest .vibe/batch/tasks-topo-perf.toml --only topo-modif
+#   REPO_ROOT=$HOME/.cache/mirt-batch-topo/modif/worktrees/topo-modif \
+#     BATCH_ROOT=$HOME/.cache/mirt-batch-topo/apres .vibe/batch/run-batch.sh \
+#     --manifest .vibe/batch/tasks-topo-perf.toml --only topo-perf-apres
+#
+# Toujours valider avec --dry-run avant le run réel (clé API requise).
+
+[defaults]
+agent = "reviewer"
+model = "mistral-large-4-0"
+mode = "readonly"
+max_turns = 60
+time_limit = 2700
+max_price = 5.0
+
+[[tasks]]
+id = "topo-perf-avant"
+prompt = "prompts/perf-topo-avant.md"
+agent = "testgen"
+model = "mistral-5-0-flash"
+mode = "write"
+max_turns = 50
+time_limit = 1800
+max_price = 3.0
+
+[[tasks]]
+id = "topo-modif"
+prompt = "prompts/modif-topo.md"
+agent = "refactor"
+model = "mistral-large-4-0"
+mode = "write"
+max_turns = 80
+time_limit = 3000
+max_price = 5.0
+
+[[tasks]]
+id = "topo-perf-apres"
+prompt = "prompts/perf-topo-apres.md"
+agent = "reviewer"
+model = "mistral-large-4-0"
+mode = "readonly"
+max_turns = 60
+time_limit = 2400
+max_price = 4.0
+vars = { BASELINE_FILE = "/home/ciriol/.cache/mirt-batch-topo/avant/runs/topo-perf-avant/answer.md" }
