@@ -14,7 +14,7 @@ batch). Most guides are French-first; the French index is
 ## Contents
 
 - [Getting started](quickstart.md) — installation, first multitree, constraint sets
-- [Visual identity](branding.md) — logo, palette, Gorgone mascot and usage rules
+- [Visual identity](branding.md) — logo, palette, Gorgone emblem and usage rules
 - [Architecture and constraints](architecture.md) — `Graph<C, N, E>`, `Multitree` vs `Dag` vs `DateRooted`, `UniquePath`
 - [petgraph-compat](../petgraph-compat.md) — verified petgraph surface on `&Graph` and fail-closed undirected views (`try_undirected()`)
 - [Benchmarks](../benchmarks.md) — performance impact of the security fixes (lots A+B) and optimization follow-up

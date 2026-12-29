@@ -3,19 +3,21 @@
 use std::fs;
 use std::path::Path;
 
-const SVG_ASSETS: [&str; 5] = [
+const SVG_ASSETS: [&str; 6] = [
     "mirt-mark.svg",
     "mirt-logo.svg",
     "mirt-logo-reverse.svg",
     "gorgone-mascot.svg",
+    "gorgone-logo.svg",
     "mirt-brand-board.svg",
 ];
 
-const ALL_ASSETS: [&str; 7] = [
+const ALL_ASSETS: [&str; 8] = [
     "mirt-mark.svg",
     "mirt-logo.svg",
     "mirt-logo-reverse.svg",
     "gorgone-mascot.svg",
+    "gorgone-logo.svg",
     "mirt-brand-board.svg",
     "mirt-social-card.png",
     "mirt-palette.css",
