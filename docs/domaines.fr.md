@@ -23,6 +23,8 @@ Rappel des deux contraintes de base :
 | **Curricula / prérequis** | schema.org `Course` + `coursePrerequisites` (JSON-LD), OWL 2 / RDF, SKOS, SHACL | `Dag` de prérequis | `dag_longest_path` = chaîne de prérequis la plus longue, dominateurs | Facile (JSON-LD/RDF) |
 | **Taxonomies / organigrammes** | SKOS (W3C), classifications multi-parents | `Multitree` si mono-parent ; `Dag` sinon | LCA, `subtree_size`, `duplicate_subtree` | Facile |
 | **Réseaux IP** | Tables de routage CIDR (RIB), relations BGP client→fournisseur, arbres de plus courts chemins OSPF, fabrics leaf-spine, arbres multicast | `Multitree` (arbre d'inclusion de préfixes) ; `Dag` (relations AS valley-free, multipath ECMP = diamants) | `lowest_common_ancestor` (plus longue correspondance de préfixe, préfixe commun couvrant de deux hôtes), LPM par descente d'arbre O(profondeur) vs scan naïf O(n), `validate_new_link` (garde-fou anti-boucle), `immediate_dominators` (goulots) | Facile — `examples/cidr_lpm.rs` |
+| **Algorithmes génétiques** | Lignée de population GA (liens parent → enfant, crossover = 2 parents), payloads `PayloadNode<Genome>` | `Dag` (crossover = diamants) | `max_antichain` (pool d'évaluation parallèle), `lowest_common_ancestors` (mixage), `dag_longest_path_weighted` (lignée critique), `immediate_dominators` (goulots), `betweenness_centrality` (hubs) | Moyen — `examples/ga_lineage.rs` |
+| **Analyse de code / scheduling cluster** | Graphes de flot de contrôle (cycliques), scheduling de boucles sur cluster de calcul | `Dag` de condensation SCC (`PayloadNode<LoopInfo>`, poids FLOPs) ; le CFG cyclique brut reste hors de mirt, condensé à l'import | `max_antichain` (lot parallèle), `min_chain_cover` (vagues = makespan), `dag_longest_path_weighted` (chemin critique), `immediate_dominators` (boucles épinglées) | Moyen — `examples/loop_export.rs` |
 
 ## Enseignements transverses
 
@@ -55,6 +57,8 @@ Rappel des deux contraintes de base :
 3. **Taskwarrior JSON** → tâches avec dépendances — proche du cas grit-rs
 4. **Gramps** `.gramps` → `Dag` généalogique — PoC déjà validé
 5. **schema.org JSON-LD** (curriculum) → `Dag` de prérequis + `dag_longest_path`
+6. **Lignée de population GA** → `Dag` avec diamants de crossover — *démo : `examples/ga_lineage.rs`*
+7. **Scheduling de boucles CFG sur cluster** → `Dag` de condensation SCC — *démo : `examples/loop_export.rs`*
 
 ## Références
 

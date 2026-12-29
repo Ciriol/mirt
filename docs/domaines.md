@@ -23,6 +23,8 @@ Reminder of the two base constraints:
 | **Curricula / prerequisites** | schema.org `Course` + `coursePrerequisites` (JSON-LD), OWL 2 / RDF, SKOS, SHACL | Prerequisite `Dag` | `dag_longest_path` = longest prerequisite chain, dominators | Easy (JSON-LD/RDF) |
 | **Taxonomies / org charts** | SKOS (W3C), multi-parent classifications | `Multitree` if single-parent; `Dag` otherwise | LCA, `subtree_size`, `duplicate_subtree` | Easy |
 | **IP networks** | CIDR routing tables (RIB), BGP customer→provider relations, OSPF shortest-path trees, leaf-spine fabrics, multicast trees | `Multitree` (prefix containment tree); `Dag` (valley-free AS relations, ECMP multipath = diamonds) | `lowest_common_ancestor` (longest prefix match, deepest common cover of two hosts), tree-descent LPM O(depth) vs naive O(n), `validate_new_link` (anti-loop guard), `immediate_dominators` (bottlenecks) | Easy — `examples/cidr_lpm.rs` |
+| **Genetic algorithms** | GA population lineage (parent → child links, crossover = 2 parents), `PayloadNode<Genome>` payloads | `Dag` (crossover = diamonds) | `max_antichain` (parallel evaluation pool), `lowest_common_ancestors` (mixing), `dag_longest_path_weighted` (critical lineage), `immediate_dominators` (bottlenecks), `betweenness_centrality` (hubs) | Medium — `examples/ga_lineage.rs` |
+| **Code analysis / cluster scheduling** | Control-flow graphs (cyclic), loop scheduling on compute clusters | `Dag` of SCC condensation (`PayloadNode<LoopInfo>`, FLOPs weights); the raw cyclic CFG stays out of mirt, condensed at import | `max_antichain` (parallel batch), `min_chain_cover` (waves = makespan), `dag_longest_path_weighted` (critical path), `immediate_dominators` (pinned loops) | Medium — `examples/loop_export.rs` |
 
 ## Cross-cutting Insights
 
@@ -54,6 +56,8 @@ Reminder of the two base constraints:
 3. **Taskwarrior JSON** → tasks with dependencies — close to grit-rs use case
 4. **Gramps** `.gramps` → genealogical `Dag` — PoC already validated
 5. **schema.org JSON-LD** (curriculum) → prerequisite `Dag` + `dag_longest_path`
+6. **GA population lineage** → `Dag` with crossover diamonds — *demo: `examples/ga_lineage.rs`*
+7. **CFG loop scheduling on a cluster** → SCC condensation `Dag` — *demo: `examples/loop_export.rs`*
 
 ## References
 
