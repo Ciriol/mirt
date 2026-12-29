@@ -55,7 +55,7 @@ trous (copie compactée + maps d'ids bidirectionnelles).
 ## Sommaire
 
 - [Guide de démarrage](guide-demarrage.md) — installation, premier multitree, contraintes
-- [Identité visuelle](branding.md) — logo, palette, mascotte Gorgone et règles d’utilisation
+- [Identité visuelle](branding.md) — logo, palette, emblème Gorgone et règles d’utilisation
 - [Architecture et contraintes](architecture.md) — `Graph<C, N, E>`, `Multitree` vs `Dag` vs `DateRooted`, `UniquePath`
 - [Catalogue des algorithmes](algorithmes.md) — requêtes, LCA, dominateurs, plus courts chemins, hashs canoniques
 - [petgraph-compat](petgraph-compat.fr.md) — algorithmes orientés vérifiés sur `&Graph` et algorithmes non orientés via la vue fail-closed `try_undirected()` (aussi [EN](petgraph-compat.md))

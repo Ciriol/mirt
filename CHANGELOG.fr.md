@@ -11,7 +11,7 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ### Ajouté
 - *(branding)* Identité visuelle originale : logos vectoriels principal et
-  inversé, palette CSS fonctionnelle de sept couleurs, mascotte Gorgone inspirée
+  inversé, palette CSS fonctionnelle de sept couleurs, emblème végétal Gorgone inspiré
   de *Paramuricea clavata* avec deux accents propres à l’espèce, guides
   bilingues et carte GitHub de 1280×640. Les assets autonomes sont couverts par
   des tests de portabilité et de contraste WCAG.

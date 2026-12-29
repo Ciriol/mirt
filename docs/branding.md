@@ -12,12 +12,12 @@ qui partagent un descendant puis se ramifient : cette fusion ne forme pas de
 diamant, car les racines ne sont pas comparables. C’est une représentation
 directe du multitree.
 
-**La Gorgone**, inspirée de [*Paramuricea clavata*](https://fr.wikipedia.org/wiki/Paramuricea_clavata),
-est une gardienne méditerranéenne au visage souriant. Son éventail ocre, ses
-rameaux sans anastomose et ses polypes roses à huit tentacules évoquent les
-arbres marins et les multitrees. Sa devise est **« Des branches, pas des
-diamants »**. Elle rappelle aussi la vulnérabilité de cette espèce, sans jamais
-masquer l’information.
+**L’emblème Gorgone**, inspiré de [*Paramuricea clavata*](https://fr.wikipedia.org/wiki/Paramuricea_clavata),
+est une signature végétale sans visage. Ses cinq branches principales, ses neuf
+polypes roses à huit rayons et ses contours bleu Nuit épais forment un logo aux
+aplats, dans l’esprit des mascottes libres GNU, BSD Daemon et Puffy sans
+reproduire leurs dessins. Sa devise est **« Des branches, pas des diamants »** ;
+il rappelle aussi la vulnérabilité de cette espèce méditerranéenne.
 
 ## Fichiers livrés
 
@@ -26,7 +26,8 @@ masquer l’information.
 | Logo principal | [`mirt-logo.svg`](assets/branding/mirt-logo.svg) | README, documentation et supports clairs |
 | Logo inversé | [`mirt-logo-reverse.svg`](assets/branding/mirt-logo-reverse.svg) | Fonds bleu Nuit ou photographies sombres |
 | Symbole seul | [`mirt-mark.svg`](assets/branding/mirt-mark.svg) | Favicon, avatar, petite interface |
-| Mascotte | [`gorgone-mascot.svg`](assets/branding/gorgone-mascot.svg) | Guides, tutoriels et communications communauté |
+| Emblème Gorgone | [`gorgone-logo.svg`](assets/branding/gorgone-logo.svg) | Logo communauté, avatar et supports méditerranéens |
+| Illustration legacy | [`gorgone-mascot.svg`](assets/branding/gorgone-mascot.svg) | Compatibilité et archives |
 | Planche vectorielle | [`mirt-brand-board.svg`](assets/branding/mirt-brand-board.svg) | Présentation modifiable de l’identité |
 | Carte sociale PNG | [`mirt-social-card.png`](assets/branding/mirt-social-card.png) | Prévisualisation GitHub, 1280 × 640 px |
 | Tokens CSS | [`mirt-palette.css`](assets/branding/mirt-palette.css) | Réutilisation des couleurs dans les interfaces |
@@ -52,9 +53,9 @@ références internes `<use href="#polyp">` restent dans le même fichier.
 | Nom | Hex | Token CSS | Rôle |
 |---|---|---|---|
 | Ocre Gorgone | `#D98E32` | `--mirt-gorgone` | Tronc et rameaux, d’après la photo de référence |
-| Rose Polype | `#F4A7B9` | `--mirt-polyp` | Polypes, corallites et joues |
+| Rose Polype | `#F4A7B9` | `--mirt-polyp` | Polypes et fleurs |
 
-Ces deux accents appartiennent à la mascotte et ne remplacent pas les sept
+Ces deux accents appartiennent à l’emblème et ne remplacent pas les sept
 couleurs fonctionnelles.
 
 Après inclusion de `mirt-palette.css` :
@@ -96,13 +97,15 @@ seule couleur : ajouter toujours une icône ou un libellé.
 - Ne pas déformer, tourner, reconfigurer, ajouter d’ombre ou changer les couleurs.
 - Pour un très petit favicon, utiliser uniquement `mirt-mark.svg`.
 
-## La Gorgone
+## L’emblème Gorgone
 
-- Réserver la Gorgone aux guides, exemples, notes de version, espaces communauté
-  et sensibilisations à la Méditerranée.
-- Largeur minimale recommandée : 96 px ; conserver le SVG transparent.
-- Ne pas la placer dans les messages d’erreur, les benchmarks ou les schémas techniques.
-- Ne pas modifier son expression, ses couleurs ou ses huit tentacules par polype.
+- Utiliser l’emblème pour le logo communauté, les avatars, les guides et les
+  sensibilisations à la Méditerranée.
+- Largeur minimale recommandée : 64 px ; conserver le médaillon Menthe et son
+  contour bleu Nuit.
+- Ne pas ajouter de visage, de membres, de pot, d’ombre ou de dégradé.
+- Préserver les cinq branches principales, les neuf polypes et les huit rayons
+  de chaque fleur.
 - Ne pas ajouter de boucles ou de diamants entre les rameaux.
 
 ## Typographie
@@ -120,8 +123,10 @@ exporté en 1280 × 640 px depuis la planche vectorielle.
 ## Licence et références
 
 Les illustrations et le lettrage original sont fournis sous la licence MIT du
-projet. La mascotte est une création vectorielle originale inspirée de la fiche
+projet. L’emblème est une création vectorielle originale inspirée de la fiche
 [*Paramuricea clavata*](https://fr.wikipedia.org/wiki/Paramuricea_clavata) et
-d’une photographie fournie pour le projet ; la photographie n’est pas
-redistribuée. La planche utilise des contours de la police Inter (SIL OFL) ;
+des photographies fournies pour le projet ; elles ne sont pas
+redistribuées. GNU, BSD Daemon et Puffy sont des références de style seulement ;
+leurs dessins ne sont pas reproduits. La planche utilise des contours de la
+police Inter (SIL OFL) ;
 aucun fichier de police n’est redistribué.
