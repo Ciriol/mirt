@@ -78,6 +78,68 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         }
         dist
     }
+
+    /// In-degree map over all node ids: `indeg[n]` = number of parent
+    /// backlinks of `n` (dangling parents counted; a missing node maps to
+    /// 0 via `get`). MR-6b (note 119 G1): mutualizes the construction
+    /// duplicated verbatim in `topological_order`, `depth`,
+    /// `topological_generations` and `lexicographical_topological_sort`.
+    /// Iteration uses `nodes().keys()` — the exact same order as the
+    /// historical inline constructions. `all_topological_sorts` keeps its
+    /// own variant (existing parents only) on purpose.
+    pub(crate) fn indeg_map(&self) -> HashMap<Ix, usize> {
+        let mut indeg: HashMap<Ix, usize> = HashMap::new();
+        for &n in self.nodes().keys() {
+            indeg.insert(n, self.get(n).map(|x| x.parents().len()).unwrap_or(0));
+        }
+        indeg
+    }
+
+    /// Longest-path depth of every discovered child node, computed with
+    /// Kahn's algorithm over [`Graph::indeg_map`] — the loop historically
+    /// duplicated verbatim in `depth` and `topological_generations`.
+    /// Roots and cycle nodes get **no entry** (callers use `unwrap_or(0)` /
+    /// `contains_key`, as historically); dangling children can receive an
+    /// entry (callers filter them).
+    pub(crate) fn depth_map(&self) -> HashMap<Ix, usize> {
+        let mut depth: HashMap<Ix, usize> = HashMap::new();
+        let mut indeg: HashMap<Ix, usize> = self.indeg_map();
+        let mut queue: VecDeque<Ix> = indeg
+            .iter()
+            .filter(|(_, d)| **d == 0)
+            .map(|(&n, _)| n)
+            .collect();
+        for &n in &queue {
+            indeg.remove(&n);
+        }
+        while let Some(n) = queue.pop_front() {
+            let d = depth.get(&n).copied().unwrap_or(0);
+            if let Some(node) = self.get(n) {
+                for &c in node.children() {
+                    let nd = d + 1;
+                    depth
+                        .entry(c)
+                        .and_modify(|e| *e = (*e).max(nd))
+                        .or_insert(nd);
+                    // None: already queued or processed — never re-queued
+                    let ready = match indeg.get_mut(&c) {
+                        Some(e) => {
+                            // saturating: an incoherent graph may list more
+                            // child-edges than parent backlinks — never underflow
+                            *e = e.saturating_sub(1);
+                            *e == 0
+                        }
+                        None => false,
+                    };
+                    if ready {
+                        indeg.remove(&c);
+                        queue.push_back(c);
+                    }
+                }
+            }
+        }
+        depth
+    }
 }
 
 #[cfg(test)]
@@ -114,5 +176,36 @@ mod tests {
         assert_eq!(dist.get(&2), Some(&1));
         assert_eq!(dist.get(&3), Some(&2));
         assert_eq!(dist.len(), 3);
+    }
+
+    #[test]
+    fn indeg_map_counts_parent_backlinks() {
+        let g = chain(); // 1 -> 2 -> 3
+        let indeg = g.indeg_map();
+        assert_eq!(indeg.get(&1), Some(&0));
+        assert_eq!(indeg.get(&2), Some(&1));
+        assert_eq!(indeg.get(&3), Some(&1));
+        assert_eq!(indeg.len(), 3);
+    }
+
+    #[test]
+    fn depth_map_longest_path_from_any_root() {
+        // diamond 1 -> {2,3} -> 4 : depth(4) = 2 via either path.
+        // Roots get NO entry (historical contract: callers use
+        // unwrap_or(0) / contains_key).
+        let mut g: Graph<Dag, Node, ()> = Graph::new();
+        for id in 1..=4 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(1, 3).unwrap();
+        g.link(2, 4).unwrap();
+        g.link(3, 4).unwrap();
+        let depth = g.depth_map();
+        assert_eq!(depth.get(&1), None); // root: no entry
+        assert_eq!(depth.get(&2), Some(&1));
+        assert_eq!(depth.get(&3), Some(&1));
+        assert_eq!(depth.get(&4), Some(&2));
+        assert_eq!(depth.len(), 3);
     }
 }

@@ -240,6 +240,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `git cliff --prepend` must NOT be used while a curated `[Unreleased]`
   exists (the generated section would land above it, leaving a zombie
   section — demonstrated 2026-12-29 on a /tmp copy).
+- *(refactor)* **MR-6b: mutualized Kahn constructions (note 119, G1)** —
+  `src/traversal.rs` gains `indeg_map` (replaces the in-degree construction
+  duplicated verbatim in `topological_order`, `depth`,
+  `topological_generations` and `lexicographical_topological_sort`) and
+  `depth_map` (replaces the Kahn longest-path loop duplicated verbatim in
+  `depth` and `topological_generations`). No behavior change: same
+  iteration order (`nodes().keys()`), same outputs; variants with distinct
+  semantics (`all_topological_sorts` existing-parents-only indegree,
+  `backprop` reverse Kahn) kept inline with comments. 2 new tests.
+  Observation flagged for a separate arbitration: `topological_order`
+  breaks ties by *descending* id (ascending sort + `pop()` from the end),
+  while its doc says "ascending id" — pre-existing, not changed here.
 
 ### Fixed
 - *(model)* **fresh-id collision in `meld` / `duplicate_subtree` — silent

@@ -255,6 +255,19 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   `git cliff --prepend` tant qu'un `[Unreleased]` curé existe (la section
   générée se placerait au-dessus, laissant une section zombie — démontré
   le 2026-12-29 sur une copie /tmp).
+- *(refactor)* **MR-6b : constructions Kahn mutualisées (note 119, G1)** —
+  `src/traversal.rs` gagne `indeg_map` (remplace la construction d'indegree
+  dupliquée verbatim dans `topological_order`, `depth`,
+  `topological_generations` et `lexicographical_topological_sort`) et
+  `depth_map` (remplace la boucle Kahn des plus longs chemins dupliquée
+  verbatim dans `depth` et `topological_generations`). Aucun changement de
+  comportement : même ordre d'itération (`nodes().keys()`), mêmes sorties ;
+  les variantes à sémantique distincte (`all_topological_sorts` indegree
+  parents existants uniquement, `backprop` Kahn inverse) restent inline
+  avec commentaires. 2 nouveaux tests. Observation signalée pour un
+  arbitrage séparé : `topological_order` départage les ex-aequo par id
+  *décroissant* (tri ascendant + `pop()` en fin), alors que sa doc dit
+  « ascending id » — préexistant, non modifié ici.
 
 ### Corrigé
 - *(model)* **collision d'ids frais dans `meld` / `duplicate_subtree` —
