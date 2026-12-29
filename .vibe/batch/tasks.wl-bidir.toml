@@ -1,0 +1,81 @@
+# Manifeste du kit batch mirt — WL bidirectionnel + série de benchs (2026-12-29).
+#
+# Contexte : audit des affirmations scientifiques (note vault « Audit 2026-12-29
+# (nuit) ») → le claim « WL-1 adequate » de canonical_hash est FALSIFIÉ
+# (contre-exemple n=4 : {1→3,2→3,4 isolé} vs {1→4,2→3}, même hash, non
+# isomorphes ; 70 collisions à n≤6). L'analyse « vers un WL-1 adéquat » a validé
+# empiriquement le WL bidirectionnel (parents+enfants) : 0 collision à n≤6,
+# invariance préservée — mais a prouvé qu'AUCUN WL-1 n'est adéquat en général
+# (paire biregulière n=8 : C8 alterné vs 2×C4 alterné).
+#
+# Décision mainteneur (2026-12-29) : adopter le WL bidirectionnel + corriger la
+# doc + tests de non-régression (n=4 distingué, n=8 canari de la limite) +
+# série de benchs.
+#
+# Vagues (dépendances) :
+#   Vague 1 (parallèle, fichiers disjoints) : wl-bidir-impl (src/model.rs,
+#     tests/, CHANGELOG*) + wl-bench-series (benches/bench.rs uniquement).
+#     Lançables depuis une branche agent déjà commitée (le kit le supporte).
+#   Vague 2 (après merge de la MR impl sur master) : wl-bench-after +
+#     wl-review-impl (readonly, parallélisables).
+#
+# Exemples de lancement (depuis la racine du dépôt) :
+#   TMPDIR=$HOME/.cache/tmp BATCH_ROOT=$HOME/.cache/mirt-batch-wl \
+#     .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.wl-bidir.toml --dry-run --no-fetch
+#   TMPDIR=$HOME/.cache/tmp BATCH_ROOT=$HOME/.cache/mirt-batch-wl \
+#     .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.wl-bidir.toml --no-fetch \
+#     --only wl-bidir-impl,wl-bench-series --parallel 2 --max-budget 6
+#   # vague 2, après merge de la MR impl :
+#   TMPDIR=$HOME/.cache/tmp BATCH_ROOT=$HOME/.cache/mirt-batch-wl2 \
+#     .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.wl-bidir.toml --no-fetch \
+#     --only wl-bench-after,wl-review-impl --parallel 2 --max-budget 4.5
+
+[defaults]
+agent = "reviewer"
+model = "mistral-large-4-0"
+mode = "readonly"
+max_turns = 60
+time_limit = 2700
+max_price = 4.0
+
+[[tasks]]
+id = "wl-bidir-impl"
+prompt = "prompts/wl-bidir-impl.md"
+agent = "hashfix"
+model = "mistral-large-4-0"
+mode = "write"
+max_turns = 90
+time_limit = 3600
+max_price = 4.0
+
+[[tasks]]
+id = "wl-bench-series"
+prompt = "prompts/wl-bench-series.md"
+agent = "refactor"
+model = "mistral-5-0-flash"
+mode = "write"
+max_turns = 60
+time_limit = 2400
+max_price = 1.5
+
+[[tasks]]
+id = "wl-bench-after"
+prompt = "prompts/wl-bench-after.md"
+agent = "reviewer"
+model = "mistral-large-4-0"
+mode = "readonly"
+max_turns = 60
+time_limit = 2400
+max_price = 2.0
+vars = { BASELINE_FILE = "benches/baseline-series.md" }
+
+[[tasks]]
+id = "wl-review-impl"
+prompt = "prompts/wl-review-impl.md"
+agent = "reviewer"
+model = "mistral-large-4-0"
+mode = "readonly"
+max_turns = 60
+time_limit = 2400
+max_price = 2.0
+vars = { IMPL_BRANCH = "agent/batch-wl-bidir-impl" }
