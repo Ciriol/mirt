@@ -5,6 +5,7 @@
 //! - `vault`: shared markdown-vault parser (`vault_import`, `vault_health`)
 //! - `cidr`: CIDR prefix containment tree on `Graph<Multitree>` (`cidr_lpm`)
 //! - `ga`: genetic algorithm lineage on `Graph<Dag>` (`ga_lineage`)
+//! - `onemax`: OneMax benchmark GA lineage on `Graph<Dag>` (`onemax_lineage`)
 //! - `loops`: CFG loop condensation (petgraph SCC) + cluster export
 //!   scheduling on `Graph<Dag, PayloadNode<LoopInfo>, f64>` (`loop_export`)
 //!
@@ -17,6 +18,7 @@
 pub mod cidr;
 pub mod ga;
 pub mod loops;
+pub mod onemax;
 pub mod vault;
 
 use mirt_core::constraints::DateRooted;
