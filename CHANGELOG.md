@@ -319,6 +319,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   while its doc says "ascending id" — pre-existing, not changed here.
 
 ### Fixed
+- *(io)* **Fail-closed hardening of the readers in `src/io.rs` (review-io
+  report, 4 MAJOR findings)** — no more silent data loss on hostile input:
+  - node-link JSON ids that do not fit in `Ix` are rejected with the new
+    `NodeLinkError::IdOutOfRange { file_id }` variant (both enums are
+    `#[non_exhaustive]`, so this is a backward-compatible minor addition)
+    instead of being silently imported under a saturated `from_usize` id —
+    checked on node ids and link endpoints, in `from_node_link_json` and on
+    the classification paths of `auto_from_node_link_json` /
+    `routed_from_node_link_json` (petgraph branch included);
+  - GraphML documents declaring more nodes than `Ix` can represent are
+    rejected with the new `GraphMlError::IdSpaceExhausted { declared }`
+    variant instead of silently replacing nodes once the sequential id
+    space saturates (`add_node` replaces) — checked in `from_graphml` and
+    on the classification/petgraph paths of `auto_from_graphml` /
+    `routed_from_graphml`;
+  - a nested `<node>` is rejected with `GraphMlError::Xml` instead of
+    silently losing the outer node;
+  - `edgedefault` is now checked on both `<graph>` and `<graph/>` forms,
+    whitespace-trimmed, and any value other than `"directed"` is rejected
+    (`undirected` in any case with `GraphMlError::UndirectedGraph`, other
+    values with `GraphMlError::Xml`) instead of silently importing a
+    non-directed document as directed.
+  8 new integration tests (`tests/io.rs`, `tests/graphml.rs`); criterion
+  group `serialization` shows no regression on the readers.
 - *(model)* **`topological_order` tie-break aligned with the documented
   contract + worst-case complexity fixed** (batch perf pipeline, note 119):
   the Kahn frontier was re-sorted with `sort_unstable()` at every iteration
