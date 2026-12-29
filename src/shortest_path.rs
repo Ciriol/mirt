@@ -81,6 +81,16 @@ fn key(cost: f64) -> Reverse<u64> {
     Reverse(ordered)
 }
 
+/// Result of the shared DAG longest-path relaxation (private helper
+/// `dag_relax`): the distances, the predecessor map (populated only when
+/// `track_pred` is set) and the topological-order length used to bound path
+/// reconstruction.
+struct DagRelax<Ix: IndexType> {
+    dist: HashMap<Ix, f64>,
+    pred: HashMap<Ix, Ix>,
+    bound: usize,
+}
+
 impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Dijkstra's algorithm from `start`. If `goal` is given, the search stops
     /// as soon as `goal` is settled. `cost(origin, dest)` gives the (non-negative)
@@ -93,42 +103,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         goal: Option<Ix>,
         cost: impl Fn(Ix, Ix) -> f64,
     ) -> ShortestPaths<Ix> {
-        let mut dist: HashMap<Ix, f64> = HashMap::new();
-        let mut pred: HashMap<Ix, Ix> = HashMap::new();
-        if self.get(start).is_none() {
-            return ShortestPaths { dist, pred };
-        }
-        dist.insert(start, 0.0);
-        let mut heap: BinaryHeap<(Reverse<u64>, Ix)> = BinaryHeap::new();
-        heap.push((key(0.0), start));
-        while let Some((Reverse(_), u)) = heap.pop() {
-            if let Some(&d) = dist.get(&u) {
-                // stale entry check happens on push side via dist comparison
-                let _ = d;
-            }
-            if goal == Some(u) {
-                break;
-            }
-            let du = dist[&u];
-            let children: Vec<Ix> = self
-                .get(u)
-                .map(|n| n.children().to_vec())
-                .unwrap_or_default();
-            for v in children {
-                let w = cost(u, v);
-                if !w.is_finite() || w < 0.0 {
-                    continue; // skip unusable / negative-cost links
-                }
-                let nd = du + w;
-                let better = dist.get(&v).map(|&d| nd < d).unwrap_or(true);
-                if better {
-                    dist.insert(v, nd);
-                    pred.insert(v, u);
-                    heap.push((key(nd), v));
-                }
-            }
-        }
-        ShortestPaths { dist, pred }
+        // P6 (lot 20, constat 1): the heap loop is mutualized into
+        // `best_first_search`, shared with `astar`; Dijkstra is the special
+        // case `priority(v, d) = key(d)`.
+        self.best_first_search(start, goal, cost, |_, d| key(d))
     }
 
     /// A* from `start` to `goal` with heuristic `h(node)` (must be admissible:
@@ -151,35 +129,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         if self.get(start).is_none() || self.get(goal).is_none() {
             return None;
         }
-        let mut dist: HashMap<Ix, f64> = HashMap::new();
-        let mut pred: HashMap<Ix, Ix> = HashMap::new();
-        dist.insert(start, 0.0);
-        let mut heap: BinaryHeap<(Reverse<u64>, Ix)> = BinaryHeap::new();
-        heap.push((key(h(start)), start));
-        while let Some((Reverse(_), u)) = heap.pop() {
-            if u == goal {
-                return Some(ShortestPaths { dist, pred });
-            }
-            let du = dist[&u];
-            let children: Vec<Ix> = self
-                .get(u)
-                .map(|n| n.children().to_vec())
-                .unwrap_or_default();
-            for v in children {
-                let w = cost(u, v);
-                if !w.is_finite() || w < 0.0 {
-                    continue;
-                }
-                let nd = du + w;
-                let better = dist.get(&v).map(|&d| nd < d).unwrap_or(true);
-                if better {
-                    dist.insert(v, nd);
-                    pred.insert(v, u);
-                    heap.push((key(nd + h(v)), v));
-                }
-            }
-        }
-        None // goal unreachable
+        // P6 (lot 20, constat 1): same best-first loop as `dijkstra`
+        // (`best_first_search`), with the A* priority `key(d + h(v))`.
+        let sp = self.best_first_search(start, Some(goal), cost, |v, d| key(d + h(v)));
+        // The goal is settled exactly when it is reachable: heap entries are
+        // pushed only when a dist improves, and the heap drains fully when
+        // the goal is never popped.
+        sp.dist.contains_key(&goal).then_some(sp)
     }
 
     /// Longest path in the DAG by relaxation in topological order — O(V + E).
@@ -207,6 +163,166 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         start: Option<Ix>,
         cost: impl Fn(Ix, Ix) -> f64,
     ) -> Option<(Vec<Ix>, f64)> {
+        // P6 (lot 20, constat 1): the relaxation loop, the deterministic end
+        // selection and the bounded path reconstruction are mutualized into
+        // `dag_relax` / `dag_longest_end` / `dag_reconstruct`, shared by the
+        // whole `dag_longest_path*` family. The edge-cost closure is adapted
+        // to the `Option<f64>` contract: a non-finite cost (e.g. a missing
+        // weight rendered +inf/NaN by the closure) yields `None` and the
+        // edge is skipped, fail-closed — never relaxed, never winning the
+        // maximum (review 2026-12-29, constat P2-2).
+        let relax = self.dag_relax(
+            start,
+            |u, v| {
+                let w = cost(u, v);
+                w.is_finite().then_some(w)
+            },
+            true,
+        )?;
+        let (end, total) = self.dag_longest_end(&relax.dist)?;
+        let path = Self::dag_reconstruct(&relax.pred, end, relax.bound);
+        Some((path, total))
+    }
+
+    /// Total cost of the longest path (see [`Graph::dag_longest_path`]) without
+    /// reconstructing the path — standalone relaxation, no predecessor map.
+    /// `None` under the same conditions. Non-finite link costs are skipped
+    /// (fail-closed, same contract as [`Graph::dag_longest_path`], review
+    /// 2026-12-29 constat P2-2); the maximum over the remaining distances is
+    /// computed with `total_cmp` (total order), so the result cannot depend on
+    /// the hash-map iteration order (D1, MR-5).
+    #[must_use]
+    pub fn dag_longest_path_length(
+        &self,
+        start: Option<Ix>,
+        cost: impl Fn(Ix, Ix) -> f64,
+    ) -> Option<f64> {
+        // P6 (lot 20, constat 1): same shared relaxation (`dag_relax`) as
+        // `dag_longest_path`, without the predecessor map; the maximum is
+        // selected by `dag_longest_end` (ascending id order, `total_cmp`),
+        // so the returned value cannot depend on the hash-map iteration
+        // order (D1, MR-5).
+        let relax = self.dag_relax(
+            start,
+            |u, v| {
+                let w = cost(u, v);
+                w.is_finite().then_some(w)
+            },
+            false,
+        )?;
+        self.dag_longest_end(&relax.dist).map(|(_, d)| d)
+    }
+
+    /// Longest path reading the **stored edge weights** directly (`E: Into<f64>`),
+    /// without a cost closure: the relaxation walks the real links in
+    /// topological order with one weight lookup per link. Same semantics as
+    /// [`Graph::dag_longest_path`] with `cost = |a, b| edge_weight(a, b)`.
+    /// Returns `(path, total_cost)` or `None` under the same conditions.
+    ///
+    /// Only weights backing a real link (the origin lists the destination as
+    /// child) are considered: on an incoherent graph (e.g. deserialized
+    /// without validation) the weights map may hold orphan entries, which
+    /// are ignored **by construction** — the walk iterates real links only,
+    /// so no phantom edge can ever be relaxed. Dangling child ids are
+    /// skipped as in [`Graph::dag_longest_path`], and stored **non-finite**
+    /// weights (`+inf`/`NaN`) are skipped too (fail-closed, same contract as
+    /// the closure variants, review 2026-12-29 constat P2-2). On a tie for
+    /// the maximum cost, the **smallest node id** wins (deterministic
+    /// witness, D1/MR-5).
+    #[must_use]
+    pub fn dag_longest_path_weighted(&self, start: Option<Ix>) -> Option<(Vec<Ix>, f64)>
+    where
+        E: Copy + Into<f64>,
+    {
+        // P6 (lot 20, constat 1): same shared relaxation (`dag_relax`) as
+        // the closure variants; the edge-cost accessor reads the stored
+        // weights — one lookup per real link, so orphan weight entries are
+        // ignored by construction, dangling child ids yield `None` (never
+        // relaxed, never panicking) and stored non-finite weights are
+        // skipped (fail-closed, same contract, review 2026-12-29 constat
+        // P2-2).
+        let relax = self.dag_relax(
+            start,
+            |u, v| {
+                self.get(v)?; // dangling child id: skip, never panic
+                let w = self.weights().get(&(u, v))?;
+                let w: f64 = (*w).into();
+                w.is_finite().then_some(w)
+            },
+            true,
+        )?;
+        let (end, total) = self.dag_longest_end(&relax.dist)?;
+        let path = Self::dag_reconstruct(&relax.pred, end, relax.bound);
+        Some((path, total))
+    }
+
+    /// Shared best-first search loop of [`Graph::dijkstra`] and
+    /// [`Graph::astar`] (P6, lot 20 constat 1): min-heap keyed by
+    /// `priority(node, dist)`, non-finite or negative link costs skipped
+    /// (fail-closed), early stop when `goal` is settled. Dijkstra uses
+    /// `priority = |_, d| key(d)`; A* uses `|v, d| key(d + h(v))`.
+    /// Unknown `start` yields empty maps (Dijkstra contract).
+    fn best_first_search(
+        &self,
+        start: Ix,
+        goal: Option<Ix>,
+        cost: impl Fn(Ix, Ix) -> f64,
+        priority: impl Fn(Ix, f64) -> Reverse<u64>,
+    ) -> ShortestPaths<Ix> {
+        let mut dist: HashMap<Ix, f64> = HashMap::new();
+        let mut pred: HashMap<Ix, Ix> = HashMap::new();
+        if self.get(start).is_none() {
+            return ShortestPaths { dist, pred };
+        }
+        dist.insert(start, 0.0);
+        let mut heap: BinaryHeap<(Reverse<u64>, Ix)> = BinaryHeap::new();
+        heap.push((priority(start, 0.0), start));
+        while let Some((_, u)) = heap.pop() {
+            if goal == Some(u) {
+                break;
+            }
+            // A popped node always has a dist entry (pushed only after
+            // `dist.insert`); the let-else is defense-in-depth, never taken.
+            let Some(&du) = dist.get(&u) else {
+                continue;
+            };
+            let children: Vec<Ix> = self
+                .get(u)
+                .map(|n| n.children().to_vec())
+                .unwrap_or_default();
+            for v in children {
+                let w = cost(u, v);
+                if !w.is_finite() || w < 0.0 {
+                    continue; // skip unusable / negative-cost links
+                }
+                let nd = du + w;
+                let better = dist.get(&v).map(|&d| nd < d).unwrap_or(true);
+                if better {
+                    dist.insert(v, nd);
+                    pred.insert(v, u);
+                    heap.push((priority(v, nd), v));
+                }
+            }
+        }
+        ShortestPaths { dist, pred }
+    }
+
+    /// Shared DAG longest-path relaxation (P6, lot 20 constat 1) of
+    /// [`Graph::dag_longest_path`], [`Graph::dag_longest_path_length`] and
+    /// [`Graph::dag_longest_path_weighted`]: distances are initialized from
+    /// `start` (or every node when `start` is `None`) and relaxed by walking
+    /// `topological_order()`, O(V + E). `edge_cost(u, v)` returns the finite
+    /// cost of the link or `None` to skip it (non-finite cost, dangling child,
+    /// missing weight — fail-closed). Returns `None` when the graph is empty
+    /// or `start` is unknown; otherwise the distances, the predecessor map
+    /// (populated only when `track_pred`) and the topological-order length
+    /// used to bound path reconstruction.
+    fn dag_relax(
+        &self,
+        start: Option<Ix>,
+        edge_cost: impl Fn(Ix, Ix) -> Option<f64>,
+        track_pred: bool,
+    ) -> Option<DagRelax<Ix>> {
         let order = self.topological_order();
         if order.is_empty() {
             return None;
@@ -231,43 +347,42 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             };
             if let Some(n) = self.get(u) {
                 for &v in n.children() {
-                    // No per-edge dangling guard here: on an incoherent graph
-                    // a dangling child id may enter `dist`/`pred`, but (a) the
-                    // end selection below filters to real nodes, and (b)
-                    // predecessor values are always origins taken from
+                    // `edge_cost` returning None skips the edge fail-closed.
+                    // Note: on an incoherent graph a dangling child id may
+                    // enter `dist`/`pred` through a closure-based cost, but
+                    // (a) the end selection below filters to real nodes, and
+                    // (b) predecessor values are always origins taken from
                     // `order` (real nodes), so the reconstructed chain from a
-                    // real end only contains real nodes. Note: the `cost`
-                    // closure may then be called with an unknown id —
-                    // incoherent graphs already yield meaningless results.
-                    let w = cost(u, v);
-                    if !w.is_finite() {
-                        // Non-finite cost (e.g. a missing weight rendered
-                        // +inf/NaN by the closure): skipped, fail-closed,
-                        // exactly like dijkstra/astar (review 2026-12-29,
-                        // constat P2-2).
+                    // real end only contains real nodes.
+                    let Some(w) = edge_cost(u, v) else {
                         continue;
-                    }
+                    };
                     let nd = du + w;
                     let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
                     if better {
                         dist.insert(v, nd);
-                        pred.insert(v, u);
+                        if track_pred {
+                            pred.insert(v, u);
+                        }
                     }
                 }
             }
         }
-        // End selection restricted to real nodes: on an incoherent graph a
-        // dangling child id may have received a dist entry above, but it must
-        // not become the path endpoint (O(V) filter instead of an O(E)
-        // per-edge guard).
-        // End selection restricted to real nodes, iterated in **ascending id
-        // order** (`all_ids` is sorted): on a cost tie the **smallest id**
-        // wins, so the witness is deterministic across processes (D1, MR-5 —
-        // previously `dist.iter().max_by(...)` let the randomized HashMap
-        // iteration order pick the tied endpoint). `total_cmp` keeps NaN costs
-        // deterministic (total order). Dangling `dist` entries are skipped by
-        // construction: `all_ids` lists real nodes only, and `dist.get` skips
-        // nodes without an entry.
+        Some(DagRelax {
+            dist,
+            pred,
+            bound: order.len(),
+        })
+    }
+
+    /// Deterministic end selection of the DAG longest path (shared by the
+    /// `dag_longest_path*` family): iterate real node ids in **ascending**
+    /// order (`all_ids` is sorted) and keep the strictly greatest
+    /// `total_cmp` distance — on a cost tie the **smallest id** wins, so the
+    /// witness is deterministic across processes (D1, MR-5); `total_cmp`
+    /// keeps NaN deterministic (total order). Dangling `dist` entries are
+    /// skipped by construction: `all_ids` lists real nodes only.
+    fn dag_longest_end(&self, dist: &HashMap<Ix, f64>) -> Option<(Ix, f64)> {
         let mut best: Option<(Ix, f64)> = None;
         for &id in self.all_ids().iter() {
             let Some(&d) = dist.get(&id) else {
@@ -277,14 +392,17 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 best = Some((id, d));
             }
         }
-        let (end, total) = best?;
+        best
+    }
+
+    /// Bounded predecessor-chain reconstruction: a simple path cannot visit
+    /// more nodes than the graph contains, so capping the walk at `bound`
+    /// steps guarantees termination even if the predecessor map contains a
+    /// cycle (incoherent graph) — no visited-set allocation needed.
+    fn dag_reconstruct(pred: &HashMap<Ix, Ix>, end: Ix, bound: usize) -> Vec<Ix> {
         let mut path = vec![end];
         let mut cur = end;
-        // Bounded reconstruction: a simple path cannot visit more nodes than
-        // the graph contains, so capping the walk at `order.len()` steps
-        // guarantees termination even if the predecessor map contains a cycle
-        // (incoherent graph) — no visited-set allocation needed.
-        for _ in 0..order.len() {
+        for _ in 0..bound {
             let Some(&p) = pred.get(&cur) else {
                 break;
             };
@@ -292,174 +410,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             cur = p;
         }
         path.reverse();
-        Some((path, total))
-    }
-
-    /// Total cost of the longest path (see [`Graph::dag_longest_path`]) without
-    /// reconstructing the path — standalone relaxation, no predecessor map.
-    /// `None` under the same conditions. Non-finite link costs are skipped
-    /// (fail-closed, same contract as [`Graph::dag_longest_path`], review
-    /// 2026-12-29 constat P2-2); the maximum over the remaining distances is
-    /// computed with `total_cmp` (total order), so the result cannot depend on
-    /// the hash-map iteration order (D1, MR-5).
-    #[must_use]
-    pub fn dag_longest_path_length(
-        &self,
-        start: Option<Ix>,
-        cost: impl Fn(Ix, Ix) -> f64,
-    ) -> Option<f64> {
-        let order = self.topological_order();
-        if order.is_empty() {
-            return None;
-        }
-        let mut dist: HashMap<Ix, f64> = HashMap::new();
-        match start {
-            Some(s) => {
-                self.get(s)?;
-                dist.insert(s, 0.0);
-            }
-            None => {
-                for &v in &order {
-                    dist.insert(v, 0.0);
-                }
-            }
-        }
-        for &u in &order {
-            let Some(&du) = dist.get(&u) else {
-                continue;
-            };
-            if let Some(n) = self.get(u) {
-                for &v in n.children() {
-                    // No per-edge dangling guard (see `dag_longest_path`):
-                    // phantom dist entries are filtered out at the max below.
-                    let w = cost(u, v);
-                    if !w.is_finite() {
-                        // Non-finite cost: skipped, fail-closed, exactly
-                        // like `dag_longest_path` / dijkstra / astar
-                        // (review 2026-12-29, constat P2-2).
-                        continue;
-                    }
-                    let nd = du + w;
-                    let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
-                    if better {
-                        dist.insert(v, nd);
-                    }
-                }
-            }
-        }
-        // Max restricted to real nodes: a dangling child id may have received
-        // a dist entry above but must not win the maximum (O(V) filter
-        // instead of an O(E) per-edge guard).
-        dist.iter()
-            .filter(|(id, _)| self.nodes().contains_key(id))
-            .map(|(_, &d)| d)
-            .fold(None, |best, d| {
-                Some(match best {
-                    // `total_cmp` (total order, NaN included): the max no
-                    // longer depends on the iteration order, even with NaN
-                    // costs (D1, MR-5) — `b >= d` was false on both sides
-                    // with NaN. Identical to `b >= d` for non-NaN values.
-                    Some(b) if b.total_cmp(&d) != Ordering::Less => b,
-                    _ => d,
-                })
-            })
-    }
-
-    /// Longest path reading the **stored edge weights** directly (`E: Into<f64>`),
-    /// without a cost closure: the relaxation walks the real links in
-    /// topological order with one weight lookup per link. Same semantics as
-    /// [`Graph::dag_longest_path`] with `cost = |a, b| edge_weight(a, b)`.
-    /// Returns `(path, total_cost)` or `None` under the same conditions.
-    ///
-    /// Only weights backing a real link (the origin lists the destination as
-    /// child) are considered: on an incoherent graph (e.g. deserialized
-    /// without validation) the weights map may hold orphan entries, which
-    /// are ignored **by construction** — the walk iterates real links only,
-    /// so no phantom edge can ever be relaxed. Dangling child ids are
-    /// skipped as in [`Graph::dag_longest_path`], and stored **non-finite**
-    /// weights (`+inf`/`NaN`) are skipped too (fail-closed, same contract as
-    /// the closure variants, review 2026-12-29 constat P2-2). On a tie for
-    /// the maximum cost, the **smallest node id** wins (deterministic
-    /// witness, D1/MR-5).
-    #[must_use]
-    pub fn dag_longest_path_weighted(&self, start: Option<Ix>) -> Option<(Vec<Ix>, f64)>
-    where
-        E: Copy + Into<f64>,
-    {
-        let order = self.topological_order();
-        if order.is_empty() {
-            return None;
-        }
-        let mut dist: HashMap<Ix, f64> = HashMap::new();
-        let mut pred: HashMap<Ix, Ix> = HashMap::new();
-        match start {
-            Some(s) => {
-                self.get(s)?;
-                dist.insert(s, 0.0);
-            }
-            None => {
-                for &v in &order {
-                    dist.insert(v, 0.0);
-                }
-            }
-        }
-        for &u in &order {
-            let Some(&du) = dist.get(&u) else {
-                continue;
-            };
-            let Some(n) = self.get(u) else {
-                continue;
-            };
-            for &v in n.children() {
-                if self.get(v).is_none() {
-                    continue; // dangling child id: ignore, never panic
-                }
-                // one weight lookup per real link; orphan weight entries
-                // (no such link) are never visited — ignored by construction
-                let Some(w) = self.weights().get(&(u, v)) else {
-                    continue; // real link without stored weight: not relaxed
-                };
-                let w: f64 = (*w).into();
-                if !w.is_finite() {
-                    continue; // stored non-finite weight: not relaxed (P2-2)
-                }
-                let nd = du + w;
-                let better = dist.get(&v).map(|&d| nd > d).unwrap_or(true);
-                if better {
-                    dist.insert(v, nd);
-                    pred.insert(v, u);
-                }
-            }
-        }
-        // Same deterministic end selection as `dag_longest_path` (D1, MR-5):
-        // ascending id order, smallest id wins a cost tie, `total_cmp` keeps
-        // NaN deterministic. Dangling children were already skipped in the
-        // relaxation loop above, so every `dist` key is a real node.
-        let mut best: Option<(Ix, f64)> = None;
-        for &id in self.all_ids().iter() {
-            let Some(&d) = dist.get(&id) else {
-                continue;
-            };
-            if best.is_none_or(|(_, b)| d.total_cmp(&b) == Ordering::Greater) {
-                best = Some((id, d));
-            }
-        }
-        let (end, total) = best?;
-        let mut path = vec![end];
-        let mut cur = end;
-        // Bounded reconstruction: a simple path cannot visit more nodes than
-        // the graph contains, so capping the walk at `order.len()` steps
-        // guarantees termination even if the predecessor map contains a cycle
-        // (incoherent graph) — no visited-set allocation needed.
-        for _ in 0..order.len() {
-            let Some(&p) = pred.get(&cur) else {
-                break;
-            };
-            path.push(p);
-            cur = p;
-        }
-        path.reverse();
-        Some((path, total))
+        path
     }
 }
 

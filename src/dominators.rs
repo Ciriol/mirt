@@ -12,7 +12,7 @@
 //! Only nodes reachable from `root` appear in the result; `idom(root)` is
 //! `root` itself by convention.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::constraints::Constraints;
 use crate::index::IndexType;
@@ -24,29 +24,33 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Ref: Cooper, Harvey & Kennedy 2001.
     #[must_use]
     pub fn immediate_dominators(&self, root: Ix) -> HashMap<Ix, Ix> {
-        // Reachable set + post-order from root.
+        // Reachable set + post-order from root. P6 (lot 20, constat 3): the
+        // iterative DFS is the shared 3-color core `dfs3`
+        // (src/traversal.rs), the same core as `find_cycle`/`find_diamond`;
+        // the post-order is recorded through the `on_finish` hook. A
+        // dangling id is treated as a leaf (empty adjacency) and recorded in
+        // the post-order, exactly as before.
+        let starts: &[Ix] = if self.get(root).is_some() {
+            std::slice::from_ref(&root)
+        } else {
+            &[]
+        };
         let mut post: Vec<Ix> = Vec::new();
-        let mut visited: HashSet<Ix> = HashSet::new();
-        if self.get(root).is_some() {
-            // iterative DFS recording post-order
-            let mut stack: Vec<(Ix, usize)> = vec![(root, 0)];
-            visited.insert(root);
-            while let Some((cur, idx)) = stack.pop() {
-                let children: Vec<Ix> = self
-                    .get(cur)
-                    .map(|n| n.children().to_vec())
-                    .unwrap_or_default();
-                if idx < children.len() {
-                    stack.push((cur, idx + 1));
-                    let nxt = children[idx];
-                    if visited.insert(nxt) {
-                        stack.push((nxt, 0));
-                    }
-                } else {
-                    post.push(cur);
-                }
-            }
-        }
+        let _: Option<Ix> = self.dfs3(
+            starts,
+            false,
+            |cur| {
+                Some(
+                    self.get(cur)
+                        .map(|n| n.children().to_vec())
+                        .unwrap_or_default(),
+                )
+            },
+            |_| None,
+            |_, _, _| None,
+            |_, _, _| None,
+            |cur| post.push(cur),
+        );
         // Reverse post-order and its index (used to walk "up" the dominator tree).
         let rpo: Vec<Ix> = post.iter().rev().copied().collect();
         let rpo_index: HashMap<Ix, usize> = rpo.iter().enumerate().map(|(i, &n)| (n, i)).collect();
