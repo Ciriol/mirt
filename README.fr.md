@@ -6,11 +6,15 @@
 <p align="center">🇬🇧 <a href="README.md">English</a> &nbsp;·&nbsp; 🇫🇷 <b>Français</b></p>
 
 <p align="center">
+  <a href="https://codespaces.new/Ciriol/mirt"><img src="https://github.com/codespaces/badge.svg" alt="Ouvrir dans GitHub Codespaces"></a>
+</p>
+
+<p align="center">
   <a href="https://crates.io/crates/mirt-core"><img src="https://img.shields.io/crates/v/mirt-core.svg" alt="version crates.io"></a>
   <a href="https://docs.rs/mirt-core"><img src="https://docs.rs/mirt-core/badge.svg" alt="docs.rs"></a>
   <a href="https://github.com/Ciriol/mirt/actions/workflows/ci.yml"><img src="https://github.com/Ciriol/mirt/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb"><img src="https://mybinder.org/badge_logo.svg" alt="Binder"></a>
-  <a href="https://codespaces.new/Ciriol/mirt"><img src="https://github.com/codespaces/badge.svg" alt="Ouvrir dans GitHub Codespaces"></a>
+  <a href="https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb"><img src="https://mybinder.org/badge_logo.svg" alt="Lancer Binder"></a>
+  <a href="https://codecov.io/gh/Ciriol/mirt"><img src="https://codecov.io/gh/Ciriol/mirt/branch/master/graph/badge.svg" alt="codecov"></a>
 </p>
 
 Une bibliothèque Rust pour les **multitrees à contraintes** : un DAG dans
@@ -24,6 +28,17 @@ fonctionnalité optionnelle `petgraph-compat` le branche dans l'écosystème
 d'algorithmes de petgraph. Elle a été initialement extraite de
 [grit-rs](https://github.com/Ciriol/grit-rs) (un gestionnaire de tâches à
 base de multitree), dont le modèle de domaine est le `Node` par défaut.
+
+> En Rust, on adore que le compilateur nous empêche d'écrire des états
+> invalides. Pourtant, dès qu'on manipule des graphes — arbres généalogiques,
+> dépendances de tâches, routage réseau ou bases de connaissances — on retombe
+> sur des structures permissives où un simple lien peut créer un cycle
+> silencieux ou corrompre la topologie.
+>
+> mirt-core résout ce problème : c'est une bibliothèque de multitrees et de DAG
+> sous contraintes, fail-closed par défaut, qui garantit vos invariants
+> structurels à chaque mutation tout en restant branchée sur l'écosystème
+> petgraph.
 
 ## Fonctionnalités
 
