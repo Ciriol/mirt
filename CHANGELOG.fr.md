@@ -486,6 +486,18 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   plus des tests unitaires sur les états du générateur dans
   `src/random.rs`.
 
+### Documentation
+- *(contraintes)* Documentation explicite que les arbres et les forêts sont
+  des cas particuliers de `Multitree` (rustdoc de `Multitree`,
+  `ConstraintClass::Multitree` et `classify_raw_structure` ; README EN/FR ;
+  `docs/architecture.md` + `docs/en/architecture.md`). Aucun changement de
+  comportement.
+- *(tests)* `classify_forest_as_multitree` (tests/model.rs) et
+  `auto_json_forest_dispatches_to_multitree` (tests/io.rs) : une forêt
+  déconnectée classifie `Multitree` via `Graph::classify_constraints` et
+  `classify_raw_structure`, et route vers la branche `Multitree` de
+  `auto_from_node_link_json`.
+
 ## [0.17.0] — 2026-12-25
 
 ### Modifié

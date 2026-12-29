@@ -203,6 +203,23 @@ fn auto_json_multitree_dispatches_to_multitree() {
 }
 
 #[test]
+fn auto_json_forest_dispatches_to_multitree() {
+    // forest: two disjoint components (1 -> 2) and (3 -> 4)
+    let json = r#"{
+        "nodes": [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}],
+        "links": [{"source": 1, "target": 2}, {"source": 3, "target": 4}]
+    }"#;
+    match auto_from_node_link_json::<Node, (), i64>(json, node).expect("auto import") {
+        AutoImport::Multitree(g) => {
+            assert_eq!(g.all_ids().len(), 4);
+            assert!(g.has_child(1, 2));
+            assert!(g.has_child(3, 4));
+        }
+        other => panic!("expected Multitree for a forest, got {other:?}"),
+    }
+}
+
+#[test]
 fn auto_json_diamond_dispatches_to_dag() {
     let json = r#"{
         "nodes": [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}],

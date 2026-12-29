@@ -196,7 +196,11 @@ exports the tree.
 
 ## Constraints (v0.2.0)
 
-`Graph` is `Graph<Multitree>` by default: no cycles, no diamonds. Use
+`Graph` is `Graph<Multitree>` by default: no cycles, no diamonds. Trees and
+forests are special cases of `Multitree`: a tree is a connected multitree with
+a single root and at most one parent per node, and a forest is a multitree
+whose components are trees — several roots are allowed, connectivity is not
+required. Use
 `Graph<Dag>` for a general acyclic graph where diamonds (criss-cross merges)
 are allowed — then the singular `lowest_common_ancestor` is not available, use
 `lowest_common_ancestors` (plural), which is defined for any DAG:

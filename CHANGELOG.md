@@ -450,6 +450,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same-seed determinism, zero-alias contract, boundary-seed validity)
   plus unit tests on the generator states in `src/random.rs`.
 
+### Documentation
+- *(constraints)* Documented explicitly that trees and forests are special
+  cases of `Multitree` (rustdoc of `Multitree`, `ConstraintClass::Multitree`
+  and `classify_raw_structure`; README EN/FR; `docs/architecture.md` +
+  `docs/en/architecture.md`). No behaviour change.
+- *(tests)* `classify_forest_as_multitree` (tests/model.rs) and
+  `auto_json_forest_dispatches_to_multitree` (tests/io.rs): a disconnected
+  forest classifies as `Multitree` through both `Graph::classify_constraints`
+  and `classify_raw_structure`, and routes to the `Multitree` branch of
+  `auto_from_node_link_json`.
+
 ## [0.17.0] — 2026-12-25
 
 ### Changed

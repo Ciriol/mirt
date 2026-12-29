@@ -26,7 +26,11 @@ Quatre axes de généricité :
 ## Jeux de contraintes
 
 - **`Multitree`** (défaut) : pas de self-loop, pas de cycle, pas de diamant —
-  purement structurel. Implémente le marqueur `UniquePath`.
+  purement structurel. Implémente le marqueur `UniquePath`. Les arbres et les
+  forêts sont des cas particuliers : un arbre est un multitree connexe avec une
+  seule racine et au plus un parent par nœud ; une forêt est un multitree dont
+  les composantes sont des arbres (plusieurs racines autorisées — la connexité
+  n'est pas requise, les invariants sont par composante).
 - **`Dag`** : acyclicité seule, diamants autorisés (historique façon criss-cross).
 - **`DateRooted<C>`** (v0.5.0, opt-in) : ajoute par-dessus `C` la règle grit-rs
   « un nœud de date (`NodeData::is_date_node` → `true`) ne peut pas recevoir de

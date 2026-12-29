@@ -84,6 +84,12 @@ pub trait GlobalConstraints: Constraints {
 
 /// Strict multitree constraints (default): no self-loops, no cycles, no
 /// diamonds. Purely structural — date nodes are *not* special here.
+///
+/// Trees and forests are special cases: a **tree** is a connected
+/// `Multitree` with a single root and at most one parent per node; a
+/// **forest** is a `Multitree` whose connected components are trees.
+/// Several roots are allowed — connectivity is *not* required; the
+/// invariants above are checked per component.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Multitree;
 
