@@ -67,6 +67,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (closure invalidation included). Also new `Node::parents()` /
   `Node::children()` read-only getters (the fields are now private — see
   Changed).
+- *(tests)* **Lot 2 testgen (C3+C4, note 119)** — 13 new tests: `natural_cmp`
+  edge cases in `src/sort.rs` (long digit runs compared as strings — no
+  overflow past `u64::MAX`, numbers-before-text at any chunk position,
+  non-ASCII digits treated as text, case-sensitive text runs, leading-zero
+  variants), dominator coverage in `src/dominators.rs` (absent root, isolated
+  root, fully isolated component, multiple roots sharing a child, deep
+  `intersect_dom` walk with a root shortcut edge), and public `sort_children`
+  integration tests in `tests/model.rs` (`SortMode::Id` / `Name` / `Status`).
 
 ### Changed
 - *(ci)* **Checked-feature test matrix** — new `test / checked features`
