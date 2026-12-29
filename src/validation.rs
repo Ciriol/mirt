@@ -28,9 +28,12 @@ use crate::model::{Graph, NodeData};
 
 /// Structured error returned by
 /// [`Graph::validate_global`](crate::model::Graph::validate_global): the
-/// **first** violation found, with a witness when possible. Alternative to
-/// [`Graph::check_invariants`](crate::model::Graph::check_invariants), which
-/// returns `Vec<String>` and stays unchanged.
+/// **first** violation found, with a witness when possible. `from`/`to`
+/// witnesses are always in **link direction** (`from -> to`). See the
+/// [module](self) docs for the check order.
+///
+/// `#[non_exhaustive]`: new variants may be added in any release — match with
+/// a wildcard arm.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ValidationError<Ix: IndexType = i64> {
@@ -59,10 +62,11 @@ pub enum ValidationError<Ix: IndexType = i64> {
         to: Ix,
     },
     /// An adjacency list or a declared link references a node that does not
-    /// exist (`from -> to` identifies the reference).
+    /// exist. `from -> to` is the dangling reference **in link direction**
+    /// (for a dangling parent `p` of node `id`: `from = p`, `to = id`).
     #[error("reference {from} -> {to} mentions an unknown node")]
     DanglingLink {
-        /// Node holding the dangling reference.
+        /// Link origin (the referencing endpoint when it is a parent).
         from: Ix,
         /// Unknown referenced id.
         to: Ix,
@@ -159,7 +163,9 @@ pub(crate) fn validate_coherence<C: Constraints, N: NodeData<Ix>, E, Ix: IndexTy
         }
         for &p in n.parents() {
             if !g.nodes().contains_key(&p) {
-                return Err(ValidationError::DanglingLink { from: id, to: p });
+                // Witness in link direction (p -> id), consistent with
+                // DuplicateLink / AsymmetricLink — not { from: id, to: p }.
+                return Err(ValidationError::DanglingLink { from: p, to: id });
             }
         }
     }
@@ -284,7 +290,8 @@ pub(crate) fn first_dropped_by_compact_ids<C: Constraints, N: NodeData<Ix>, E, I
         }
         for &p in n.parents() {
             if !g.nodes().contains_key(&p) {
-                return Some(ValidationError::DanglingLink { from: id, to: p });
+                // Witness in link direction (p -> id), as above.
+                return Some(ValidationError::DanglingLink { from: p, to: id });
             }
         }
     }
@@ -368,6 +375,23 @@ mod tests {
         assert_eq!(
             validate_structure(&g),
             Err(ValidationError::DanglingLink { from: 1, to: 99 })
+        );
+    }
+
+    #[test]
+    fn dangling_parent_witness_is_in_link_direction() {
+        // Pin (lot 20 MINEUR): a dangling *parent* p of id is reported as
+        // from = p, to = id (link direction p -> id), like DuplicateLink /
+        // AsymmetricLink — not from = id, to = p.
+        let mut g = dag_with(&[1]);
+        g.get_mut(1).unwrap().add_parent(99);
+        assert_eq!(
+            validate_structure(&g),
+            Err(ValidationError::DanglingLink { from: 99, to: 1 })
+        );
+        assert_eq!(
+            first_dropped_by_compact_ids(&g),
+            Some(ValidationError::DanglingLink { from: 99, to: 1 })
         );
     }
 

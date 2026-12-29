@@ -127,6 +127,12 @@ fn validate_params<Ix: IndexType>(n: usize, p: f64) -> Result<(), RandomGenError
 /// parameters are refused **before** any generation. Generation is O(n²)
 /// link attempts: intended for tests, fuzzing and demos, keep `n` modest.
 ///
+/// # Feature `unchecked`
+///
+/// With the `unchecked` cargo feature, the per-link constraint checks are
+/// compiled out (see [`Graph::link`](crate::model::Graph::link)): the
+/// generated graph is then **not guaranteed to be a valid multitree** — it
+/// may contain diamonds. Same seed → same graph in both modes.
 /// # Errors
 ///
 /// Returns [`RandomGenError::NodeCountExceedsIndexSpace`] if `n` exceeds the
@@ -160,7 +166,8 @@ pub fn try_random_multitree<Ix: IndexType>(
 }
 
 /// Infallible convenience wrapper around [`try_random_multitree`]: identical
-/// generation for valid parameters (same seed → same graph).
+/// generation for valid parameters (same seed → same graph). See
+/// [`try_random_multitree`] for the `unchecked` feature note.
 ///
 /// # Panics
 ///
@@ -220,6 +227,13 @@ fn generate_multitree<Ix: IndexType>(
 /// must be finite and strictly inside ]0, 1[, refused **before** any
 /// generation. Generation is O(n²) link attempts.
 ///
+/// # Feature `unchecked`
+///
+/// With the `unchecked` cargo feature, the per-link constraint checks are
+/// compiled out (see [`Graph::link`](crate::model::Graph::link)). This does
+/// not affect validity here: links only go from lower to higher ids, so the
+/// result stays acyclic with or without the feature. Same seed → same graph
+/// in both modes.
 /// # Errors
 ///
 /// Returns [`RandomGenError::NodeCountExceedsIndexSpace`] if `n` exceeds the
@@ -235,7 +249,8 @@ pub fn try_random_dag<Ix: IndexType>(
 }
 
 /// Infallible convenience wrapper around [`try_random_dag`]: identical
-/// generation for valid parameters (same seed → same graph).
+/// generation for valid parameters (same seed → same graph). See
+/// [`try_random_dag`] for the `unchecked` feature note.
 ///
 /// # Panics
 ///

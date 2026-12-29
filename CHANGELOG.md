@@ -751,6 +751,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CONFORME); same-session interleaved A/B medians within ±2 % on all 5
   `validate_new_link` benches — the O(1) guard is perf-neutral (the
   cross-session +5-12 % deltas were machine drift).
+- *(validation)* **`DanglingLink` witness for a dangling parent reference is now
+  in link direction** (`from = p`, `to = id`, the parent→node link), consistent
+  with `DuplicateLink`/`AsymmetricLink` — it was inverted (`from = id`,
+  `to = p`) in the parents loops of `validate_structure` and
+  `first_dropped_by_compact_ids`. Child references were already correct.
+  Pinned by `dangling_parent_witness_is_in_link_direction` (lot 20 MINEUR).
 
 ### Documentation
 - *(model)* **Corrected the "unique path ⇒ unique LCA" claims** (plan note
@@ -771,6 +777,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   forest classifies as `Multitree` through both `Graph::classify_constraints`
   and `classify_raw_structure`, and routes to the `Multitree` branch of
   `auto_from_node_link_json`.
+- *(random, validation)* the 4 public generators (`try_random_multitree`,
+  `random_multitree`, `try_random_dag`, `random_dag`) now document the effect of
+  the `unchecked` feature (multitree results may then contain diamonds; DAG stays
+  acyclic by construction). The `ValidationError` enum doc is trimmed and now
+  documents `#[non_exhaustive]` and the link-direction witnesses (lot 20
+  MINEURs).
 
 ## [0.17.0] — 2026-12-25
 
