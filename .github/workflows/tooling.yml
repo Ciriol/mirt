@@ -85,6 +85,9 @@ jobs:
     name: test-integrity / testwash (anti test-washing)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read # requis par gh attestation verify (verify-provenance)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -97,3 +100,5 @@ jobs:
           verify-provenance: true
           fail-on: error
           format: text
+        env:
+          GH_TOKEN: ${{ github.token }} # requis par gh attestation verify
