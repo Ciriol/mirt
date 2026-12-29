@@ -192,6 +192,34 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   mutators du trait, sémantique préservée).
 
 ### Corrigé
+- *(model)* **collision d'ids frais dans `meld` / `duplicate_subtree` —
+  perte silencieuse de nœuds corrigée** (note de backlog 119, finding F8,
+  prouvé par probes phase-0) : les ids frais étaient calculés via
+  `to_usize`/`from_usize` — `to_usize` **wrappe** les ids négatifs
+  (`-1i64 as usize` = `usize::MAX`) et `from_usize` **sature** au max du
+  type, donc (a) dès qu'un id négatif est présent, tous les ids frais
+  collapsent sur la même valeur `Ix::MAX`, et (b) avec `max_id == Ix::MAX`
+  (même avec des ids strictement positifs), `max + 1` sature et retombe sur
+  l'id max existant. L'insertion brute de nœud étant un `HashMap::insert`
+  inconditionnel, un id frais en collision **remplaçait silencieusement le
+  nœud existant** : perte de données avec `Ok(())` retourné (payloads
+  écrasés, nœuds perdus), `SelfLoop` quand un lien remappé tombait sur
+  lui-même, ou panic « add with overflow » en debug pour
+  `duplicate_subtree`. Les ids frais sont désormais alloués en **espace
+  Ix** (max sur `Ix: Ord`, puis successeurs croissants), strictement
+  au-dessus de tous les ids présents — le contrat documenté « max id + 1,
+  … » et l'affectation D2 par id croissant sont inchangés pour toutes les
+  entrées qui fonctionnaient déjà. Quand aucun id au-dessus du max
+  n'existe (`max == Ix::MAX`) ou n'est calculable (max ≥ 0 non
+  représentable en `usize`, cibles 32-bit exotiques), l'opération échoue
+  fail-closed avec la nouvelle variante `LinkError::IdSpaceExhausted {
+  max_id }` (additive sur l'enum `#[non_exhaustive]`) et le graphe est
+  laissé inchangé. Probes phase-0 : `tests/p0_meld_fresh_ids.rs` — 7/7 en
+  échec sur le code non corrigé (4× `Ok` silencieux avec perte de
+  nœud/payload, 1× panic overflow debug, 2× `SelfLoop`), 8/8 vertes après
+  le fix (dont 1 probe de préservation verte avant et après).
+  `duplicate_subtree` présentait la même classe de défaut et est corrigé
+  dans la même MR (extension de scope, comme `random_dag` en MR-3).
 - *(shortest_path, model, community)* **témoins et sommes déterministes**
   (note de backlog 119, findings D1+D2+D3) : trois résultats dépendaient de
   l'ordre d'itération randomisé des HashMap. `dag_longest_path` /
