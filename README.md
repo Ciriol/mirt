@@ -45,8 +45,9 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   (`N: NodeData = Node`) and its **edge weight** (`E = ()`); `Graph<Dag>` for a
   general acyclic graph, `Graph<Multitree, MyPayload, f64>` for weighted use
 - **Query & path algorithms**: ancestry (`is_ancestor`, `paths_between`,
-  `common_ancestors`), lowest common ancestor (singular on strict multitrees,
-  plural on any DAG), shortest (`dijkstra`, `astar`) and **longest in O(V+E)**
+  `common_ancestors`), lowest common ancestor (singular on strict multitrees —
+  smallest id, unique only with a single root per component — plural on any
+  DAG), shortest (`dijkstra`, `astar`) and **longest in O(V+E)**
   DAG paths (negative costs allowed), **dominators**
 - **Centralities & communities**: betweenness, closeness, harmonic and degree
   centralities; modularity score, label propagation and Louvain detection
@@ -198,7 +199,10 @@ exports the tree.
 forests are special cases of `Multitree`: a tree is a connected multitree with
 a single root and at most one parent per node, and a forest is a multitree
 whose components are trees — several roots are allowed, connectivity is not
-required. Use
+required. Unique paths hold between *comparable* nodes; with several roots, two
+nodes may have several incomparable lowest common ancestors — the singular
+`lowest_common_ancestor` then returns the smallest-id one, use
+`lowest_common_ancestors` (plural) for the full set. Use
 `Graph<Dag>` for a general acyclic graph where diamonds (criss-cross merges)
 are allowed — then the singular `lowest_common_ancestor` is not available, use
 `lowest_common_ancestors` (plural), which is defined for any DAG:

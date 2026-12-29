@@ -56,16 +56,25 @@ puissent déléguer au jeu enveloppé. Coût nul : monomorphisation statique.
 ## Bornes `UniquePath`
 
 `lowest_common_ancestor` (singulier), `meld` et `check_invariants` exigent
-`where C: UniquePath` : l'unicité de chemin est ce qui rend le LCA unique et le
-meld bien défini (Kirsh, CHI'94 ; Demaine et al.). `paths_between`,
-`transitive_reduction`, `duplicate_subtree` restent disponibles pour tout `C`.
+`where C: UniquePath` : l'unicité de chemin entre nœuds comparables (pas de
+diamant, Kirsh CHI'94) est ce qui rend le meld bien défini (Demaine et al.).
+`paths_between`, `transitive_reduction`, `duplicate_subtree` restent
+disponibles pour tout `C`.
+
+**Précision LCA** : l'unicité de chemin entre nœuds *comparables* ne rend le
+LCA unique que si les ancêtres communs sont comparables — cas d'une **racine
+unique par composante**. Avec plusieurs racines (une forêt est un multitree
+valide), deux nœuds peuvent avoir plusieurs LCA incomparables : dans
+`1→3, 1→4, 2→3, 2→4`, 1 et 2 sont tous deux des LCA de 3 et 4. Le singulier
+renvoie alors le LCA d'id le plus petit (déterministe).
 
 ## LCA en DAG général
 
 `lowest_common_ancestors(a, b) -> Vec<NodeId>` (pluriel) existe pour tout `C` :
-ancêtres communs minimaux. En multitree strict, c'est le LCA singulier ; en
-DAG général, plusieurs LCA incomparables sont possibles — la dichotomie
-stricte/générale est formalisée par arXiv:2511.07965.
+ancêtres communs minimaux. En multitree strict à racine unique, c'est le LCA
+singulier ; avec plusieurs racines ou en DAG général, plusieurs LCA
+incomparables sont possibles — la dichotomie stricte/générale est formalisée par
+arXiv:2511.07965.
 
 ## Encapsulation (depuis la 0.3.0)
 

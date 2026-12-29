@@ -56,16 +56,25 @@ delegate to the wrapped set. Zero cost: static monomorphization.
 ## `UniquePath` bounds
 
 `lowest_common_ancestor` (singular), `meld` and `check_invariants` require
-`where C: UniquePath`: path uniqueness is what makes the LCA unique and the
-meld well defined (Kirsh, CHI'94; Demaine et al.). `paths_between`,
-`transitive_reduction`, `duplicate_subtree` remain available for any `C`.
+`where C: UniquePath`: path uniqueness between *comparable* nodes (no
+diamond, Kirsh CHI'94) is what makes the meld well defined (Demaine et al.).
+`paths_between`, `transitive_reduction`, `duplicate_subtree` remain available
+for any `C`.
+
+**LCA precision**: unique paths between *comparable* nodes only make the LCA
+unique when the common ancestors are comparable — the single-root-per-
+component case. With several roots (a forest is a valid multitree), two
+nodes may have several incomparable LCAs: in `1→3, 1→4, 2→3, 2→4`, both 1 and
+2 are LCAs of 3 and 4. The singular then returns the smallest-id LCA
+(deterministic).
 
 ## LCA in a general DAG
 
 `lowest_common_ancestors(a, b) -> Vec<NodeId>` (plural) exists for any `C`:
-minimal common ancestors. In a strict multitree, this is the singular LCA; in
-a general DAG, several incomparable LCAs are possible — the strict/general
-dichotomy is formalised by arXiv:2511.07965.
+minimal common ancestors. In a strict single-root multitree, this is the
+singular LCA; with several roots or in a general DAG, several incomparable
+LCAs are possible — the strict/general dichotomy is formalised by
+arXiv:2511.07965.
 
 ## Encapsulation (since 0.3.0)
 

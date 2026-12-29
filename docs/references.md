@@ -20,8 +20,10 @@ constraint combinator (domain rules stay out of the default `Multitree`/`Dag`);
   reuse (`duplicate_subtree`, `filter`)
 - Kirsh, D. (1994). *Celebrating Interdependence*. CHI'94.
   https://adrenaline.ucsd.edu/kirsh/Articles/In_Process/MultiTrees.pdf —
-  duality property (descendants AND ancestors of a node induce a tree);
-  unique path between comparable nodes; no-diamond ⟺ unique path
+  duality property (descendants of a node always induce a tree; ancestors
+  induce a tree when the component has a single root — with several roots
+  they induce a forest, see the LCA note in architecture.md); unique path
+  between comparable nodes; no-diamond ⟺ unique path
 - Wikipedia. *Multitree*. https://en.wikipedia.org/wiki/Multitree —
   equivalent definitions (reachable subgraph induces a tree; butterfly network)
 

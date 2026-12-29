@@ -109,6 +109,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   MR-6c strict, finding G3 is now fully covered except the deliberately
   distinct loops (`meld`/`duplicate_subtree` in-place mutations,
   `compact_ids` renumbering).
+- *(model)* **`lowest_common_ancestor` is now deterministic: smallest-id LCA**
+  (plan note 2026-12-29, multi-root LCA). Unique paths only hold between
+  *comparable* nodes, so with several roots (forests are valid multitrees)
+  two nodes can have several incomparable lowest common ancestors — in
+  `1→3, 1→4, 2→3, 2→4`, both 1 and 2 are LCAs of 3 and 4. The singular API
+  used to return the first LCA found by the upward BFS (link-insertion-order
+  dependent); it now returns the **smallest-id** LCA via a level-order BFS
+  (all LCAs sit at the same BFS depth), matching
+  `lowest_common_ancestors(a, b).first()`. No measurable perf change
+  (`lowest_common_ancestor (n=1000)`: 17.06 µs → 17.13 µs, −1 %). Use
+  `lowest_common_ancestors` (plural) for the full set. New regression tests:
+  `tests/lca_multi_root.rs`.
 - *(model)* **MR-6c (note 119 G3): sub-graph rebuild loops mutualized** —
   the byte-for-byte identical node-copy loop of `filter`/`try_filter` and
   `transitive_reduction`/`try_transitive_reduction` is now shared through
@@ -527,6 +539,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plus unit tests on the generator states in `src/random.rs`.
 
 ### Documentation
+- *(model)* **Corrected the "unique path ⇒ unique LCA" claims** (plan note
+  2026-12-29): path uniqueness holds between *comparable* nodes only, and the
+  LCA is unique only when the common ancestors are comparable (single root per
+  component); with several roots, several incomparable LCAs are possible.
+  Fixed the rustdoc of `is_ancestor`, `lowest_common_ancestor`,
+  `lowest_common_ancestors` and `Multitree`, plus `docs/architecture.md`,
+  `docs/en/architecture.md`, `docs/algorithmes.md`, README EN/FR. The `meld`
+  doc was audited and needs no change (validation keeps the result a strict
+  multitree regardless of the root count).
 - *(constraints)* Documented explicitly that trees and forests are special
   cases of `Multitree` (rustdoc of `Multitree`, `ConstraintClass::Multitree`
   and `classify_raw_structure`; README EN/FR; `docs/architecture.md` +
