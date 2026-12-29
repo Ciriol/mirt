@@ -811,10 +811,17 @@ impl<N, E, Ix: IndexType> std::fmt::Debug for RoutedImport<N, E, Ix> {
 /// same guarantee as the readers), and file ids outside the `Ix` range are
 /// rejected with [`NodeLinkError::IdOutOfRange`] on every path — including
 /// the petgraph branch, where a saturated id would otherwise silently
-/// collide in the payloads. In the petgraph branch, links referencing
-/// undeclared endpoints are tolerated: the endpoint node is added on the fly
-/// with an empty label (petgraph accepts anything — this is the routing
-/// escape hatch, documented behavior).
+/// collide in the payloads. Self-loops and duplicate links are rejected
+/// upfront on every path too ([`NodeLinkError::InvalidLink`], MAJOR fix
+/// 2026-12-29, follow-up of MR #140), and the payload contract
+/// (`make_payload` must report the file id and carry no pre-filled
+/// adjacency) is enforced on every path: by the reader on the graph
+/// branches, explicitly on the petgraph branch
+/// ([`NodeLinkError::InvalidPayload`]). In the petgraph branch, links
+/// referencing undeclared endpoints remain tolerated: the endpoint node is
+/// added on the fly with an empty label (the routing escape hatch,
+/// documented behavior — on the graph branches the reader rejects them).
+/// `make_payload` is called exactly once per node on every path.
 #[cfg(all(feature = "node-link-json", feature = "petgraph-compat"))]
 pub fn routed_from_node_link_json<N, E, Ix: IndexType>(
     json: &str,
@@ -839,12 +846,26 @@ where
         .iter()
         .map(|n| file_id_to_ix(n.id))
         .collect::<Result<_, _>>()?;
+    // Self-loops and duplicate links are rejected upfront on every path
+    // (MAJOR fix 2026-12-29, follow-up of MR #140 which left `routed_*`
+    // unchanged): previously the petgraph branch silently accepted them
+    // (self-loop edge / parallel edges), while `auto_from_node_link_json`
+    // rejects the same input. Undeclared endpoints remain tolerated — the
+    // documented routing escape hatch, petgraph branch only (on the graph
+    // branches the reader rejects them).
+    let mut link_set: std::collections::HashSet<(Ix, Ix)> = std::collections::HashSet::new();
     let links: Vec<(Ix, Ix)> = doc
         .links
         .iter()
         .map(|l| -> Result<(Ix, Ix), NodeLinkError<Ix>> {
             let source = file_id_to_ix(l.source)?;
             let target = file_id_to_ix(l.target)?;
+            if source == target {
+                return Err(NodeLinkError::InvalidLink(LinkError::SelfLoop));
+            }
+            if !link_set.insert((source, target)) {
+                return Err(NodeLinkError::InvalidLink(LinkError::AlreadyExists));
+            }
             Ok((source, target))
         })
         .collect::<Result<Vec<_>, NodeLinkError<Ix>>>()?;
@@ -867,24 +888,36 @@ where
         }
         ConstraintClass::Cyclic { .. } => {
             // Route to petgraph: build directly from the parsed document.
+            // The payload contract is enforced here explicitly (MAJOR fix
+            // 2026-12-29, follow-up of MR #140): the fail-closed reader is
+            // not called on this branch, so without this check an invalid
+            // payload (id mismatch, pre-filled adjacency) was silently
+            // stored. `make_payload` is still called exactly once per node.
             let mut pg: petgraph::Graph<N, E> = petgraph::Graph::new();
             let mut index: std::collections::HashMap<Ix, petgraph::graph::NodeIndex> =
                 std::collections::HashMap::new();
             for n in &doc.nodes {
                 let id = file_id_to_ix(n.id)?;
                 let label = n.label.as_deref().unwrap_or("");
-                let ni = pg.add_node(make_payload(id, label));
+                let payload = make_payload(id, label);
+                crate::validation::check_fresh_payload(id, &payload)
+                    .map_err(NodeLinkError::InvalidPayload)?;
+                let ni = pg.add_node(payload);
                 index.insert(id, ni);
             }
             for l in &doc.links {
                 let s = file_id_to_ix(l.source)?;
                 let t = file_id_to_ix(l.target)?;
                 // Undeclared endpoints are added on the fly (documented
-                // routing behavior: petgraph accepts anything).
+                // routing escape hatch); their payloads must satisfy the
+                // same contract as declared nodes.
                 let ns = match index.get(&s) {
                     Some(&ni) => ni,
                     None => {
-                        let ni = pg.add_node(make_payload(s, ""));
+                        let payload = make_payload(s, "");
+                        crate::validation::check_fresh_payload(s, &payload)
+                            .map_err(NodeLinkError::InvalidPayload)?;
+                        let ni = pg.add_node(payload);
                         index.insert(s, ni);
                         ni
                     }
@@ -892,7 +925,10 @@ where
                 let nt = match index.get(&t) {
                     Some(&ni) => ni,
                     None => {
-                        let ni = pg.add_node(make_payload(t, ""));
+                        let payload = make_payload(t, "");
+                        crate::validation::check_fresh_payload(t, &payload)
+                            .map_err(NodeLinkError::InvalidPayload)?;
+                        let ni = pg.add_node(payload);
                         index.insert(t, ni);
                         ni
                     }
@@ -909,13 +945,19 @@ where
 /// `Multitree`, `Dag`, or **petgraph** for cyclic data.
 ///
 /// Requires both the `graphml` and `petgraph-compat` features. Same
-/// guarantees as [`routed_from_node_link_json`] (duplicate ids rejected
+/// guarantees as [`routed_from_node_link_json`]: duplicate ids rejected
 /// upfront with [`GraphMlError::DuplicateNode`]; a document declaring more
 /// nodes than `Ix` can represent rejected with
 /// [`GraphMlError::IdSpaceExhausted`] on every path, petgraph branch
-/// included; undeclared endpoints added on the fly in the petgraph
-/// branch). Petgraph node indices are sequential in declaration order; the
-/// original string id is passed to `make_payload`.
+/// included; self-loops and duplicate edges rejected upfront on every path
+/// ([`GraphMlError::InvalidLink`], MAJOR fix 2026-12-29, follow-up of MR
+/// #140); the payload contract enforced on every path, explicitly on the
+/// petgraph branch ([`GraphMlError::InvalidPayload`]); undeclared endpoints
+/// added on the fly in the petgraph branch only (documented routing escape
+/// hatch — on the graph branches the reader rejects them with
+/// [`GraphMlError::UnknownEndpoint`]). Petgraph node indices are sequential
+/// in declaration order; the original string id is passed to `make_payload`,
+/// called exactly once per node on every path.
 #[cfg(all(feature = "graphml", feature = "petgraph-compat"))]
 pub fn routed_from_graphml<N, E, Ix: IndexType>(
     xml: &str,
@@ -942,6 +984,14 @@ where
         id_map.insert(original_id.clone(), ix);
         nodes.push(ix);
     }
+    // Self-loops and duplicate edges are rejected upfront on every path
+    // (MAJOR fix 2026-12-29, follow-up of MR #140 which left `routed_*`
+    // unchanged): previously the petgraph branch silently accepted them,
+    // while `auto_from_graphml` rejects the same input. Undeclared endpoints
+    // remain tolerated — the documented routing escape hatch, petgraph
+    // branch only (on the graph branches the reader rejects them with
+    // `UnknownEndpoint`).
+    let mut link_set: std::collections::HashSet<(Ix, Ix)> = std::collections::HashSet::new();
     let mut links: Vec<(Ix, Ix)> = Vec::with_capacity(doc.edges.len());
     for (s, t) in &doc.edges {
         let s_ix = match id_map.get(s) {
@@ -962,6 +1012,12 @@ where
                 ix
             }
         };
+        if s_ix == t_ix {
+            return Err(GraphMlError::InvalidLink(LinkError::SelfLoop));
+        }
+        if !link_set.insert((s_ix, t_ix)) {
+            return Err(GraphMlError::InvalidLink(LinkError::AlreadyExists));
+        }
         links.push((s_ix, t_ix));
     }
     match crate::model::classify_structure(&nodes, &links) {
@@ -980,6 +1036,11 @@ where
         }
         ConstraintClass::Cyclic { .. } => {
             // Route to petgraph: build directly from the parsed document.
+            // The payload contract is enforced here explicitly (MAJOR fix
+            // 2026-12-29, follow-up of MR #140): the fail-closed reader is
+            // not called on this branch, so without this check an invalid
+            // payload (id mismatch, pre-filled adjacency) was silently
+            // stored. `make_payload` is still called exactly once per node.
             let mut pg: petgraph::Graph<N, E> = petgraph::Graph::new();
             let mut index: std::collections::HashMap<String, petgraph::graph::NodeIndex> =
                 std::collections::HashMap::new();
@@ -987,16 +1048,25 @@ where
             for (original_id, label) in &doc.nodes {
                 let ix = seq_index_to_ix(next_ix, doc.nodes.len())?;
                 next_ix += 1;
-                let ni = pg.add_node(make_payload(ix, original_id, label));
+                let payload = make_payload(ix, original_id, label);
+                crate::validation::check_fresh_payload(ix, &payload)
+                    .map_err(GraphMlError::InvalidPayload)?;
+                let ni = pg.add_node(payload);
                 index.insert(original_id.clone(), ni);
             }
             for (s, t) in &doc.edges {
+                // Undeclared endpoints are added on the fly (documented
+                // routing escape hatch); their payloads must satisfy the
+                // same contract as declared nodes.
                 let ns = match index.get(s) {
                     Some(&ni) => ni,
                     None => {
                         let ix = seq_index_to_ix(next_ix, doc.nodes.len())?;
                         next_ix += 1;
-                        let ni = pg.add_node(make_payload(ix, s, ""));
+                        let payload = make_payload(ix, s, "");
+                        crate::validation::check_fresh_payload(ix, &payload)
+                            .map_err(GraphMlError::InvalidPayload)?;
+                        let ni = pg.add_node(payload);
                         index.insert(s.clone(), ni);
                         ni
                     }
@@ -1006,7 +1076,10 @@ where
                     None => {
                         let ix = seq_index_to_ix(next_ix, doc.nodes.len())?;
                         next_ix += 1;
-                        let ni = pg.add_node(make_payload(ix, t, ""));
+                        let payload = make_payload(ix, t, "");
+                        crate::validation::check_fresh_payload(ix, &payload)
+                            .map_err(GraphMlError::InvalidPayload)?;
+                        let ni = pg.add_node(payload);
                         index.insert(t.clone(), ni);
                         ni
                     }

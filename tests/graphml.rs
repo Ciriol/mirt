@@ -5,7 +5,7 @@
 
 use mirt_core::GraphMlError;
 use mirt_core::constraints::Multitree;
-use mirt_core::model::{Graph, Node};
+use mirt_core::model::{Graph, LinkError, Node};
 
 fn node(id: i64, name: &str) -> Node {
     Node::new(id, name)
@@ -548,6 +548,79 @@ mod routed {
         </graph></graphml>"#;
         let err = routed_from_graphml::<Node, (), i64>(xml, node_from_graphml).unwrap_err();
         assert!(matches!(err, GraphMlError::DuplicateNode(ref id) if id == "a"));
+    }
+
+    /// MAJOR fix (follow-up of MR #140, which left `routed_*` unchanged): the
+    /// petgraph branch must not silently accept a self-loop. Pre-fix a cyclic
+    /// input carrying a self-loop was routed to petgraph, which accepts it —
+    /// while `auto_from_graphml` rejects the same input upfront.
+    #[test]
+    fn routed_graphml_cycle_with_selfloop_rejected() {
+        let xml = r#"<graphml><graph edgedefault="directed">
+            <node id="a"/><node id="b"/>
+            <edge source="a" target="b"/><edge source="b" target="a"/><edge source="a" target="a"/>
+        </graph></graphml>"#;
+        let err = routed_from_graphml::<Node, (), i64>(xml, node_from_graphml).unwrap_err();
+        assert!(
+            matches!(err, GraphMlError::InvalidLink(LinkError::SelfLoop)),
+            "expected SelfLoop, got {err:?}"
+        );
+    }
+
+    /// Duplicate edges must be rejected on the petgraph branch too (pre-fix
+    /// they became silent parallel petgraph edges).
+    #[test]
+    fn routed_graphml_cycle_with_duplicate_edge_rejected() {
+        let xml = r#"<graphml><graph edgedefault="directed">
+            <node id="a"/><node id="b"/>
+            <edge source="a" target="b"/><edge source="b" target="a"/><edge source="a" target="b"/>
+        </graph></graphml>"#;
+        let err = routed_from_graphml::<Node, (), i64>(xml, node_from_graphml).unwrap_err();
+        assert!(
+            matches!(err, GraphMlError::InvalidLink(LinkError::AlreadyExists)),
+            "expected AlreadyExists, got {err:?}"
+        );
+    }
+
+    /// The payload contract (payload id matches, no pre-filled adjacency) must
+    /// hold on the petgraph branch too — pre-fix an invalid payload was
+    /// silently stored without error.
+    #[test]
+    fn routed_graphml_cycle_with_invalid_payload_rejected() {
+        let xml = r#"<graphml><graph edgedefault="directed">
+            <node id="a"/><node id="b"/>
+            <edge source="a" target="b"/><edge source="b" target="a"/>
+        </graph></graphml>"#;
+        let err = routed_from_graphml::<Node, (), i64>(xml, |ix, original, _label| {
+            Node::new(ix + 1000, original) // payload id != internal id
+        })
+        .unwrap_err();
+        assert!(
+            matches!(err, GraphMlError::InvalidPayload(_)),
+            "expected InvalidPayload, got {err:?}"
+        );
+    }
+
+    /// Control: the documented escape hatch is KEPT — an undeclared endpoint
+    /// on a cyclic input is still tolerated on the petgraph branch (node added
+    /// on the fly with an empty label), unlike `auto_from_graphml` which
+    /// rejects it upfront. Only self-loops, duplicate edges and invalid
+    /// payloads are now rejected.
+    #[test]
+    fn routed_graphml_cycle_with_undeclared_endpoint_still_tolerated() {
+        let xml = r#"<graphml><graph edgedefault="directed">
+            <node id="a"/><node id="b"/>
+            <edge source="a" target="b"/><edge source="b" target="a"/><edge source="b" target="zz"/>
+        </graph></graphml>"#;
+        match routed_from_graphml::<Node, (), i64>(xml, node_from_graphml).expect("routed import") {
+            RoutedImport::Petgraph(pg) => {
+                // 2 declared + 1 on the fly ("zz")
+                assert_eq!(pg.node_count(), 3);
+                assert_eq!(pg.edge_count(), 3);
+                assert!(petgraph::algo::is_cyclic_directed(&pg));
+            }
+            other => panic!("expected Petgraph, got {other:?}"),
+        }
     }
 }
 

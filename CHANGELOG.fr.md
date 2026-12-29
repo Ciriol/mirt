@@ -898,6 +898,30 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   épinglant le témoin et l'appel unique de `make_payload` par nœud. Les
   importateurs `routed_*` sont inchangés (la tolérance de la branche
   petgraph aux extrémités non déclarées est documentée).
+- *(io)* **`routed_from_node_link_json` / `routed_from_graphml` : la branche
+  petgraph court-circuitait la validation (MAJEUR, suite de la MR #140 qui
+  laissait explicitement `routed_*` inchangés)** — les importateurs routés
+  construisaient l'entrée cyclique directement depuis le document parsé sans
+  les garanties indépendantes des contraintes du lecteur : boucles sur soi,
+  liens/arêtes dupliqués et payloads invalides étaient **acceptés
+  silencieusement** sur la branche petgraph (arêtes bouclantes, arêtes
+  parallèles, ids de payload incohérents stockés sans erreur) alors que
+  `auto_from_*` rejette les mêmes entrées. Les boucles sur soi et les
+  liens/arêtes dupliqués sont désormais rejetés **avant la classification**
+  sur tous les chemins (`InvalidLink(SelfLoop)` / `InvalidLink(AlreadyExists)`),
+  et le contrat payload est vérifié explicitement sur la branche petgraph
+  (`InvalidPayload` ; `make_payload` est toujours appelé exactement une fois
+  par nœud, y compris les nœuds ajoutés à la volée). L'« escape hatch » de
+  routage documenté est **conservé** : les extrémités non déclarées restent
+  tolérées sur la branche petgraph uniquement (ajoutées à la volée avec un
+  label vide) — sur les branches graphe le lecteur les rejette toujours, ce
+  défaut unique reste donc dépendant de la branche par conception.
+  Changement de comportement : une entrée cyclique portant boucles sur soi,
+  liens/arêtes dupliqués ou payloads invalides renvoie désormais l'erreur
+  structurée au lieu d'un graphe petgraph. Tests : 8 cas de rejet (5
+  node-link JSON + 3 GraphML, tous en échec sur le code pré-fix) plus des
+  contrôles épinglant l'escape hatch conservé (1 nouveau contrôle GraphML ;
+  le contrôle JSON préexistait).
 
 ### Documentation
 - *(model)* **Correction des affirmations « chemin unique ⇒ LCA unique »**

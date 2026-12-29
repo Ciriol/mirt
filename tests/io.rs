@@ -477,6 +477,80 @@ mod routed {
             "expected IdOutOfRange, got {err:?}"
         );
     }
+
+    /// MAJOR fix (follow-up of MR #140, which left `routed_*` unchanged): the
+    /// petgraph branch must not silently accept a self-loop. Pre-fix a cyclic
+    /// input carrying a self-loop was routed to petgraph, which accepts it —
+    /// while `auto_from_node_link_json` rejects the same input upfront.
+    #[test]
+    fn routed_json_cycle_with_selfloop_rejected() {
+        let json = r#"{"nodes":[{"id":1},{"id":2}],"links":[{"source":1,"target":2},{"source":2,"target":1},{"source":1,"target":1}]}"#;
+        let err = routed_from_node_link_json::<Node, (), i64>(json, node).unwrap_err();
+        assert!(
+            matches!(err, NodeLinkError::InvalidLink(LinkError::SelfLoop)),
+            "expected SelfLoop, got {err:?}"
+        );
+    }
+
+    /// A graph whose only defect is a self-loop classifies as Cyclic: pre-fix
+    /// it was routed to petgraph and the self-loop silently accepted.
+    #[test]
+    fn routed_json_selfloop_only_graph_rejected() {
+        let json = r#"{"nodes":[{"id":1},{"id":2}],"links":[{"source":1,"target":2},{"source":2,"target":2}]}"#;
+        let err = routed_from_node_link_json::<Node, (), i64>(json, node).unwrap_err();
+        assert!(
+            matches!(err, NodeLinkError::InvalidLink(LinkError::SelfLoop)),
+            "expected SelfLoop, got {err:?}"
+        );
+    }
+
+    /// Duplicate links must be rejected on the petgraph branch too (pre-fix
+    /// they became silent parallel petgraph edges).
+    #[test]
+    fn routed_json_cycle_with_duplicate_link_rejected() {
+        let json = r#"{"nodes":[{"id":1},{"id":2}],"links":[{"source":1,"target":2},{"source":2,"target":1},{"source":1,"target":2}]}"#;
+        let err = routed_from_node_link_json::<Node, (), i64>(json, node).unwrap_err();
+        assert!(
+            matches!(err, NodeLinkError::InvalidLink(LinkError::AlreadyExists)),
+            "expected AlreadyExists, got {err:?}"
+        );
+    }
+
+    /// The payload contract (payload id matches, no pre-filled adjacency) must
+    /// hold on the petgraph branch too — pre-fix an invalid payload was
+    /// silently stored (payload id 1001 for file id 1, no error).
+    #[test]
+    fn routed_json_cycle_with_invalid_payload_rejected() {
+        let json = r#"{"nodes":[{"id":1,"label":"a"},{"id":2,"label":"b"}],"links":[{"source":1,"target":2},{"source":2,"target":1}]}"#;
+        let err = routed_from_node_link_json::<Node, (), i64>(json, |id, label| {
+            Node::new(id + 1000, label) // payload id != file id
+        })
+        .unwrap_err();
+        assert!(
+            matches!(err, NodeLinkError::InvalidPayload(_)),
+            "expected InvalidPayload, got {err:?}"
+        );
+    }
+
+    /// Same contract for nodes added on the fly: the documented escape hatch
+    /// keeps tolerating the undeclared endpoint itself, but the payload built
+    /// for it must still satisfy the contract.
+    #[test]
+    fn routed_json_cycle_with_invalid_payload_on_on_the_fly_node_rejected() {
+        let json = r#"{"nodes":[{"id":1},{"id":2}],"links":[{"source":1,"target":2},{"source":2,"target":1},{"source":2,"target":99}]}"#;
+        let err = routed_from_node_link_json::<Node, (), i64>(json, |id, label| {
+            if id == 99 {
+                Node::new(id + 1000, label)
+            } else {
+                Node::new(id, label)
+            }
+        })
+        .unwrap_err();
+        assert!(
+            matches!(err, NodeLinkError::InvalidPayload(_)),
+            "expected InvalidPayload, got {err:?}"
+        );
+    }
 }
 
 /// A payload whose `Debug` emits a **raw** control character must still be
