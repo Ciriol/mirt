@@ -360,6 +360,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `iterations`, bowtie + dangling child stays 0.5 bit, all-children-dangling
   self-loop. Behavior on coherent graphs (empty/singleton/star/path) is
   unchanged (≈ 0). No API change.
+- *(model)* **panic in the Dilworth path (`max_antichain` / `min_chain_cover`)
+  on incoherent graphs fixed** (lot 20 review, P3 finding 1, proven by a
+  failing probe before the fix): `dilworth_matching` indexed `pos[&d]` on
+  every descendant id, but `descendant_ids` includes dangling ids (contract
+  of `bfs_reachable_set`) while `pos` only holds real node ids — reachable
+  from the public API via the documented `get_mut().add_child(99)` bypass
+  or unvalidated deserialization (`no entry found for key` panic at
+  `src/model.rs`). Descendant ids are now resolved with
+  `filter_map(pos.get)`, so dangling ids are ignored like everywhere else:
+  no panic, and the result equals the one on the coherent subgraph.
+  Regression probes `probe_dilworth_dangling_descendant_never_panics` /
+  `probe_dilworth_coherent_graph_preserved` (`tests/p0_algo_panics.rs`) and
+  `max_antichain_ignores_dangling_descendants` (`tests/model.rs`); rustdoc
+  of `dilworth_matching`, `max_antichain` and `min_chain_cover` updated.
+- *(builder)* **`GraphBuilder::add_node` rejection is now atomic** (lot 20
+  review, P3 finding 2, proven by a failing test before the fix): the id
+  was inserted into `seen_ids` **before** `check_fresh_payload` and not
+  removed on the error path, so after a rejected payload the builder wrongly
+  refused any later declaration of the same id (`DuplicateNodeId` on an id
+  never journaled). The payload is now validated first, preserving the
+  invariant « `seen_ids` mirrors the journaled `AddNode` ops » on error
+  paths; duplicate detection stays fail-fast. Regression test
+  `add_node_rejected_payload_does_not_consume_the_id` (`tests/builder.rs`);
+  rustdoc of `add_node` updated.
 - *(model)* **`topological_order` tie-break aligned with the documented
   contract + worst-case complexity fixed** (batch perf pipeline, note 119):
   the Kahn frontier was re-sorted with `sort_unstable()` at every iteration

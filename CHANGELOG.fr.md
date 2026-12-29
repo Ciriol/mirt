@@ -387,6 +387,31 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   self-loop de repli quand tous les enfants sont pendants. Comportement sur
   graphes cohérents (vide/singleton/étoile/chemin) inchangé (≈ 0). Aucun
   changement d'API.
+- *(model)* **panic dans le chemin de Dilworth (`max_antichain` /
+  `min_chain_cover`) sur graphe incohérent corrigé** (revue lot 20, constat
+  P3 n°1, prouvé par une sonde en échec avant le fix) : `dilworth_matching`
+  indexait `pos[&d]` sur chaque id descendant, mais `descendant_ids` inclut
+  les ids pendants (contrat de `bfs_reachable_set`) tandis que `pos` ne
+  contient que les ids réels du graphe — atteignable depuis l'API publique
+  via le bypass documenté `get_mut().add_child(99)` ou une désérialisation
+  non validée (panic « no entry found for key »). Les ids descendants sont
+  désormais résolus par `filter_map(pos.get)` : les ids pendants sont ignorés
+  comme partout ailleurs, aucun panic, et le résultat est identique à celui
+  du sous-graphe cohérent. Sondes de non-régression
+  `probe_dilworth_dangling_descendant_never_panics` /
+  `probe_dilworth_coherent_graph_preserved` (`tests/p0_algo_panics.rs`) et
+  `max_antichain_ignores_dangling_descendants` (`tests/model.rs`) ; rustdoc
+  de `dilworth_matching`, `max_antichain` et `min_chain_cover` mise à jour.
+- *(builder)* **rejet de `GraphBuilder::add_node` rendu atomique** (revue
+  lot 20, constat P3 n°2, prouvé par un test en échec avant le fix) : l'id
+  était inséré dans `seen_ids` **avant** `check_fresh_payload` et non retiré
+  sur le chemin d'erreur, donc après un payload rejeté le builder refusait
+  à tort toute déclaration ultérieure du même id (`DuplicateNodeId` sur un
+  id jamais journalisé). Le payload est désormais validé en premier, ce qui
+  préserve l'invariant « `seen_ids` reflète les `AddNode` journalisés » sur
+  les chemins d'erreur ; la détection de doublon reste fail-fast. Test de
+  non-régression `add_node_rejected_payload_does_not_consume_the_id`
+  (`tests/builder.rs`) ; rustdoc d'`add_node` mise à jour.
 - *(model)* **`topological_order` — tie-break aligné sur le contrat documenté
   + complexité pire cas corrigée** (pipeline batch perf, note 119) : la
   frontière de Kahn était re-triée (`sort_unstable()`) à chaque itération puis
