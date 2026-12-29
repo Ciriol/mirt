@@ -68,6 +68,11 @@ petgraph = { version = "0.8", optional = true }
 quick-xml = { version = "0.43", optional = true }
 
 [dev-dependencies]
+# Same petgraph 0.8 as the optional `petgraph-compat` dependency: lets examples
+# and integration tests drive petgraph directly (e.g. kosaraju_scc for CFG
+# condensation in examples/loop_export.rs) without growing the default tree —
+# dev-dependencies are not propagated to downstream users.
+petgraph = "0.8"
 # criterion pinned to 0.5 (issue #5, maintainer arbitration 2026-12-24):
 # criterion 0.6+ requires a Rust newer than our MSRV 1.89. Arbitrated to
 # keep 0.5 and document rather than raise the MSRV for a bench-only
