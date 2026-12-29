@@ -221,6 +221,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - *(ci)* **Dependabot for GitHub Actions** — `.github/dependabot.yml`
   (weekly, Monday 09:00 Europe/Paris) opens automated PRs bumping the
   SHA-pinned actions, so the C1 pins no longer freeze versions.
+- *(refactor)* **MR-6a: mutualized BFS loops (note 119, G2)** — new private
+  module `src/traversal.rs` with two `pub(crate)` helpers:
+  `bfs_reachable_set` (replaces the identical inline collect loops of
+  `descendant_ids`, `ancestor_ids` and `try_rebuild_closure`) and
+  `bfs_distances` (replaces the identical distance loops of
+  `ancestor_distances` and the naive test references in `centrality.rs`).
+  No behavior change: same dangling-id contract, same outputs; loops with
+  distinct semantics (`reachable` early-exit hot path,
+  `lowest_common_ancestor`, Brandes `accumulate_from`, ordered multi-start
+  `compact_ids`, 3-color DFS) intentionally kept inline with explanatory
+  comments. 3 new tests incl. the dangling-id contract.
 
 ### Fixed
 - *(model)* **fresh-id collision in `meld` / `duplicate_subtree` — silent
