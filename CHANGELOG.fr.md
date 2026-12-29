@@ -380,6 +380,13 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   mainteneur 2026-12-27, breaking changes pre-1.0 intentionnels). Cela résout
   la dérive entre AGENTS.md et `.github/workflows/ci.yml` signalée par
   l'audit du lot 20 (P0) sans changer le comportement de la CI.
+- *(interne, P6-1/3 dédup — audit-generalization lot 20, constat 15)* —
+  `src/shortest_path.rs` : la boucle tas de Dijkstra/A* est partagée via
+  `best_first_search` (Dijkstra = `priority = key(d)`, A* = `key(d + h(v))`),
+  et les trois variantes `dag_longest_path*` partagent `dag_relax` /
+  `dag_longest_end` / `dag_reconstruct` (coût d'arête en `Option<f64>` :
+  coûts non finis / ids dangling sautés fail-closed ; sélection d'extrémité
+  déterministe). Comportement inchangé, aucun changement d'API publique.
 
 ### Corrigé
 - *(io)* **Durcissement fail-closed des lecteurs dans `src/io.rs` (rapport

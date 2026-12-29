@@ -356,6 +356,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2026-12-27, intentional pre-1.0 breaking changes). This resolves the
   drift between AGENTS.md and `.github/workflows/ci.yml` flagged by the
   lot 20 audit (P0) without changing CI behavior.
+- *(internal, P6-1/3 dedup — lot 20 audit-generalization, constat 15)* —
+  `src/shortest_path.rs`: the Dijkstra/A* heap loop is shared via the private
+  `best_first_search` (Dijkstra = `priority = key(d)`, A* = `key(d + h(v))`),
+  and the three `dag_longest_path*` variants share `dag_relax` /
+  `dag_longest_end` / `dag_reconstruct` (edge cost as `Option<f64>`:
+  non-finite costs / dangling ids skipped fail-closed; deterministic end
+  selection). Behavior unchanged, no public API change.
 
 ### Fixed
 - *(io)* **Fail-closed hardening of the readers in `src/io.rs` (review-io
