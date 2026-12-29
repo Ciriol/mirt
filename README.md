@@ -5,11 +5,15 @@
 <p align="center">🇬🇧 <b>English</b> &nbsp;·&nbsp; 🇫🇷 <a href="README.fr.md">Français</a></p>
 
 <p align="center">
+  <a href="https://codespaces.new/Ciriol/mirt"><img src="https://github.com/codespaces/badge.svg" alt="Open in GitHub Codespaces"></a>
+</p>
+
+<p align="center">
   <a href="https://crates.io/crates/mirt-core"><img src="https://img.shields.io/crates/v/mirt-core.svg" alt="crates.io version"></a>
   <a href="https://docs.rs/mirt-core"><img src="https://docs.rs/mirt-core/badge.svg" alt="docs.rs"></a>
   <a href="https://github.com/Ciriol/mirt/actions/workflows/ci.yml"><img src="https://github.com/Ciriol/mirt/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb"><img src="https://mybinder.org/badge_logo.svg" alt="Binder"></a>
-  <a href="https://codespaces.new/Ciriol/mirt"><img src="https://github.com/codespaces/badge.svg" alt="Open in GitHub Codespaces"></a>
+  <a href="https://mybinder.org/v2/gh/Ciriol/mirt/HEAD?urlpath=lab/tree/binder/demo.ipynb"><img src="https://mybinder.org/badge_logo.svg" alt="Launch Binder"></a>
+  <a href="https://codecov.io/gh/Ciriol/mirt"><img src="https://codecov.io/gh/Ciriol/mirt/branch/master/graph/badge.svg" alt="codecov"></a>
 </p>
 
 A Rust library for **multitrees with constraints**: a DAG in which the subgraph
@@ -22,6 +26,16 @@ constraints, its node payload and its edge weights, and an optional
 `petgraph-compat` feature plugs it into the petgraph algorithm ecosystem.
 It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
 (a multitree-based task manager), whose domain model is the default `Node`.
+
+> In Rust, we love that the compiler stops us from writing invalid states. Yet
+> as soon as we manipulate graphs — family trees, task dependencies, network
+> routing or knowledge bases — we fall back on permissive structures where a
+> single link can silently create a cycle or corrupt the topology.
+>
+> **mirt-core** solves this problem: it is a library of multitrees and
+> constrained DAGs, fail-closed by default, which guarantees your structural
+> invariants on every mutation while staying plugged into the petgraph
+> ecosystem.
 
 ## Features
 
