@@ -4662,6 +4662,27 @@ mod lot_b_regression_tests {
         assert_eq!(out.nodes()[&5].id(), 5); // normalized to the key
     }
 
+    /// Axe 2 anti-dérive (note vault 124): pins the key/id normalization of
+    /// `union`'s INLINE node-copy loop — a shape deliberately distinct from
+    /// `copy_ids_into` (MR-6c élargi, note 119 G3): the loop iterates
+    /// `other`'s nodes into a `self.clone()` base and does `set_id(id)`
+    /// from the map key, so an incoherent key/id mismatch (map key 5,
+    /// node id 7) is normalized to the key. This test fails if a future
+    /// refactor replaces the inline loop with a helper that does not
+    /// re-set the id from the key.
+    #[test]
+    fn union_inline_copy_normalizes_key_id_mismatch() {
+        let mut nodes = HashMap::new();
+        nodes.insert(5, node(7, vec![], vec![])); // incoherent: key 5, node id 7
+        let other = graph(nodes);
+        let g: Graph = Graph::new(); // empty graph, disjoint ids
+        let out = g.union(&other).unwrap();
+        assert_eq!(out.nodes().len(), 1);
+        assert!(out.nodes().contains_key(&5));
+        assert_eq!(out.nodes()[&5].id(), 5); // normalized to the map key
+        assert!(!out.nodes().contains_key(&7));
+    }
+
     /// MR-6c élargi (note 119 G3): `reapply_edges_fail_closed` sorts the
     /// edge list INSIDE the helper, so the first error witness is
     /// deterministic even on an unsorted input — here two weightless

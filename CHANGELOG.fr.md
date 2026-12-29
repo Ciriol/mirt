@@ -10,6 +10,17 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Ajouté
+- *(tests)* **Sondes anti-dérive Axe 2 (note vault 124)** —
+  `try_transitive_reduction_first_witness_deterministic`
+  (`tests/p1_fallible_variants.rs`) épingle le déterminisme du premier
+  témoin `MissingWeight` de `try_transitive_reduction` avec plusieurs
+  liens weightless (miroir de `try_filter_error_witness_is_deterministic`),
+  et `union_inline_copy_normalizes_key_id_mismatch` (`src/model.rs`,
+  `lot_b_regression_tests`) épingle la normalisation clé/id (`set_id`
+  depuis la clé de map) de la boucle de copie délibérément inline
+  d'`union`. Changements test-only ; produits par un pipeline batch
+  2 agents (écriture + vérification readonly incluant une revérification
+  des contrats path_to/dag_longest_path : aucune confusion trouvée).
 - *(tests)* **Tests de contrat anti-dérive pour les paires délibérément
   distinctes (note vault 124, Axe 1)** — `filter_defaults_weight_on_weightless_kept_link`,
   `transitive_reduction_defaults_weight_on_weightless_kept_edge` et

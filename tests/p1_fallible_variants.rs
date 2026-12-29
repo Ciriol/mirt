@@ -218,3 +218,39 @@ fn infallible_defaults_vs_fallible_refuses_same_input() {
         other => panic!("expected MissingWeight {{ origin: 1, destination: 3 }}, got {other:?}"),
     }
 }
+
+// Axe 2 anti-dérive (note vault 124) : sondes mineures — déterminisme du
+// premier témoin MissingWeight de try_transitive_reduction avec plusieurs
+// liens weightless, et normalisation clé/id de la boucle inline d'union
+// (ce dernier dans src/model.rs, module lot_b_regression_tests).
+
+/// Mirror of `try_filter_error_witness_is_deterministic` (src/model.rs,
+/// `p1_fallible_variant_tests`) for `try_transitive_reduction`: two
+/// weightless links 1 -> 4 and 1 -> 3 created through the public bypass in
+/// REVERSE sorted order (children unsorted: [2, 4, 3]). On this fixture
+/// both weightless edges are non-redundant (no other child of 1 reaches 3
+/// nor 4), so they are kept, and the weight check fires on the first one
+/// in the internally sorted id/children order — the witness must be
+/// (1, 3) on every repetition, regardless of insertion order.
+#[test]
+fn try_transitive_reduction_first_witness_deterministic() {
+    let mut g: Graph<Dag, Node, i32> = Graph::new();
+    for id in 1..=4 {
+        g.add_node(node(id, &format!("n{id}")));
+    }
+    g.link_weighted(1, 2, 42).unwrap(); // valid weighted link
+    // two weightless links via the public bypass, in reverse sorted order
+    g.get_mut(1).unwrap().add_child(4);
+    g.get_mut(1).unwrap().add_child(3); // children unsorted: [2, 4, 3]
+    for _ in 0..8 {
+        match g.try_transitive_reduction() {
+            Err(LinkError::MissingWeight {
+                origin,
+                destination,
+            }) => assert_eq!((origin, destination), (1, 3)),
+            other => {
+                panic!("expected MissingWeight {{ origin: 1, destination: 3 }}, got {other:?}")
+            }
+        }
+    }
+}

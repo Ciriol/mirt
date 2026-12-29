@@ -1,0 +1,46 @@
+# Manifeste batch — Axe 2 (note vault 124) : sondes anti-dérive mineures.
+# Pipeline séquentiel 2 tâches chaînées par REPO_ROOT (même mécanique que
+# l'Axe 1 / pipeline perf topological_order) :
+#   1) axe2-tests  (write, testgen/flash) : S1 dans tests/p1_fallible_variants.rs
+#      + S2 dans src/model.rs mod lot_b_regression_tests (tests uniquement).
+#      L'orchestrateur commit ensuite sur agent/batch-axe2-tests.
+#   2) axe2-verify (readonly, reviewer/large-4-0) : REPO_ROOT = worktree de
+#      l'étape 1 ; vérifie périmètre (test-only), contrats S1/S2, exécution,
+#      revérif S3 (contrats path_to/dag_longest_path), pertinence anti-dérive.
+#
+# Lancement (depuis la racine du dépôt, master propre) :
+#   BATCH_ROOT=$HOME/.cache/mirt-batch-axe2/tests .vibe/batch/run-batch.sh \
+#     --manifest .vibe/batch/tasks-axe2.toml --only axe2-tests
+#   REPO_ROOT=$HOME/.cache/mirt-batch-axe2/tests/worktrees/axe2-tests \
+#     BATCH_ROOT=$HOME/.cache/mirt-batch-axe2/verify .vibe/batch/run-batch.sh \
+#     --manifest .vibe/batch/tasks-axe2.toml --only axe2-verify
+#
+# Toujours valider avec --dry-run avant le run réel (clé API requise).
+
+[defaults]
+agent = "reviewer"
+model = "mistral-large-4-0"
+mode = "readonly"
+max_turns = 60
+time_limit = 2700
+max_price = 5.0
+
+[[tasks]]
+id = "axe2-tests"
+prompt = "prompts/axe2-tests.md"
+agent = "testgen"
+model = "mistral-5-0-flash"
+mode = "write"
+max_turns = 40
+time_limit = 1500
+max_price = 2.0
+
+[[tasks]]
+id = "axe2-verify"
+prompt = "prompts/axe2-verify.md"
+agent = "reviewer"
+model = "mistral-large-4-0"
+mode = "readonly"
+max_turns = 50
+time_limit = 1800
+max_price = 3.0
