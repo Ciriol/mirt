@@ -208,6 +208,9 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   sont requis par le ruleset « Main Protected » (un job skippé rend un
   check « skipped », qui compte vert). `concurrency` cancel-in-progress
   sur les PR dans ci + tooling.
+- *(ci)* **Dependabot pour les GitHub Actions** — `.github/dependabot.yml`
+  (hebdo, lundi 09:00 Europe/Paris) ouvre des PR automatiques de bump des
+  actions épinglées par SHA : les épinglages C1 ne figent plus les versions.
 
 ### Corrigé
 - *(model)* **collision d'ids frais dans `meld` / `duplicate_subtree` —
