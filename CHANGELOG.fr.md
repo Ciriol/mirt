@@ -11,9 +11,10 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ### Ajouté
 - *(branding)* Identité visuelle originale : logos vectoriels principal et
-  inversé, palette CSS de sept couleurs, mascotte Miri, guides bilingues et
-  carte GitHub de 1280×640. Les assets autonomes sont couverts par des tests de
-  portabilité et de contraste WCAG.
+  inversé, palette CSS fonctionnelle de sept couleurs, mascotte Gorgone inspirée
+  de *Paramuricea clavata* avec deux accents propres à l’espèce, guides
+  bilingues et carte GitHub de 1280×640. Les assets autonomes sont couverts par
+  des tests de portabilité et de contraste WCAG.
 - *(tests)* **Sonde anti-dérive : accord des deux détecteurs de diamants
   délibérément distincts (note vault 125)** — nouveau module de tests
   `lot_diamond_agree_tests` (`src/model.rs`, ajouts de tests purs) qui

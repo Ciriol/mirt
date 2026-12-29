@@ -11,9 +11,11 @@ structure that grows. The symbol shows two independent roots sharing a
 descendant before branching again: this merge is not a diamond because the
 roots are incomparable. It is a direct representation of a multitree.
 
-**Miri**, a little fox guarding multitrees, makes the brand warmer. Her tail
-draws a recursive graph and the emblem on her chest echoes the logo. She is
-curious, precise and reliable — never so decorative that she hides information.
+**The Gorgone**, inspired by [*Paramuricea clavata*](https://fr.wikipedia.org/wiki/Paramuricea_clavata),
+is a smiling Mediterranean guardian. Her ochre fan, branches without
+anastomoses and pink eight-tentacled polyps evoke marine trees and multitrees.
+Her motto is **“Branches, not diamonds”**. She also raises awareness of this
+vulnerable species without ever hiding information.
 
 ## Delivered files
 
@@ -22,13 +24,14 @@ curious, precise and reliable — never so decorative that she hides information
 | Primary logo | [`mirt-logo.svg`](../assets/branding/mirt-logo.svg) | README, documentation and light backgrounds |
 | Reverse logo | [`mirt-logo-reverse.svg`](../assets/branding/mirt-logo-reverse.svg) | Night backgrounds and dark photography |
 | Standalone symbol | [`mirt-mark.svg`](../assets/branding/mirt-mark.svg) | Favicon, avatar, compact interfaces |
-| Mascot | [`miri-mascot.svg`](../assets/branding/miri-mascot.svg) | Guides, tutorials and community communication |
+| Mascot | [`gorgone-mascot.svg`](../assets/branding/gorgone-mascot.svg) | Guides, tutorials and community communication |
 | Vector board | [`mirt-brand-board.svg`](../assets/branding/mirt-brand-board.svg) | Editable identity presentation |
 | Social card PNG | [`mirt-social-card.png`](../assets/branding/mirt-social-card.png) | GitHub social preview, 1280 × 640 px |
 | CSS tokens | [`mirt-palette.css`](../assets/branding/mirt-palette.css) | Reusing brand colors in interfaces |
 
 Every SVG is self-contained: no scripts, linked images or external fonts. The
-logo lettering and board text are outlined as vectors.
+logo lettering and board text are outlined as vectors. Internal
+`<use href="#polyp">` references stay within the same file.
 
 ## Palette
 
@@ -41,6 +44,16 @@ logo lettering and board text are outlined as vectors.
 | Coral | `#C24838` | `--mirt-coral` | Alerts or secondary accent |
 | Cloud white | `#F7FAF9` | `--mirt-cloud` | Main background and text on dark backgrounds |
 | Slate | `#52677A` | `--mirt-slate` | Secondary text and captions |
+
+### Accents reserved for the Gorgone
+
+| Name | Hex | CSS token | Role |
+|---|---|---|---|
+| Gorgone ochre | `#D98E32` | `--mirt-gorgone` | Trunk and branches, from the reference photo |
+| Polyp pink | `#F4A7B9` | `--mirt-polyp` | Polyps, corallites and cheeks |
+
+These two accents belong to the mascot and do not replace the seven functional
+colors.
 
 After including `mirt-palette.css`:
 
@@ -81,12 +94,14 @@ alone: always add an icon or a label.
 - Do not stretch, rotate, rearrange, add shadows or recolor the logo.
 - For a very small favicon, use only `mirt-mark.svg`.
 
-## Miri
+## The Gorgone
 
-- Reserve Miri for guides, examples, release notes and community spaces.
+- Reserve the Gorgone for guides, examples, release notes, community spaces and
+  Mediterranean awareness materials.
 - Recommended minimum width: 96 px; preserve the transparent SVG.
 - Do not place her in error messages, benchmarks or technical diagrams.
-- Do not change her expression, tail or chest colors.
+- Do not change her expression, colors or eight tentacles per polyp.
+- Do not add loops or diamonds between branches.
 
 ## Typography
 
@@ -100,8 +115,10 @@ In **Settings → General → Social preview**, upload
 [`mirt-social-card.png`](../assets/branding/mirt-social-card.png). The PNG is
 exported at 1280 × 640 px from the vector board.
 
-## License
+## License and references
 
 The original illustrations and lettering are provided under the project’s MIT
-license. The board uses outlines from Inter (SIL OFL); no font file is
-redistributed.
+license. The mascot is an original vector creation inspired by the
+[*Paramuricea clavata* reference](https://fr.wikipedia.org/wiki/Paramuricea_clavata)
+and a photograph supplied for the project; the photograph is not redistributed.
+The board uses outlines from Inter (SIL OFL); no font file is redistributed.
