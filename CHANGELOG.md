@@ -10,6 +10,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- *(tests)* **Anti-drift probe: agreement of the two deliberately distinct
+  diamond detectors (note vault 125)** — new test module
+  `lot_diamond_agree_tests` (`src/model.rs`, pure test additions) pins the
+  agreement between `link_creates_diamond` (per-link, ancestor×descendant
+  set intersection, used by `Multitree::check_link`) and `find_diamond`
+  (global, root-anchored 3-colour DFS, used by `check_global` /
+  `check_invariants`), which no test pinned before: a fix applied to one
+  detector without the other (drift) would go undetected.
+  `diamond_detectors_agree_on_seeded_multitrees` probes 2760 candidate
+  pairs over 24 seeded `random_multitree` graphs (diamond-free by
+  construction, precondition asserted; acyclic additions only —
+  `check_link`'s contract domain, cycle checked before diamond), and
+  `diamond_detectors_agree_on_classic_fixtures` pins hand-built fixtures
+  (chain/tree/disjoint chains + documented exclusion of cyclic
+  candidates). Test-only change; produced by a 2-agent batch pipeline
+  (write + readonly verification). Known limit documented by the agent:
+  the probe exercises the on-the-fly (dormant closure) path of
+  `link_creates_diamond`, not the fresh-closure path.
 - *(tests)* **Axe 2 anti-drift probes (note vault 124)** —
   `try_transitive_reduction_first_witness_deterministic`
   (`tests/p1_fallible_variants.rs`) pins the deterministic first

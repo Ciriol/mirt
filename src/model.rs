@@ -5686,3 +5686,175 @@ mod payload_node_tests {
         assert_eq!(g.get(0).unwrap().children(), &[1]);
     }
 }
+
+// Gated `not(unchecked)` (pattern maison, ex. modules de tests de
+// validation aux alentours) : le domaine de contrat sondé suppose la
+// construction **validée** — `random_multitree` est sans diamant par
+// construction parce que chaque arête passe par `check_link`, et
+// `link(3, 1)` refuse le cycle — or sous la feature `unchecked`,
+// `link_weighted` saute justement `check_link` (CI `--all-features` :
+// précondition « diamant présent » et fixture (d) en échec, corrigé
+// 2026-12-29). La sonde tourne en config défaut et features cochées.
+// (Commentaire simple `//` et non `///` : le module porte déjà des docs
+// internes `//!`, un doc externe déclencherait clippy::mixed_attributes_style.)
+#[cfg(all(test, not(feature = "unchecked")))]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod lot_diamond_agree_tests {
+    //! Anti-dérive (finding 2026-12-29, note vault 125) : épingle l'ACCORD
+    //! entre les deux détecteurs de diamants délibérément distincts de
+    //! mirt-core — `Graph::link_creates_diamond` (par lien : intersection
+    //! `anc(u)∪{u}` × `desc(v)∪{v}`, utilisé par `Multitree::check_link`
+    //! pour refuser une arête qui fermerait un diamant) et
+    //! `Graph::find_diamond` (global : DFS 3 couleurs ancré sur les
+    //! racines, utilisé par `check_global` / `check_invariants`). Une
+    //! correction appliquée à l'un sans l'autre (dérive) n'est détectée
+    //! nulle part ailleurs : ces tests échouent dans ce cas.
+    //!
+    //! Domaine de contrat commun : `check_link` (src/constraints.rs) teste
+    //! le cycle (`reaches(dest, origin)`) AVANT le diamant — on ne sonde
+    //! donc que des ajouts **acycliques** (`!g.reaches(v, u)`) sur des
+    //! graphes **sans diamant** (précondition assertée). Sous ces deux
+    //! préconditions, les deux détecteurs doivent rendre le même verdict
+    //! pour chaque paire candidate `(u, v)` : l'ajout `u -> v` crée un
+    //! diamant si et seulement si le détecteur global en trouve un sur le
+    //! graphe augmenté.
+
+    use super::*;
+    use crate::random::random_multitree;
+
+    /// Ajoute l'arête `u -> v` par bypass interne (même mécanique que les
+    /// fixtures existantes : `get_mut` + mutators `add_child`/`add_parent`
+    /// du trait `NodeData`), sans passer par la validation de `link`.
+    fn bypass_link<Ix: IndexType>(g: &mut Graph<Multitree, Node<Ix>, (), Ix>, u: Ix, v: Ix) {
+        g.get_mut(u).unwrap().add_child(v);
+        g.get_mut(v).unwrap().add_parent(u);
+    }
+
+    /// Sonde différentielle sur graphes seedés : pour chaque paire ordonnée
+    /// candidate, `link_creates_diamond(u, v)` (détecteur par lien) doit
+    /// prédire exactement ce que `find_diamond()` (détecteur global)
+    /// observe sur le graphe augmenté de l'arête `u -> v`.
+    ///
+    /// Générateur : [`random_multitree`] construit sous contraintes
+    /// `Multitree` — chaque arête passe par `check_link`, qui refuse les
+    /// diamants — donc le graphe est **sans diamant par construction**
+    /// (précondition ré-assertée ci-dessous, fail-closed : une sonde sur un
+    /// graphe déjà diamanté ne prouverait rien). La précondition
+    /// `!g.reaches(v, u)` restreint le sondage aux ajouts **acycliques
+    /// uniquement** : c'est le domaine de contrat de `check_link`, qui
+    /// check le cycle AVANT le diamant (un ajout cyclique est refusé comme
+    /// `LinkError::Cycle`, jamais comme `LinkError::Diamond` — voir le
+    /// fixture (d) du test suivant).
+    #[test]
+    fn diamond_detectors_agree_on_seeded_multitrees() {
+        let seeds = [42u64, 7, 123, 2026];
+        let ns = [8usize, 16, 32];
+        let ps = [0.2f64, 0.5];
+        let mut checked = 0usize;
+        for seed in seeds {
+            for n in ns {
+                for p in ps {
+                    let g = random_multitree::<i64>(n, p, seed);
+                    // Sans diamant par construction (contraintes Multitree) ;
+                    // asserté quand même.
+                    assert!(
+                        g.find_diamond().is_none(),
+                        "précondition cassée : diamant présent (seed={seed}, n={n}, p={p})"
+                    );
+                    // Paires ordonnées candidates : u != v, pas d'arête déjà
+                    // présente, ajout acyclique (contrat de check_link).
+                    let mut pairs: Vec<(i64, i64)> = Vec::new();
+                    for u in 1..=(n as i64) {
+                        for v in 1..=(n as i64) {
+                            if u != v && !g.has_child(u, v) && !g.reaches(v, u) {
+                                pairs.push((u, v));
+                            }
+                        }
+                    }
+                    // n = 32 : échantillonnage déterministe des paires (pas
+                    // fixe) pour garder le test bien sous 5 s ; n = 8/16 :
+                    // toutes les paires.
+                    let stride = if n >= 32 { 8 } else { 1 };
+                    for (u, v) in pairs.iter().copied().step_by(stride) {
+                        let per_link = g.link_creates_diamond(u, v);
+                        let mut g2 = g.clone();
+                        bypass_link(&mut g2, u, v);
+                        let global = g2.find_diamond().is_some();
+                        assert_eq!(
+                            per_link, global,
+                            "désaccord détecteurs (u={u}, v={v}, seed={seed}, n={n}, p={p})"
+                        );
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        // Garde anti-sonde-vide : le test doit avoir réellement sondé des
+        // paires, sinon il passerait vert sans rien prouver.
+        assert!(checked > 0, "aucune paire candidate sondée");
+    }
+
+    /// Fixtures classiques construites à la main via l'API publique —
+    /// attendus vérifiés contre le comportement actuel de
+    /// `link_creates_diamond` et `find_diamond` (mêmes verdicts des deux
+    /// détecteurs, comme sur la sonde seedée).
+    #[test]
+    fn diamond_detectors_agree_on_classic_fixtures() {
+        // (a) Chaîne 1 -> 2 -> 3, candidat 1 -> 3 : 1 atteint déjà 3 par
+        // 1 -> 2 -> 3 ; l'arête directe donnerait deux chemins distincts
+        // 1 ⇝ 3 (diamant).
+        let mut g: Graph<Multitree, Node, ()> = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(2, 3).unwrap();
+        assert!(g.link_creates_diamond(1, 3));
+        let mut g2 = g.clone();
+        bypass_link(&mut g2, 1, 3);
+        assert!(g2.find_diamond().is_some());
+
+        // (b) Arbre 1 -> 2, 1 -> 3, candidat 2 -> 3 : deux chemins
+        // distincts 1 ⇝ 3 (1 -> 3 direct et 1 -> 2 -> 3).
+        let mut g: Graph<Multitree, Node, ()> = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(1, 3).unwrap();
+        assert!(g.link_creates_diamond(2, 3));
+        let mut g2 = g.clone();
+        bypass_link(&mut g2, 2, 3);
+        assert!(g2.find_diamond().is_some());
+
+        // (c) Deux chaînes disjointes 1 -> 2 et 3 -> 4, candidat 2 -> 3 :
+        // le graphe résultant 1 -> 2 -> 3 -> 4 est une simple chaîne, sans
+        // diamant — les deux détecteurs doivent rendre false / None.
+        let mut g: Graph<Multitree, Node, ()> = Graph::new();
+        for id in 1..=4 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(3, 4).unwrap();
+        assert!(!g.link_creates_diamond(2, 3));
+        let mut g2 = g.clone();
+        bypass_link(&mut g2, 2, 3);
+        assert!(g2.find_diamond().is_none());
+
+        // (d) Candidat 3 -> 1 sur la chaîne 1 -> 2 -> 3 : EXCLU par la
+        // précondition `!reaches(v, u)` — il créerait un cycle
+        // (3 -> 1 -> 2 -> 3), pas un diamant. C'est le contrat de
+        // `check_link` : cycle d'abord, diamant ensuite.
+        let mut g: Graph<Multitree, Node, ()> = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(2, 3).unwrap();
+        assert!(
+            g.reaches(1, 3),
+            "3 -> 1 créerait un cycle : hors du domaine de contrat sondé"
+        );
+        assert!(matches!(g.link(3, 1), Err(LinkError::Cycle)));
+    }
+}

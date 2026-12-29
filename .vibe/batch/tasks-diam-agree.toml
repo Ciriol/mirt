@@ -1,0 +1,50 @@
+# Manifeste batch — pipeline « sonde accord diamants » (note vault 125) :
+# test différentiel pinçant l'accord entre les deux détecteurs de diamants
+# délibérément distincts (finding session 2026-12-29). Pipeline séquentiel
+# 2 tâches chaînées par REPO_ROOT (même mécanique que l'Axe 1/2, note 124) :
+#   1) diam-tests  (write, testgen/flash) : REPO_ROOT=worktree de la branche
+#      PR 1 (check_link) ; nouveau module de tests dans src/model.rs
+#      (appels directs aux deux fns pub(crate)). L'orchestrateur review +
+#      commit sur agent/batch-diam-tests.
+#   2) diam-verify (readonly, reviewer/large-4-0) : REPO_ROOT=worktree de
+#      l'étape 1 ; vérifie périmètre (ajouts de tests uniquement),
+#      contrats, exécution, pertinence anti-dérive, verdict CONFORME.
+#
+# Lancement (depuis la racine du dépôt) :
+#   REPO_ROOT=<worktree branche PR 1> \
+#     BATCH_ROOT=$HOME/.cache/mirt-batch-diam/tests .vibe/batch/run-batch.sh \
+#     --manifest .vibe/batch/tasks-diam-agree.toml --only diam-tests
+#   REPO_ROOT=$HOME/.cache/mirt-batch-diam/tests/worktrees/diam-tests \
+#     BATCH_ROOT=$HOME/.cache/mirt-batch-diam/verify .vibe/batch/run-batch.sh \
+#     --manifest .vibe/batch/tasks-diam-agree.toml --only diam-verify
+#
+# Toujours valider avec --dry-run avant le run réel (clé API requise).
+
+[defaults]
+agent = "reviewer"
+model = "mistral-large-4-0"
+mode = "readonly"
+max_turns = 60
+time_limit = 2700
+max_price = 5.0
+
+[[tasks]]
+id = "diam-tests"
+prompt = "prompts/diam-tests.md"
+agent = "testgen"
+model = "mistral-5-0-flash"
+mode = "write"
+max_turns = 40
+time_limit = 1500
+max_price = 2.0
+
+[[tasks]]
+id = "diam-verify"
+prompt = "prompts/diam-verify.md"
+agent = "reviewer"
+model = "mistral-large-4-0"
+mode = "readonly"
+max_turns = 50
+time_limit = 1800
+max_price = 3.0
+vars = { BASE_REF = "03e3573b500e57ea9797045ee450f7ea42ad7b87" }
