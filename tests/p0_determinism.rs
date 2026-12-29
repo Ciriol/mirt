@@ -1,7 +1,8 @@
 //! Phase-0 probes — MR-5 « déterminisme » (backlog note 119, findings
-//! D1+D2+D3).
+//! D1+D2+D3) + sondes P5 (revue 2026-12-29, constats MAJEUR centrality /
+//! community, findings D4+D5).
 //!
-//! Trois sites où le résultat dépend de l'ordre d'itération **randomisé** des
+//! Cinq sites où le résultat dépend de l'ordre d'itération **randomisé** des
 //! HashMap (graine `RandomState` tirée à chaque construction) :
 //!
 //! - **D1** — `dag_longest_path` / `dag_longest_path_weighted` choisissent le
@@ -16,25 +17,36 @@
 //! - **D3** — `modularity` accumule `q += ...` (flottants, addition non
 //!   associative) dans l'ordre d'itération de la HashMap `d` : l'arrondi
 //!   final peut varier selon le processus.
+//! - **D4** — `harmonic_centrality` somme les `1/d(u→v)` en itérant la
+//!   HashMap `dist` renvoyée par `ancestor_distances` (RandomState frais à
+//!   chaque appel) : l'arrondi flottant varie au bit près d'un appel à l'autre
+//!   **dans le même processus** (~15 % des appels mesurés par la revue).
+//! - **D5** — `modularity` construit le témoin d'erreur `UnknownNodes` en
+//!   itérant les clés de la HashMap `partition` fournie par l'appelant :
+//!   l'ordre du `Vec` d'erreur dépend du `RandomState` de cette map.
 //!
 //! Phase 0 record : écrites contre le code NON corrigé (master `250b119`) —
 //! les probes D1a/D1b/D1c/D2 ci-dessous ÉCHOUENT (valeurs distinctes sur N
 //! runs) ; le fix de cette même MR (itération triée + tie-break canonique
 //! « plus petit id » + `total_cmp`) les rend vertes et **stables**. Les probes
-//! de préservation passent avant ET après.
+//! de préservation passent avant ET après. Les sondes D4/D5 (P5) sont écrites
+//! contre le code NON corrigé pour ces deux constats : elles ÉCHOUENT tant que
+//! la somme / le témoin itèrent encore dans l'ordre HashMap.
 //!
 //! Note méthodologique : la non-déterminisme pré-fix est **probabiliste**
 //! (graine aléatoire par HashMap) — chaque probe boucle 30-40 constructions
-//! fraîches pour rendre l'échec quasi certain, et le record phase-0 consigne
-//! le nombre de valeurs distinctes réellement observé.
+//! fraîches pour rendre l'échec quasi certain (20 000 appels pour D4), et le
+//! record phase-0 consigne le nombre de valeurs distinctes réellement observé.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::HashMap;
 use std::hash::Hash;
 
+use mirt_core::ModularityError;
 use mirt_core::constraints::{Dag, Multitree};
 use mirt_core::model::{Graph, Node};
+use mirt_core::random::random_dag;
 
 fn distinct_count<T: Eq + Hash>(items: &[T]) -> usize {
     items.iter().collect::<std::collections::HashSet<_>>().len()
@@ -296,5 +308,97 @@ fn probe_preservation_d3_modularity_trivial() {
         q.to_bits(),
         0.0f64.to_bits(),
         "PROBE preservation D3: q != 0.0"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// P5 — sondes D4/D5 (revue 2026-12-29 : constats MAJEUR « harmonic_centrality
+// non bit-reproductible » et « témoin UnknownNodes non déterministe »)
+// ---------------------------------------------------------------------------
+
+/// D4 — fixture `harmonic_centrality` : DAG aléatoire à 20 nœuds (seed 7) —
+/// chaque nœud a plusieurs ancêtres à distances variées, donc des termes
+/// `1/d` de magnitudes variées : la somme flottante y est très sensible à
+/// l'ordre d'accumulation.
+fn harmonic_fixture() -> Graph<Dag, Node, ()> {
+    random_dag(20, 0.25, 7)
+}
+
+/// D4 — `harmonic_centrality` : les scores doivent être **bit-identiques** sur
+/// 20 000 appels successifs dans le même processus. Pré-fix, la somme itère
+/// la HashMap `dist` (RandomState frais à chaque appel d'`ancestor_distances`)
+/// → la revue 2026-12-29 a mesuré ~15 % d'appels différant au bit. Post-fix :
+/// somme accumulée par id croissant (`all_ids()` est trié) → 0 différence.
+#[test]
+fn probe_d4_harmonic_centrality_bit_reproducible() {
+    let g = harmonic_fixture();
+    let ids = g.all_ids();
+    let mut seen: Vec<Vec<(i64, u64)>> = Vec::new();
+    for _ in 0..20_000 {
+        let h = g.harmonic_centrality(); // HashMaps fraîches à chaque appel
+        // snapshot bit-à-bit, trié par id (indépendant de l'ordre HashMap de h)
+        let mut snap: Vec<(i64, u64)> = h.iter().map(|(&id, &v)| (id, v.to_bits())).collect();
+        snap.sort_unstable();
+        seen.push(snap);
+    }
+    let distinct = distinct_count(&seen);
+    assert!(
+        distinct == 1,
+        "PROBE D4: {distinct} snapshots bit-à-bit distincts sur 20 000 appels \
+         (somme flottante accumulée dans l'ordre HashMap de `dist`) ; \
+         5 premiers : {:?}",
+        &seen[..5]
+    );
+    // le snapshot couvre bien tous les nœuds du graphe
+    assert_eq!(seen[0].len(), ids.len());
+}
+
+/// D5 — fixture `modularity` avec **8 ids inconnus** : la partition couvre les
+/// 5 nœuds du graphe plus 8 ids fantômes (insérés dans un ordre quelconque).
+fn unknown_nodes_fixture() -> (Graph<Dag, Node, ()>, HashMap<i64, usize>) {
+    let mut g: Graph<Dag, Node, ()> = Graph::new();
+    for id in 1..=5i64 {
+        g.add_node(Node::new(id, format!("n{id}")));
+    }
+    g.link(1, 2).unwrap();
+    g.link(2, 3).unwrap();
+    g.link(3, 4).unwrap();
+    g.link(4, 5).unwrap();
+    let mut partition: HashMap<i64, usize> = HashMap::new();
+    for id in 1..=5i64 {
+        partition.insert(id, 0);
+    }
+    for &u in &[108i64, 101, 110, 105, 102, 109, 106, 103] {
+        partition.insert(u, 1);
+    }
+    (g, partition)
+}
+
+/// D5 — `modularity` : le témoin `UnknownNodes` doit être identique — et trié
+/// par id croissant — sur des constructions fraîches répétées. Pré-fix, il
+/// est collecté en itérant `partition.keys()` (HashMap de l'appelant) →
+/// l'ordre du `Vec` varie selon le RandomState (10 ordres distincts sur 10
+/// exécutions mesuré par la revue 2026-12-29).
+#[test]
+fn probe_d5_unknown_nodes_witness_sorted_deterministic() {
+    let mut seen: Vec<Vec<i64>> = Vec::new();
+    for _ in 0..40 {
+        let (g, partition) = unknown_nodes_fixture(); // HashMap fraîche à chaque run
+        match g.modularity(&partition) {
+            Err(ModularityError::UnknownNodes(ids)) => seen.push(ids),
+            other => panic!("PROBE D5: UnknownNodes attendu, reçu {other:?}"),
+        }
+    }
+    let distinct = distinct_count(&seen);
+    assert!(
+        distinct == 1,
+        "PROBE D5: {distinct} ordres de témoin distincts sur 40 runs \
+         (ordre d'itération HashMap de `partition.keys()`) ; 5 premiers : {:?}",
+        &seen[..5]
+    );
+    assert_eq!(
+        seen[0],
+        vec![101, 102, 103, 105, 106, 108, 109, 110],
+        "PROBE D5: le témoin UnknownNodes doit être trié par id croissant"
     );
 }

@@ -384,6 +384,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   paths; duplicate detection stays fail-fast. Regression test
   `add_node_rejected_payload_does_not_consume_the_id` (`tests/builder.rs`);
   rustdoc of `add_node` updated.
+- *(centrality, community)* **bit-reproducible `harmonic_centrality` and
+  deterministic `UnknownNodes` witness** (batch P5, review 2026-12-29 — two
+  MAJOR findings): two results still depended on the randomized HashMap
+  iteration order. `harmonic_centrality` summed the `1/d` terms while
+  iterating the `HashMap` returned by `ancestor_distances` — float addition
+  is not associative, so the rounding varied bit-for-bit from call to call
+  within the same process (505 distinct bit-snapshots over 20 000 calls on
+  the repro fixture pre-fix); the sum is now accumulated in ascending
+  node-id order (`all_ids()` is sorted), documented in the rustdoc.
+  `ModularityError::UnknownNodes` collected its `Vec` while iterating the
+  caller's `HashMap` partition — the witness order varied across processes
+  (40 distinct orders over 40 runs pre-fix); it is now sorted ascending
+  (`sort_unstable()`, `Ix: IndexType: Ord`) and the variant doc states the
+  guarantee. No behavior change on coherent graphs beyond the now
+  deterministic rounding / witness order. Probes: `tests/p0_determinism.rs`
+  — `probe_d4_harmonic_centrality_bit_reproducible` (20 000 calls) and
+  `probe_d5_unknown_nodes_witness_sorted_deterministic` (8 unknown ids,
+  40 runs) fail on the unfixed code and pass after the fix; bench
+  `harmonic_centrality (n=1000 multitree)` added in `benches/bench.rs`
+  (baseline `fix-cc-p5-base`, no regression > 5 %).
 - *(model)* **`topological_order` tie-break aligned with the documented
   contract + worst-case complexity fixed** (batch perf pipeline, note 119):
   the Kahn frontier was re-sorted with `sort_unstable()` at every iteration

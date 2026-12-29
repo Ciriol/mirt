@@ -181,17 +181,32 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// pairs contribute 0, which makes harmonic robust to disconnected
     /// graphs (unlike raw closeness). Nodes with no ancestors score 0.
     ///
-    /// Complexity: O(V·(V+E)) time (one BFS over parents per node).
+    /// The terms are summed in ascending node-id order, so the
+    /// floating-point rounding — float addition is not associative — is
+    /// bit-reproducible across calls and processes.
+    ///
+    /// Complexity: one BFS over parents per node — O(V·(V+E)) time — plus
+    /// sorting that node's ancestor terms for the deterministic summation,
+    /// O(k log k) with k ≤ V ancestors per node (O(V·(V+E) + V²·log V)
+    /// worst case overall).
     /// Best-effort on incoherent graphs (dangling parents skipped, no panic).
     pub fn harmonic_centrality(&self) -> HashMap<Ix, f64> {
         let ids = self.all_ids();
         let mut out: HashMap<Ix, f64> = ids.iter().map(|&id| (id, 0.0)).collect();
         for &v in &ids {
             let dist = self.ancestor_distances(v);
-            let h: f64 = dist
+            // Sum the terms in ascending id order, not in `dist`'s
+            // randomized HashMap iteration order: float addition is not
+            // associative, so the order changed the rounding call to call
+            // (P5, review 2026-12-29). Sorting the (id, distance) pairs
+            // costs O(k log k) in the ancestor count k — iterating all of
+            // `ids` with a lookup per id would cost O(n) per node.
+            let mut terms: Vec<(Ix, usize)> = dist.into_iter().collect();
+            terms.sort_unstable_by_key(|(u, _)| *u);
+            let h: f64 = terms
                 .iter()
-                .filter(|(u, _)| **u != v)
-                .map(|(_, &d)| 1.0 / d as f64)
+                .filter(|(u, _)| *u != v)
+                .map(|(_, d)| 1.0 / *d as f64)
                 .sum();
             out.insert(v, h);
         }

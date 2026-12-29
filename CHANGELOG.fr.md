@@ -412,6 +412,27 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   les chemins d'erreur ; la détection de doublon reste fail-fast. Test de
   non-régression `add_node_rejected_payload_does_not_consume_the_id`
   (`tests/builder.rs`) ; rustdoc d'`add_node` mise à jour.
+- *(centrality, community)* **`harmonic_centrality` bit-reproductible et
+  témoin `UnknownNodes` déterministe** (lot P5, revue 2026-12-29 — deux
+  constats MAJEUR) : deux résultats dépendaient encore de l'ordre
+  d'itération randomisé des HashMap. `harmonic_centrality` sommait les termes
+  `1/d` en itérant la `HashMap` renvoyée par `ancestor_distances` —
+  l'addition flottante n'étant pas associative, l'arrondi variait au bit
+  près d'un appel à l'autre dans le même processus (505 snapshots bit-à-bit
+  distincts sur 20 000 appels sur la fixture de repro pré-fix) ; la somme
+  est désormais accumulée par id de nœud croissant (`all_ids()` est trié),
+  documenté dans la rustdoc. `ModularityError::UnknownNodes` collectait son
+  `Vec` en itérant la `HashMap` de partition de l'appelant — l'ordre du
+  témoin variait selon les processus (40 ordres distincts sur 40 runs
+  pré-fix) ; il est désormais trié croissant (`sort_unstable()`,
+  `Ix: IndexType: Ord`) et la doc de la variante énonce la garantie. Aucun
+  changement de comportement sur les graphes cohérents au-delà de
+  l'arrondi / l'ordre de témoin désormais déterministe. Sondes :
+  `tests/p0_determinism.rs` — `probe_d4_harmonic_centrality_bit_reproducible`
+  (20 000 appels) et `probe_d5_unknown_nodes_witness_sorted_deterministic`
+  (8 ids inconnus, 40 runs) échouent sur le code non corrigé et passent
+  après le fix ; bench `harmonic_centrality (n=1000 multitree)` ajouté dans
+  `benches/bench.rs` (baseline `fix-cc-p5-base`, pas de régression > 5 %).
 - *(model)* **`topological_order` — tie-break aligné sur le contrat documenté
   + complexité pire cas corrigée** (pipeline batch perf, note 119) : la
   frontière de Kahn était re-triée (`sort_unstable()`) à chaque itération puis
