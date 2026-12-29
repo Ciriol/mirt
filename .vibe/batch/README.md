@@ -219,6 +219,29 @@ commitent/pushent jamais).
 .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.usecases.toml --only review-usecases-lots
 ```
 
+## Manifeste dédié — priorités P1–P6 du lot 20 agents (2026-12-29)
+
+`tasks.prio-p1p6.toml` + gabarit `prompts/fix-prio.md` : corrections des 15 MAJEUR
+triés par priorité (voir note vault « Rapport 2026-12-29 — triage prioritaire lot 20
+agents »). Protocole par lot : tests de repro qui échouent → perfs avant (hot paths
+uniquement : io/serialization, shortest_path/algos, centrality) → fix minimal
+fail-closed → suite complète (fmt, clippy `-D warnings`, tests `--all-features`, doc,
+MSRV 1.89) → perfs après sur la même baseline → CHANGELOG EN/FR. Deux vagues :
+vague 1 = 6 lots en parallèle (fichiers disjoints, flash, P=3) ; vague 2 =
+`refacto-dedup-p6` seul en large, après merge de la vague 1 (touche `src/model.rs` et
+`src/shortest_path.rs`). Lancer avec `TMPDIR` sur le disque large (`/tmp` a un quota) :
+
+```bash
+TMPDIR=$HOME/.cache/tmp .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.prio-p1p6.toml --dry-run --no-fetch
+TMPDIR=$HOME/.cache/tmp .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.prio-p1p6.toml --no-fetch \
+  --only fix-io-p1,fix-entropy-p2,fix-shortest-path-p2 --parallel 3 --max-budget 15
+TMPDIR=$HOME/.cache/tmp .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.prio-p1p6.toml --no-fetch \
+  --only fix-model-builder-p3,fix-docs-p4,fix-centrality-community-p5 --parallel 3 --max-budget 15
+# après merge de la vague 1 sur master :
+TMPDIR=$HOME/.cache/tmp .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.prio-p1p6.toml --no-fetch \
+  --only refacto-dedup-p6 --parallel 1 --max-budget 5
+```
+
 ## Hooks prek et CI
 
 `.pre-commit-config.yaml` est compatible **prek 0.6.2** et pre-commit :
