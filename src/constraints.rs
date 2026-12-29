@@ -35,6 +35,18 @@ use crate::validation::ValidationError;
 /// `N` and the edge weight `E`.
 pub trait Constraints: Sized + 'static {
     /// Validate a tentative link `origin -> dest` (edge not yet added).
+    ///
+    /// # Complexity
+    ///
+    /// Depends on the constraint set: each built-in implementation documents
+    /// its own cost in its `# Complexity` section ([`Multitree`], [`Dag`],
+    /// [`DateRooted`]). Built-in checks perform only local reachability
+    /// queries on the graph — no per-link clone.
+    ///
+    /// # Errors
+    ///
+    /// The first violated constraint as a [`LinkError`] (`Cycle`, `Diamond`,
+    /// `CannotUnrootDateNode`, …, depending on the set).
     fn check_link<G: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
         g: &Graph<G, N, E, Ix>,
         origin: Ix,
@@ -76,6 +88,33 @@ pub trait GlobalConstraints: Constraints {
 pub struct Multitree;
 
 impl Constraints for Multitree {
+    /// Validate a tentative link under the strict multitree constraints:
+    /// rejects a cycle (`dest` already reaches `origin`) and a diamond (the
+    /// new edge would close a second directed path between some pair).
+    ///
+    /// # Complexity
+    ///
+    /// Two reachability queries on the graph *without* the tentative edge,
+    /// on a graph with `V` nodes and `E` links:
+    ///
+    /// - **Fresh incremental closure** ([`Graph::try_rebuild_closure`] called
+    ///   after the last structural change): the cycle check is **O(1)** on
+    ///   average (hash-set lookup); the diamond check clones the `desc`/`anc`
+    ///   closure sets of `dest`/`origin` and scans ancestor × descendant
+    ///   memberships — worst case **O(V²)**, typically near-linear on sparse
+    ///   graphs.
+    /// - **Dormant closure** (the default): on-the-fly BFS — **O(V+E)** for
+    ///   the cycle check, up to **O(V·(V+E))** for the diamond check (one
+    ///   O(V+E) traversal per ancestor of `origin`, plus output sorting).
+    ///
+    /// Measured: **~4.5 µs/link** for the full check on the n=600 multitree
+    /// benchmark with a dormant closure (`cargo bench -- validate_new_link`,
+    /// 2026-12-29); see `docs/benchmarks.md` for the closure-policy
+    /// benchmarks.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::Cycle`] or [`LinkError::Diamond`].
     fn check_link<G: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
         g: &Graph<G, N, E, Ix>,
         origin: Ix,
@@ -117,6 +156,20 @@ impl GlobalConstraints for Multitree {
 pub struct Dag;
 
 impl Constraints for Dag {
+    /// Validate a tentative link under the relaxed DAG constraints: rejects
+    /// a cycle only (`dest` already reaches `origin`); diamonds are allowed.
+    ///
+    /// # Complexity
+    ///
+    /// One reachability query on a graph with `V` nodes and `E` links:
+    /// **O(1)** on average with a fresh incremental closure
+    /// ([`Graph::try_rebuild_closure`]), **O(V+E)** otherwise (on-the-fly
+    /// BFS). Measured on a random n=1000 DAG (`docs/benchmarks.md`):
+    /// ~119 ns with a fresh closure, ~22.8 µs with a dormant one.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::Cycle`].
     fn check_link<G: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
         g: &Graph<G, N, E, Ix>,
         origin: Ix,
@@ -189,6 +242,20 @@ impl<C> PartialEq for DateRooted<C> {
 impl<C> Eq for DateRooted<C> {}
 
 impl<C: Constraints> Constraints for DateRooted<C> {
+    /// Validate a tentative link: rejects links whose destination is a date
+    /// node (the opt-in domain rule), then delegates to `C::check_link`.
+    ///
+    /// # Complexity
+    ///
+    /// The date-node check is **O(1)** in the graph size (one node lookup
+    /// plus the payload's `is_date_node` — a fixed-size `YYYY-MM-DD` name
+    /// check for the default [`crate::model::Node`] payload); the total cost
+    /// is that of `C::check_link` plus a constant.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::CannotUnrootDateNode`], or the error returned by
+    /// `C::check_link`.
     fn check_link<G: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
         g: &Graph<G, N, E, Ix>,
         origin: Ix,

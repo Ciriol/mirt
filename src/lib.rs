@@ -19,9 +19,13 @@
 //! general-purpose library: `Graph<C = Multitree, N = Node, E = ()>` is generic
 //! over the link constraints, the node payload ([`model::NodeData`]) and the
 //! edge weight, and the optional `petgraph-compat` feature plugs directed
-//! `&Graph` traversal into the petgraph algorithm ecosystem and provides
-//! fail-closed undirected views through `Graph::try_undirected()` (and
-//! `Graph::try_undirected_compacted()` for stable ids with holes). The same
+//! `&Graph` traversal into the petgraph algorithm ecosystem.
+//! **Warning:** `&Graph` yields *outgoing* neighbors only — petgraph
+//! algorithms with *undirected* semantics must never be called directly on
+//! it; use the fail-closed views `Graph::try_undirected()` (and
+//! `Graph::try_undirected_compacted()` for stable ids with holes) instead —
+//! see [undirected petgraph algorithms](#undirected-petgraph-algorithms).
+//! The same
 //! feature provides owned `petgraph::Graph` conversions and induced projections
 //! with `IdMap` mapping in the `conversion` module. Raw node/link classification is available
 //! through [`classify_raw_structure`]. The crate was originally extracted from
@@ -42,6 +46,19 @@
 //! g.link(1, 2).unwrap();
 //! assert!(g.is_ancestor(1, 2));
 //! ```
+//!
+//! # Undirected petgraph algorithms
+//!
+//! (feature `petgraph-compat`) `&Graph` implements petgraph's `visit` traits
+//! with **directed** semantics: `IntoNeighbors` yields *outgoing* neighbors
+//! only. Running a petgraph algorithm with *undirected* semantics (`bridges`,
+//! matchings, coloring, `is_bipartite_undirected`, `min_spanning_tree`, …)
+//! directly on `&Graph` computes on the wrong graph, without any error.
+//!
+//! Always go through the fail-closed views: `Graph::try_undirected()`
+//! (compact, simple graph) or `Graph::try_undirected_compacted()` (stable ids
+//! with holes), which validate the graph before returning petgraph's
+//! `UndirectedAdaptor`. Details: `docs/petgraph-compat.md`.
 
 pub mod builder;
 pub mod centrality;
