@@ -26,10 +26,14 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
   `diamond_detectors_agree_on_classic_fixtures` épingle des fixtures
   construites à la main (chaîne/arbre/chaînes disjointes + exclusion
   documentée des candidats cycliques). Changement test-only ; produit par
-  un pipeline batch 2 agents (écriture + vérification readonly). Limite
-  documentée par l'agent : la sonde exerce le chemin on-the-fly
-  (closure dormante) de `link_creates_diamond`, pas le chemin closure
-  fraîche.
+  un pipeline batch 2 agents (écriture + vérification readonly), puis
+  étendu sur arbitrage mainteneur (2026-12-29) : une variante closure
+  fraîche (`diamond_detectors_agree_on_seeded_multitrees_fresh_closure`,
+  après `try_rebuild_closure()`) épingle désormais aussi le **chemin
+  closure fraîche** de `link_creates_diamond` — le fast path de
+  production après rebuild explicite — closes la limite documentée à la
+  livraison, et une borne basse sur le compte de paires sondées
+  (`>= 2000`) garde contre un effondrement silencieux de couverture.
 - *(tests)* **Sondes anti-dérive Axe 2 (note vault 124)** —
   `try_transitive_reduction_first_witness_deterministic`
   (`tests/p1_fallible_variants.rs`) épingle le déterminisme du premier
