@@ -101,6 +101,21 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   `tests/generic_payload.rs` (`payload_node_wrapper_end_to_end`).
 
 ### Modifié
+- *(model)* **MR-6c élargi (note 119 G3) : boucles de rebuild des opérations
+  d'ensembles mutualisées** — `union`/`intersection`/`difference` partagent
+  désormais les helpers privés `copy_ids_into` (corps de copie de nœuds,
+  byte-for-byte identique dans `intersection`/`difference` ; `union` garde sa
+  boucle inline — elle itère `other` dans une base `self.clone()`) et
+  `reapply_edges_fail_closed` (queue de ré-application triée fail-closed
+  partagée par les trois ; `union` passe `weights_source = other` et mappe
+  l'erreur dans `UnionError::InvalidLink` à son site d'appel). Les boucles de
+  SÉLECTION d'arêtes restent inline (elles encodent la sémantique d'ensemble).
+  Comportement inchangé ; deux nouveaux tests de non-régression
+  (`copy_ids_into_normalizes_key_and_skips_missing`,
+  `reapply_edges_fail_closed_sorts_before_first_error`). Avec MR-6c strict,
+  le finding G3 est désormais entièrement couvert hors boucles délibérément
+  distinctes (`meld`/`duplicate_subtree` mutations en place, `compact_ids`
+  renumérotation).
 - *(model)* **MR-6c (note 119 G3) : boucles de rebuild de sous-graphe
   mutualisées** — la boucle de copie de nœuds byte-for-byte identique de
   `filter`/`try_filter` et `transitive_reduction`/`try_transitive_reduction`

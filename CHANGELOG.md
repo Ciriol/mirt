@@ -95,6 +95,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/generic_payload.rs` (`payload_node_wrapper_end_to_end`).
 
 ### Changed
+- *(model)* **MR-6c élargi (note 119 G3): set-operation rebuild loops
+  mutualized** — `union`/`intersection`/`difference` now share the private
+  helpers `copy_ids_into` (node-copy body, byte-for-byte identical in
+  `intersection`/`difference`; `union` keeps its own loop inline — it
+  iterates `other` into a `self.clone()` base) and
+  `reapply_edges_fail_closed` (sorted fail-closed re-application tail shared
+  by all three; `union` passes `weights_source = other` and maps the error
+  into `UnionError::InvalidLink` at its call site). The edge-SELECTION loops
+  stay inline (they encode the set semantics). Behavior unchanged; two new
+  regression tests (`copy_ids_into_normalizes_key_and_skips_missing`,
+  `reapply_edges_fail_closed_sorts_before_first_error`). Together with
+  MR-6c strict, finding G3 is now fully covered except the deliberately
+  distinct loops (`meld`/`duplicate_subtree` in-place mutations,
+  `compact_ids` renumbering).
 - *(model)* **MR-6c (note 119 G3): sub-graph rebuild loops mutualized** —
   the byte-for-byte identical node-copy loop of `filter`/`try_filter` and
   `transitive_reduction`/`try_transitive_reduction` is now shared through
