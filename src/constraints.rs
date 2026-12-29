@@ -237,7 +237,9 @@ impl GlobalConstraints for Dag {
 /// Wraps any constraint set `C` and additionally rejects any link whose
 /// destination is a date node (a node for which
 /// [`NodeData::is_date_node`] returns `true` — for the default [`crate::model::Node`]
-/// payload, a node named with a strict `YYYY-MM-DD` date). This is the
+/// payload, a node named with a date-scale name, see
+/// [`crate::model::is_date_name`]: `YYYY-MM-DD`, `YYYY`, `YYYY-Www`,
+/// instants, deep time). This is the
 /// grit-rs task-manager rule, kept out of the default constraints so the
 /// crate stays general-purpose; use `Graph<DateRooted<Multitree>>` (or
 /// `DateRooted<Dag>`) to get it back.

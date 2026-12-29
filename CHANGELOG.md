@@ -389,6 +389,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `link_creates_diamond`.
   - Contracts pinned by unit characterization tests (`p6_pin_*` in
     `src/model.rs` and `src/traversal.rs`); all 364 tests pass unchanged.
+- *(model)* **BREAKING (pre-1.0, maintainer-arbitrated 2026-12-29, sole-user
+  library): `is_date_name` now recognizes all date scales** — bare years
+  (`2026`), ISO weeks (`2026-W03`), instants (`2026-01-15T14:30[:45[.123]]`)
+  and deep time (`65 Ma`, `12000 BP`, `12 ka`) in addition to strict
+  `YYYY-MM-DD`. Consequently `Node::is_date_node`, `validate_node_name`
+  (date-format names are reserved) and `validate_date_node_name` accept these
+  shapes: a node named « 2026 » is now a date node and `DateRooted` rejects
+  links to it. Still implemented without the `time` crate (feature-parity
+  invariant); ISO week-53 existence is hand-rolled (Sakamoto's algorithm).
+  GEDCOM-modified names (`ABT 1900`) are not recognized (scale shapes only).
+  Known boundary difference: `9999-W52` is accepted as a shape but
+  `date::scale::Stamp::parse` refuses it (Sunday in year 10000, outside
+  `time::Date`'s range). Depends on `date::scale` (MR #136).
 
 ### Fixed
 - *(io)* **Fail-closed hardening of the readers in `src/io.rs` (review-io

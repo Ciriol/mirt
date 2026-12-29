@@ -86,7 +86,9 @@ impl<Ix: IndexType> Node<Ix> {
         self.children.is_empty()
     }
 
-    /// Whether the node is a date node (`YYYY-MM-DD` root).
+    /// Whether the node is a date node (root whose name is a date-scale name,
+    /// see [`is_date_name`]: `YYYY-MM-DD`, `YYYY`, `YYYY-Www`, instants, deep
+    /// time).
     pub fn is_date_node(&self) -> bool {
         self.is_root() && is_date_name(&self.name)
     }
@@ -3880,16 +3882,34 @@ impl fmt::Write for JsonStrEsc<'_> {
     }
 }
 
-/// Strict `YYYY-MM-DD` calendar date check (date node names).
+/// Date-node name check, all scales (D1, semantic zoom).
+///
+/// Recognizes every date scale shape: strict `YYYY-MM-DD`, bare year `YYYY`,
+/// ISO week `YYYY-Www`, instants `YYYY-MM-DD[Tt]HH[:MM[:SS[.frac]]]` and deep
+/// time `N BP` / `N ka` / `N Ma` (years / kilo-years / mega-years before
+/// 1950). GEDCOM-modified names (`ABT 1900`) are **not** recognized: they
+/// carry range semantics, not a scale (payloads parse them with
+/// `date::scale::Stamp::parse`).
+///
+/// **Breaking (pre-1.0, maintainer-arbitrated 2026-12-29)**: names like
+/// « 2026 » or « 2026-W03 » are now date names — `Node::is_date_node` accepts
+/// them, `validate_node_name` reserves them, and `DateRooted` rejects links
+/// whose destination bears such a name.
 ///
 /// Deliberately implemented **without** the `time` crate so that the
 /// "date format names are reserved" rule (`validate_node_name`) and the
 /// `DateRooted` combinator behave identically in every feature
-/// configuration: exact 10-byte `YYYY-MM-DD` shape, month 1-12, day valid
-/// for the month (proleptic Gregorian leap years, year 0 included).
-/// Parity with the `time`-based `date::parse_date` is verified by a
-/// dedicated test when the `dates` feature is enabled.
+/// configuration. Calendar validation (leap years, ISO week-53 existence via
+/// Sakamoto's algorithm) is hand-rolled; parity with the `time`-based
+/// `date::parse_date` and `date::scale::Stamp::parse` is verified by dedicated
+/// tests when the `dates` feature is enabled.
 pub fn is_date_name(name: &str) -> bool {
+    is_strict_day_name(name) || is_scaled_date_name(name)
+}
+
+/// Strict `YYYY-MM-DD` calendar date check (exact 10-byte shape, month 1-12,
+/// day valid for the month, proleptic Gregorian leap years, year 0 included).
+fn is_strict_day_name(name: &str) -> bool {
     let b = name.as_bytes();
     if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
         return false;
@@ -3915,7 +3935,123 @@ pub fn is_date_name(name: &str) -> bool {
     day <= days_in_month
 }
 
-/// Validate a `YYYY-MM-DD` date name.
+/// Multi-scale date name shapes, mirroring `date::scale::Stamp::parse`
+/// (without the `time` crate): deep time, ISO week, instant, bare year.
+fn is_scaled_date_name(name: &str) -> bool {
+    if is_deep_time_name(name) {
+        return true;
+    }
+    if is_iso_week_name(name) {
+        return true;
+    }
+    let sep = name
+        .find(|c: char| c.eq_ignore_ascii_case(&'T'))
+        .filter(|&idx| is_strict_day_name(&name[..idx]));
+    if let Some(idx) = sep {
+        return is_time_of_day_name(&name[idx + 1..]);
+    }
+    is_bare_year_name(name)
+}
+
+/// Bare year: exactly 4 ASCII digits (`2026`).
+fn is_bare_year_name(name: &str) -> bool {
+    name.len() == 4 && name.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Deep time: digits + optional whitespace + unit `BP` / `ka` / `Ma`
+/// (case-insensitive), non-negative integer fitting in `i64`.
+fn is_deep_time_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    for suffix in ["ma", "ka", "bp"] {
+        if let Some(num) = lower.strip_suffix(suffix) {
+            let num = num.trim();
+            return !num.is_empty()
+                && num.bytes().all(|b| b.is_ascii_digit())
+                && num.parse::<i64>().is_ok();
+        }
+    }
+    false
+}
+
+/// ISO week: `YYYY-Www` (or `-w`), week 1..=weeks-in-ISO-year (52 or 53,
+/// hand-rolled — see [`iso_weeks_in_year`]).
+fn is_iso_week_name(name: &str) -> bool {
+    let Some((y, w)) = name.split_once("-W").or_else(|| name.split_once("-w")) else {
+        return false;
+    };
+    if y.len() != 4 || !y.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let (Ok(year), Ok(week)) = (y.parse::<i32>(), w.parse::<u8>()) else {
+        return false;
+    };
+    (1..=iso_weeks_in_year(year)).contains(&week)
+}
+
+/// Time of day after the `T`/`t` separator, mirroring
+/// `date::scale::Stamp::parse`: `HH` (hour), `HH:MM` (minute),
+/// `HH:MM:SS` (second), `HH:MM:SS.frac` (sub-second, 1–9 digits).
+/// Components are 1–3 digits parsing to `u8`; ranges: hour ≤ 23,
+/// minute/second ≤ 59 (leap seconds refused); a fraction requires seconds.
+fn is_time_of_day_name(t: &str) -> bool {
+    let (hms, frac) = match t.split_once('.') {
+        Some((a, b)) => (a, Some(b)),
+        None => (t, None),
+    };
+    let colons = hms.matches(':').count();
+    if colons > 2 || (frac.is_some() && colons < 2) {
+        return false;
+    }
+    let mut it = hms.split(':');
+    let Some(h) = it.next().and_then(|p| p.parse::<u8>().ok()) else {
+        return false;
+    };
+    let m = match it.next() {
+        Some(p) => match p.parse::<u8>() {
+            Ok(v) => v,
+            Err(_) => return false,
+        },
+        None => 0,
+    };
+    let s = match it.next() {
+        Some(p) => match p.parse::<u8>() {
+            Ok(v) => v,
+            Err(_) => return false,
+        },
+        None => 0,
+    };
+    if h > 23 || m > 59 || s > 59 {
+        return false;
+    }
+    match frac {
+        None => true,
+        Some(f) => !f.is_empty() && f.len() <= 9 && f.bytes().all(|b| b.is_ascii_digit()),
+    }
+}
+
+/// ISO 8601 weeks in year `y` (52 or 53): 53 iff January 1st is a Thursday,
+/// or a Wednesday in a leap year (proleptic Gregorian, year 0 included).
+fn iso_weeks_in_year(y: i32) -> u8 {
+    let jan1 = jan1_iso_weekday(y);
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    if jan1 == 4 || (leap && jan1 == 3) {
+        53
+    } else {
+        52
+    }
+}
+
+/// Weekday of January 1st of year `y` (1 = Monday .. 7 = Sunday), proleptic
+/// Gregorian. Sakamoto's algorithm with euclidean division so that year 0
+/// (and negative years) are handled correctly.
+fn jan1_iso_weekday(y: i32) -> u8 {
+    let yy = i64::from(y) - 1; // January counts towards the previous year
+    let w = (yy + yy.div_euclid(4) - yy.div_euclid(100) + yy.div_euclid(400) + 1).rem_euclid(7);
+    // w: 0 = Sunday .. 6 = Saturday → ISO: 1 = Monday .. 7 = Sunday.
+    if w == 0 { 7 } else { w as u8 }
+}
+
+/// Validate a date-scale node name (see [`is_date_name`]).
 pub fn validate_date_node_name(name: &str) -> Result<(), String> {
     if name.is_empty() {
         return Err("date name is empty".to_string());
