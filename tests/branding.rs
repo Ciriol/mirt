@@ -7,7 +7,7 @@ const SVG_ASSETS: [&str; 5] = [
     "mirt-mark.svg",
     "mirt-logo.svg",
     "mirt-logo-reverse.svg",
-    "miri-mascot.svg",
+    "gorgone-mascot.svg",
     "mirt-brand-board.svg",
 ];
 
@@ -15,7 +15,7 @@ const ALL_ASSETS: [&str; 7] = [
     "mirt-mark.svg",
     "mirt-logo.svg",
     "mirt-logo-reverse.svg",
-    "miri-mascot.svg",
+    "gorgone-mascot.svg",
     "mirt-brand-board.svg",
     "mirt-social-card.png",
     "mirt-palette.css",
@@ -30,6 +30,8 @@ const PALETTE: [(&str, &str); 7] = [
     ("cloud", "#F7FAF9"),
     ("slate", "#52677A"),
 ];
+
+const MASCOT_ACCENTS: [(&str, &str); 2] = [("gorgone", "#D98E32"), ("polyp", "#F4A7B9")];
 
 fn read(relative: &str) -> String {
     fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(relative)).unwrap()
@@ -72,7 +74,9 @@ fn svg_assets_are_accessible_self_contained_and_outlined() {
         assert!(svg.contains("<desc id=\"desc\">"), "{name}");
         assert!(!svg.contains("<script"), "{name}");
         assert!(!svg.contains("<image"), "{name}");
-        assert!(!svg.contains("href="), "{name}");
+        for reference in ["href=\"http", "href='http", "href=\"//", "href='//"] {
+            assert!(!svg.contains(reference), "{name}: external reference");
+        }
         assert!(!svg.contains("<text"), "{name}: text must be outlined");
     }
 }
@@ -81,7 +85,7 @@ fn svg_assets_are_accessible_self_contained_and_outlined() {
 fn guides_and_css_document_every_asset_and_color() {
     let css = asset("mirt-palette.css");
     let guides = [read("docs/branding.md"), read("docs/en/branding.md")];
-    for (token, hex) in PALETTE {
+    for (token, hex) in PALETTE.into_iter().chain(MASCOT_ACCENTS) {
         assert!(css.contains(&format!("--mirt-{token}: {hex};")), "{token}");
         for guide in &guides {
             assert!(guide.contains(hex), "{hex} missing from guide");
@@ -136,4 +140,40 @@ fn readmes_display_the_logo_and_link_the_guides() {
     }
     assert!(english.contains("docs/en/branding.md"));
     assert!(french.contains("docs/branding.md"));
+}
+
+#[test]
+fn gorgone_replaces_miri_and_preserves_species_details() {
+    let svg = asset("gorgone-mascot.svg");
+    assert!(svg.contains("Paramuricea clavata"));
+    assert!(svg.contains("#D98E32"));
+    assert!(svg.contains("#F4A7B9"));
+    assert!(!svg.to_lowercase().contains("paramicurela"));
+    let polyp = svg
+        .split("<g id=\"polyp\">")
+        .nth(1)
+        .unwrap()
+        .split("</g>")
+        .next()
+        .unwrap();
+    assert_eq!(polyp.matches("<ellipse").count(), 8);
+    assert_eq!(svg.matches("<use href=\"#polyp\"").count(), 10);
+
+    let documents = [
+        "docs/branding.md",
+        "docs/en/branding.md",
+        "docs/README.md",
+        "docs/en/README.md",
+        "docs/assets/branding/mirt-brand-board.svg",
+        "CHANGELOG.md",
+        "CHANGELOG.fr.md",
+    ];
+    for path in documents {
+        let content = read(path).to_lowercase();
+        assert!(!content.contains("miri"), "{path} still references Miri");
+        assert!(!content.contains("paramicurela"), "{path} has a typo");
+    }
+    let old_asset =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/assets/branding/miri-mascot.svg");
+    assert!(!old_asset.exists(), "the old Miri asset still exists");
 }

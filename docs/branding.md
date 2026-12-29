@@ -12,10 +12,12 @@ qui partagent un descendant puis se ramifient : cette fusion ne forme pas de
 diamant, car les racines ne sont pas comparables. C’est une représentation
 directe du multitree.
 
-**Miri**, une petite renarde gardienne des multitrees, rend la marque plus
-chaleureuse. Sa queue dessine un graphe récursif et le symbole de son plastron
-rappelle le logo. Elle est curieuse, précise et fiable — jamais décorative au
-point de masquer l’information.
+**La Gorgone**, inspirée de [*Paramuricea clavata*](https://fr.wikipedia.org/wiki/Paramuricea_clavata),
+est une gardienne méditerranéenne au visage souriant. Son éventail ocre, ses
+rameaux sans anastomose et ses polypes roses à huit tentacules évoquent les
+arbres marins et les multitrees. Sa devise est **« Des branches, pas des
+diamants »**. Elle rappelle aussi la vulnérabilité de cette espèce, sans jamais
+masquer l’information.
 
 ## Fichiers livrés
 
@@ -24,13 +26,14 @@ point de masquer l’information.
 | Logo principal | [`mirt-logo.svg`](assets/branding/mirt-logo.svg) | README, documentation et supports clairs |
 | Logo inversé | [`mirt-logo-reverse.svg`](assets/branding/mirt-logo-reverse.svg) | Fonds bleu Nuit ou photographies sombres |
 | Symbole seul | [`mirt-mark.svg`](assets/branding/mirt-mark.svg) | Favicon, avatar, petite interface |
-| Mascotte | [`miri-mascot.svg`](assets/branding/miri-mascot.svg) | Guides, tutoriels et communications communauté |
+| Mascotte | [`gorgone-mascot.svg`](assets/branding/gorgone-mascot.svg) | Guides, tutoriels et communications communauté |
 | Planche vectorielle | [`mirt-brand-board.svg`](assets/branding/mirt-brand-board.svg) | Présentation modifiable de l’identité |
 | Carte sociale PNG | [`mirt-social-card.png`](assets/branding/mirt-social-card.png) | Prévisualisation GitHub, 1280 × 640 px |
 | Tokens CSS | [`mirt-palette.css`](assets/branding/mirt-palette.css) | Réutilisation des couleurs dans les interfaces |
 
 Tous les SVG sont autonomes : aucun script, aucune image liée et aucune police
-externe. Le lettrage du logo et les textes de la planche sont vectorisés.
+externe. Le lettrage du logo et les textes de la planche sont vectorisés. Les
+références internes `<use href="#polyp">` restent dans le même fichier.
 
 ## Palette
 
@@ -43,6 +46,16 @@ externe. Le lettrage du logo et les textes de la planche sont vectorisés.
 | Corail | `#C24838` | `--mirt-coral` | Alerte ou accent secondaire |
 | Blanc Nuage | `#F7FAF9` | `--mirt-cloud` | Fond principal et texte sur fond sombre |
 | Ardoise | `#52677A` | `--mirt-slate` | Texte secondaire et légendes |
+
+### Accents réservés à la Gorgone
+
+| Nom | Hex | Token CSS | Rôle |
+|---|---|---|---|
+| Ocre Gorgone | `#D98E32` | `--mirt-gorgone` | Tronc et rameaux, d’après la photo de référence |
+| Rose Polype | `#F4A7B9` | `--mirt-polyp` | Polypes, corallites et joues |
+
+Ces deux accents appartiennent à la mascotte et ne remplacent pas les sept
+couleurs fonctionnelles.
 
 Après inclusion de `mirt-palette.css` :
 
@@ -83,12 +96,14 @@ seule couleur : ajouter toujours une icône ou un libellé.
 - Ne pas déformer, tourner, reconfigurer, ajouter d’ombre ou changer les couleurs.
 - Pour un très petit favicon, utiliser uniquement `mirt-mark.svg`.
 
-## Miri
+## La Gorgone
 
-- Réserver Miri aux guides, exemples, notes de version et espaces communauté.
+- Réserver la Gorgone aux guides, exemples, notes de version, espaces communauté
+  et sensibilisations à la Méditerranée.
 - Largeur minimale recommandée : 96 px ; conserver le SVG transparent.
 - Ne pas la placer dans les messages d’erreur, les benchmarks ou les schémas techniques.
-- Ne pas modifier son expression, sa queue ou les couleurs de son plastron.
+- Ne pas modifier son expression, ses couleurs ou ses huit tentacules par polype.
+- Ne pas ajouter de boucles ou de diamants entre les rameaux.
 
 ## Typographie
 
@@ -102,8 +117,11 @@ Dans **Settings → General → Social preview**, téléverser
 [`mirt-social-card.png`](assets/branding/mirt-social-card.png). Le PNG est
 exporté en 1280 × 640 px depuis la planche vectorielle.
 
-## Licence
+## Licence et références
 
 Les illustrations et le lettrage original sont fournis sous la licence MIT du
-projet. La planche utilise des contours de la police Inter (SIL OFL) ; aucun
-fichier de police n’est redistribué.
+projet. La mascotte est une création vectorielle originale inspirée de la fiche
+[*Paramuricea clavata*](https://fr.wikipedia.org/wiki/Paramuricea_clavata) et
+d’une photographie fournie pour le projet ; la photographie n’est pas
+redistribuée. La planche utilise des contours de la police Inter (SIL OFL) ;
+aucun fichier de police n’est redistribué.
