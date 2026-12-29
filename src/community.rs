@@ -43,6 +43,8 @@ pub enum ModularityError<Ix: IndexType = i64> {
     #[error("partition is missing graph nodes: {0:?}")]
     MissingNodes(Vec<Ix>),
     /// Partition entries referencing nodes absent from the graph.
+    /// The ids are sorted in ascending order, so the witness is
+    /// deterministic across processes (P5, review 2026-12-29).
     #[error("partition references unknown nodes: {0:?}")]
     UnknownNodes(Vec<Ix>),
 }
@@ -78,11 +80,15 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         if !missing.is_empty() {
             return Err(ModularityError::MissingNodes(missing));
         }
-        let unknown: Vec<Ix> = partition
+        let mut unknown: Vec<Ix> = partition
             .keys()
             .copied()
             .filter(|id| !id_set.contains(id))
             .collect();
+        // Sort the witness: iterating the caller's HashMap `partition` made
+        // the Vec order depend on its randomized RandomState (P5, review
+        // 2026-12-29 — 10 distinct orders over 10 runs pre-fix).
+        unknown.sort_unstable();
         if !unknown.is_empty() {
             return Err(ModularityError::UnknownNodes(unknown));
         }
