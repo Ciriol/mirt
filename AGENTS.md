@@ -103,6 +103,15 @@ via `cargo-binstall` (`cargo binstall cargo-deny cargo-audit
 cargo-semver-checks cargo-llvm-cov cargo-nextest git-cliff release-plz`) so
 the checks can be replayed before pushing.
 
+> **Documented exception (maintainer decision 2026-12-27)**: `cargo
+> semver-checks check-release` is **deferred to release time** — in CI it
+> runs with `continue-on-error: true` (informative only, see
+> `.github/workflows/ci.yml`), because the intentional pre-1.0 breaking
+> changes (MR 2 closure, MR 3 dates) would otherwise block every PR. Until
+> the first release, semver-checks is therefore *not* part of "everything
+> must pass"; re-enable it at release time by removing `continue-on-error`.
+> Run it locally on demand with `cargo semver-checks check-release`.
+
 ## Versioning — Strict SemVer
 
 - **Strict SemVer**: `MAJOR.MINOR.PATCH` — this project is intended as a shared
@@ -186,6 +195,16 @@ Voir tableau anglais ci-dessus — mêmes fichiers, mêmes règles.
 Mêmes checks que la version anglaise — tout doit passer avant de push.
 Y compris le release dry-run (`release-plz update`, sans effet de bord) et les
 outils locaux installables via `cargo-binstall` (voir version anglaise).
+
+> **Exception documentée (décision mainteneur 2026-12-27)** : `cargo
+> semver-checks check-release` est **différé au moment de la release** —
+> dans la CI il tourne avec `continue-on-error: true` (informatif uniquement,
+> voir `.github/workflows/ci.yml`), car les breaking changes pre-1.0
+> intentionnels (MR 2 closure, MR 3 dates) bloqueraient sinon chaque PR.
+> Jusqu'à la première release, semver-checks ne fait donc **pas** partie de
+> « tout doit passer » ; le réactiver à la release en retirant le
+> `continue-on-error`. Le lancer localement à la demande avec
+> `cargo semver-checks check-release`.
 
 ## Versioning — SemVer strict
 
