@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="144" viewBox="0 0 128 144" role="img" aria-labelledby="title desc">
+  <title id="title">Symbole mirt-core</title>
+  <desc id="desc">Deux racines partagent un descendant avant de se ramifier, sans cycle ni diamant.</desc>
+  <g fill="none" stroke="#16324F" stroke-width="6" stroke-linecap="round">
+    <path d="M32 34V49M96 34V49M38 65L57 81M90 65L71 81M57 99L45 113M71 99L83 113"/>
+  </g>
+  <g stroke="#16324F" stroke-width="3">
+    <circle cx="32" cy="24" r="10" fill="#F2B134"/>
+    <circle cx="96" cy="24" r="10" fill="#F2B134"/>
+    <circle cx="32" cy="58" r="9" fill="#0F766E"/>
+    <circle cx="96" cy="58" r="9" fill="#0F766E"/>
+    <circle cx="64" cy="90" r="12" fill="#16324F"/>
+    <circle cx="64" cy="90" r="4" fill="#DDF4EC" stroke="none"/>
+    <circle cx="40" cy="122" r="9" fill="#0F766E"/>
+    <circle cx="88" cy="122" r="9" fill="#0F766E"/>
+  </g>
+</svg>

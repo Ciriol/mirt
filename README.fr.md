@@ -1,4 +1,4 @@
-<h1 align="center">mirt-core</h1>
+<h1 align="center"><img src="docs/assets/branding/mirt-logo.svg" alt="mirt-core" width="360"></h1>
 
 <p align="center"><i>MIRT — <b>M</b>ultitree <b>I</b>s a <b>R</b>ecursive <b>T</b>ree<br>
 « Un multitree est un arbre récursif »</i></p>
@@ -87,7 +87,8 @@ Catalogue API complet : [https://docs.rs/mirt-core](https://docs.rs/mirt-core).
 La documentation utilisateur complète (en français) est dans [`docs/`](docs/) —
 [guide de démarrage](docs/guide-demarrage.md), [architecture et
 contraintes](docs/architecture.md), [catalogue des algorithmes](docs/algorithmes.md),
-[exemples](docs/exemples.md), [feuille de route](docs/roadmap.md).
+[exemples](docs/exemples.md), [feuille de route](docs/roadmap.md),
+[identité visuelle](docs/branding.md).
 Bibliographie scientifique : [docs/references.md](docs/references.md).
 Wiki bilingue : https://github.com/Ciriol/mirt/wiki
 

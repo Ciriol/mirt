@@ -1,4 +1,4 @@
-<h1 align="center">mirt-core</h1>
+<h1 align="center"><img src="docs/assets/branding/mirt-logo.svg" alt="mirt-core" width="360"></h1>
 
 <p align="center"><i>MIRT — <b>M</b>ultitree <b>I</b>s a <b>R</b>ecursive <b>T</b>ree</i></p>
 
@@ -80,8 +80,8 @@ Full API catalogue: [https://docs.rs/mirt-core](https://docs.rs/mirt-core).
 
 Full user documentation lives in [`docs/`](docs/) — English:
 [getting started](docs/en/quickstart.md), [architecture &
-constraints](docs/en/architecture.md), [docs index](docs/en/README.md);
-other guides are French-first ([algorithm catalogue](docs/algorithmes.md),
+constraints](docs/en/architecture.md), [docs index](docs/en/README.md),
+[visual identity](docs/en/branding.md); other guides are French-first ([algorithm catalogue](docs/algorithmes.md),
 [examples](docs/exemples.md), [roadmap](docs/roadmap.md)). Scientific
 bibliography: [docs/references.md](docs/references.md). Wiki (bilingual):
 https://github.com/Ciriol/mirt/wiki
