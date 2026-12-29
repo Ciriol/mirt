@@ -49,7 +49,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     ///
     /// Complexity: O(V·E) time, O(V + E) auxiliary memory per source.
     /// Best-effort on incoherent graphs (dangling children are skipped,
-    /// no panic).
+    /// no panic). Note (fix 2026-12-29): dangling children are now skipped
+    /// at discovery in `accumulate_from` — previously they entered the
+    /// Brandes accumulation and credited phantom targets to their
+    /// predecessors (e.g. betweenness(2) = 2.0 instead of 1.0 on 1→2→3
+    /// with a dangling child 99 on 2); see `tests/centrality_dangling.rs`.
     pub fn betweenness_centrality(&self) -> HashMap<Ix, f64> {
         let ids = self.all_ids();
         let mut bc: HashMap<Ix, f64> = ids.iter().map(|&id| (id, 0.0)).collect();
@@ -98,6 +102,19 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             let Some(&sv) = sigma.get(&v) else { continue };
             let Some(node) = self.get(v) else { continue };
             for &w in node.children() {
+                // Fail-closed (fix 2026-12-29, centralités sur graphes
+                // incohérents) : un enfant pendant (id sans nœud, injectable
+                // via le bypass public `get_mut` + `add_child`) est ignoré
+                // dès la découverte — avant le fix il entrait dans
+                // dist/sigma/preds/order et l'accumulation Brandes lui
+                // créditait un « 1 + delta » fantôme à ses prédécesseurs
+                // (cible inexistante comptée, ex. betweenness(2) = 2.0 au
+                // lieu de 1.0 sur 1→2→3 + enfant pendant 99 sur 2), en
+                // contradiction avec le contrat documenté « dangling
+                // children are skipped ».
+                if self.get(w).is_none() {
+                    continue;
+                }
                 match dist.get(&w) {
                     None => {
                         // first discovery of w, at distance dv + 1
@@ -139,10 +156,24 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// ancestor `u` of `v` (including `v` itself at distance 0). This is the
     /// incoming-distance view used by closeness/harmonic centrality.
     /// Best-effort: dangling parent ids are skipped, no panic.
+    ///
+    /// Note (fix 2026-12-29, centralités sur graphes incohérents) : the
+    /// shared [`Graph::bfs_distances`] helper deliberately **keeps** dangling
+    /// ids in its distance map (its documented contract, pinned by
+    /// `bfs_helpers_dangling_ids_included_but_not_expanded` in src/model.rs —
+    /// `descendant_ids`/`ancestor_ids` rely on it), so the filter to existing
+    /// nodes happens **here**: without it, closeness/harmonic counted
+    /// dangling parents (ex. harmonic(2) = 2.0 instead of 1.0 on 1→2 with a
+    /// fictitious parent 99 on 2), contradicting the documented "dangling
+    /// parent ids are skipped" contract.
     fn ancestor_distances(&self, v: Ix) -> HashMap<Ix, usize> {
         // MR-6a (note 119 G2): inline distance BFS mutualized into the
-        // shared helper (src/traversal.rs); same dangling-id contract.
+        // shared helper (src/traversal.rs). The helper keeps dangling ids
+        // (its own pinned contract); centralities filter them here.
         self.bfs_distances(v, |n: &N| n.parents())
+            .into_iter()
+            .filter(|(u, _)| self.get(*u).is_some())
+            .collect()
     }
 
     /// Closeness centrality of every node, **incoming semantics** (networkx
@@ -157,6 +188,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     ///
     /// Complexity: O(V·(V+E)) time (one BFS over parents per node).
     /// Best-effort on incoherent graphs (dangling parents skipped, no panic).
+    /// Note (fix 2026-12-29): the skip is now effective — `ancestor_distances`
+    /// filters dangling ids out of the shared `bfs_distances` map, which
+    /// keeps them by contract; previously closeness counted them in `r`/`s`
+    /// (e.g. closeness(2) = 2.0 instead of 1.0 on 1→2 with a dangling
+    /// parent 99 on 2, beyond the Wasserman–Faust bound). See
+    /// `tests/centrality_dangling.rs`.
     pub fn closeness_centrality(&self) -> HashMap<Ix, f64> {
         let ids = self.all_ids();
         let n = ids.len();
@@ -190,6 +227,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// O(k log k) with k ≤ V ancestors per node (O(V·(V+E) + V²·log V)
     /// worst case overall).
     /// Best-effort on incoherent graphs (dangling parents skipped, no panic).
+    /// Note (fix 2026-12-29): the skip is now effective — `ancestor_distances`
+    /// filters dangling ids out of the shared `bfs_distances` map, which
+    /// keeps them by contract; previously harmonic summed `1/d` over
+    /// dangling parents too (e.g. harmonic(2) = 2.0 instead of 1.0 on 1→2
+    /// with a dangling parent 99 on 2). See `tests/centrality_dangling.rs`.
     pub fn harmonic_centrality(&self) -> HashMap<Ix, f64> {
         let ids = self.all_ids();
         let mut out: HashMap<Ix, f64> = ids.iter().map(|&id| (id, 0.0)).collect();
