@@ -89,7 +89,12 @@ pub trait GlobalConstraints: Constraints {
 /// `Multitree` with a single root and at most one parent per node; a
 /// **forest** is a `Multitree` whose connected components are trees.
 /// Several roots are allowed — connectivity is *not* required; the
-/// invariants above are checked per component.
+/// invariants above are checked per component. Note: with several roots,
+/// two nodes may have several *incomparable* lowest common ancestors
+/// (unique paths only hold between comparable nodes) — use
+/// [`crate::model::Graph::lowest_common_ancestors`]; the singular
+/// [`crate::model::Graph::lowest_common_ancestor`] returns the smallest-id
+/// one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Multitree;
 

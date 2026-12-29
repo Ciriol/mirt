@@ -8,8 +8,10 @@
 
 - `is_ancestor`, `ancestor_ids`, `descendant_ids`, `root_ids`, `leaf_ids`
 - `paths_between` (tous les chemins, tout DAG), `lowest_common_ancestor`
-  (singulier, `UniquePath` seulement), `lowest_common_ancestors` (pluriel, tout
-  DAG — arXiv:2511.07965), `common_ancestors`
+  (singulier, `UniquePath` seulement — renvoie le LCA d'id le plus petit, unique
+  seulement à racine unique par composante), `lowest_common_ancestors` (pluriel,
+  tout DAG, plusieurs LCA incomparables possibles — arXiv:2511.07965),
+  `common_ancestors`
 - `depth`, `height`, `subtree_size`
 
 ## Manipulation

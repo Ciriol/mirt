@@ -975,9 +975,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
 
     /// Whether `a` is a strict ancestor of `b` (a != b and b is a descendant of a).
     ///
-    /// In a multitree the descendants of any node induce a tree, and dually the
-    /// ancestors of any node also induce a tree, so there is a unique directed
-    /// path between any two comparable nodes.
+    /// In a multitree the descendants of any node induce a tree, so there is a
+    /// unique directed path between any two comparable nodes (no diamond, Kirsh
+    /// CHI'94). Dually, the ancestors of any node induce a tree **when the
+    /// component has a single root**; with several roots (allowed — a forest
+    /// is a multitree) they induce a forest, and two nodes may then have
+    /// several incomparable lowest common ancestors — see
+    /// [`Graph::lowest_common_ancestors`].
     /// Ref: Kirsh, CHI'94 ("Celebrating Interdependence"); ancestry labeling
     /// schemes: Fraigniaud, arXiv:0909.2733 / arXiv:1407.5011.
     #[must_use]
@@ -1280,9 +1284,20 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     }
 
     /// Lowest common ancestor of `a` and `b`: the common ancestor closest to
-    /// them. Well-defined in a multitree because the ancestors of any node
-    /// induce a tree (duality, Kirsh CHI'94). BFS upward from `b`; the first
-    /// node that is also an ancestor of `a` is a lowest common ancestor.
+    /// them.
+    ///
+    /// **Uniqueness requires the common ancestors to be comparable** — e.g. a
+    /// single root per connected component: the descendants of any node then
+    /// induce a tree (duality, Kirsh CHI'94) and the LCA is unique. With
+    /// **several roots** (allowed in a multitree/forest, see
+    /// [`crate::constraints::Multitree`]), two nodes can have several
+    /// *incomparable* lowest common ancestors even though every pair of
+    /// comparable nodes still has a unique path: in `1→3, 1→4, 2→3, 2→4` (a
+    /// valid multitree — 1 and 2 have no common ancestor, hence no diamond),
+    /// both 1 and 2 are lowest common ancestors of 3 and 4. In that case this
+    /// method returns the **smallest-id** LCA (deterministic); use
+    /// [`Graph::lowest_common_ancestors`] for the full set.
+    ///
     /// Ref: Aho, Hopcroft & Ullman 1973 (LCA problem); Kirsh CHI'94.
     #[must_use]
     pub fn lowest_common_ancestor(&self, a: Ix, b: Ix) -> Option<Ix>
@@ -1298,14 +1313,22 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         if self.is_ancestor(b, a) {
             return Some(b);
         }
+        // Level-order BFS upward from `b`. All lowest common ancestors sit at
+        // the same BFS depth (a common ancestor with a proper common-ancestor
+        // descendant would be strictly deeper), so the first level containing
+        // an ancestor of `a` holds exactly the LCAs: return the smallest id
+        // (deterministic). The fast paths above keep the comparable case
+        // (unique LCA) cheap.
         let ancestors_a: HashSet<Ix> = self.ancestor_ids(a).into_iter().collect();
-        // MR-6a (note 119 G2): kept inline — early exit at POP time on a
-        // target set, a distinct pattern from the mutualized collect loops.
         let mut seen = HashSet::from([b]);
         let mut queue = VecDeque::from([b]);
+        let mut level_len = queue.len();
+        let mut popped = 0;
+        let mut level_best: Option<Ix> = None;
         while let Some(cur) = queue.pop_front() {
+            popped += 1;
             if cur != b && ancestors_a.contains(&cur) {
-                return Some(cur);
+                level_best = Some(level_best.map_or(cur, |m: Ix| m.min(cur)));
             }
             if let Some(n) = self.get(cur) {
                 for &p in n.parents() {
@@ -1313,6 +1336,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                         queue.push_back(p);
                     }
                 }
+            }
+            if popped == level_len {
+                if let Some(m) = level_best {
+                    return Some(m);
+                }
+                level_len = queue.len();
+                popped = 0;
+                level_best = None;
             }
         }
         None
@@ -1322,12 +1353,15 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// ancestors that have no proper descendant which is also a common
     /// ancestor. Available for any constraint set `C`.
     ///
-    /// In a strict multitree (`C: UniquePath`) the result has at most one
-    /// element and matches [`Graph::lowest_common_ancestor`]. In a general DAG
-    /// (criss-cross merges, multiple merge bases) several incomparable LCAs
-    /// can exist — this is exactly the strict/general realizability
+    /// In a strict multitree (`C: UniquePath`) with a **single root per
+    /// component** the result has exactly one element and matches
+    /// [`Graph::lowest_common_ancestor`]. With **several roots** (forests) or in a
+    /// general DAG (criss-cross merges, multiple merge bases), several
+    /// incomparable LCAs can exist even though every pair of comparable nodes has
+    /// a unique path — this is exactly the strict/general realizability
     /// dichotomy of arXiv:2511.07965 (Lindeberg et al., extending Aho et al.
-    /// from trees to DAGs).
+    /// from trees to DAGs). [`Graph::lowest_common_ancestor`] then returns the
+    /// smallest-id element of this vector.
     #[must_use]
     pub fn lowest_common_ancestors(&self, a: Ix, b: Ix) -> Vec<Ix> {
         if a == b {

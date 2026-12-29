@@ -50,7 +50,8 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   f64>` pour un usage pondéré
 - **Algorithmes de requête & chemins** : ancêtre (`is_ancestor`,
   `paths_between`, `common_ancestors`), plus petit ancêtre commun (singulier
-  sur multitrees stricts, pluriel sur tout DAG), plus courts (`dijkstra`,
+  sur multitrees stricts — id le plus petit, unique à racine unique —, pluriel
+  sur tout DAG), plus courts (`dijkstra`,
   `astar`) et **plus longs en O(V+E)** dans un DAG (coûts négatifs admis),
   **dominateurs**
 - **Centralités & communautés** : betweenness, closeness, harmonique et degré ;
@@ -204,8 +205,11 @@ découpage `subnets()` et de summary route `summarize()`.
 Les arbres et les forêts sont des cas particuliers de `Multitree` : un arbre
 est un multitree connexe avec une seule racine et au plus un parent par nœud,
 et une forêt est un multitree dont les composantes sont des arbres — plusieurs
-racines sont autorisées, la connexité n'est pas requise.
-Utilisez `Graph<Dag>` pour un graphe acyclique général où les diamants (fusions
+racines sont autorisées, la connexité n'est pas requise. Les chemins uniques
+sont garantis entre nœuds *comparables* ; avec plusieurs racines, deux nœuds
+peuvent avoir plusieurs ancêtres communs minimaux incomparables — le singulier
+`lowest_common_ancestor` renvoie alors celui d'id le plus petit, utilisez
+`lowest_common_ancestors` (pluriel) pour l'ensemble. Utilissez `Graph<Dag>` pour un graphe acyclique général où les diamants (fusions
 croisées) sont permis — dans ce cas `lowest_common_ancestor` au singulier
 n'est pas disponible, utilisez `lowest_common_ancestors` (pluriel), défini
 pour tout DAG :

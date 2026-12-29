@@ -116,6 +116,19 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   le finding G3 est désormais entièrement couvert hors boucles délibérément
   distinctes (`meld`/`duplicate_subtree` mutations en place, `compact_ids`
   renumérotation).
+- *(model)* **`lowest_common_ancestor` déterministe : LCA d'id le plus petit**
+  (note plan 2026-12-29, LCA multi-racines). Les chemins uniques ne sont garantis
+  qu'entre nœuds *comparables* ; avec plusieurs racines (les forêts sont des
+  multitrees valides), deux nœuds peuvent avoir plusieurs ancêtres communs
+  minimaux incomparables — dans `1→3, 1→4, 2→3, 2→4`, 1 et 2 sont tous deux des
+  LCA de 3 et 4. Le singulier renvoyait auparavant le premier LCA trouvé par le
+  BFS ascendant (dépendant de l'ordre d'insertion des liens) ; il renvoie
+  désormais le **LCA d'id le plus petit** via un BFS par niveaux (tous les LCA
+  sont à la même profondeur), cohérent avec
+  `lowest_common_ancestors(a, b).first()`. Pas de changement de perf mesurable
+  (`lowest_common_ancestor (n=1000)` : 17,06 µs → 17,13 µs, −1 %). Utilisez
+  `lowest_common_ancestors` (pluriel) pour l'ensemble. Nouveaux tests de
+  régression : `tests/lca_multi_root.rs`.
 - *(model)* **MR-6c (note 119 G3) : boucles de rebuild de sous-graphe
   mutualisées** — la boucle de copie de nœuds byte-for-byte identique de
   `filter`/`try_filter` et `transitive_reduction`/`try_transitive_reduction`
@@ -569,6 +582,16 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   `src/random.rs`.
 
 ### Documentation
+- *(model)* **Correction des affirmations « chemin unique ⇒ LCA unique »**
+  (note plan 2026-12-29) : l'unicité de chemin ne vaut qu'entre nœuds
+  *comparables*, et le LCA n'est unique que si les ancêtres communs sont
+  comparables (racine unique par composante) ; avec plusieurs racines,
+  plusieurs LCA incomparables sont possibles. Rustdoc corrigée pour
+  `is_ancestor`, `lowest_common_ancestor`, `lowest_common_ancestors` et
+  `Multitree`, plus `docs/architecture.md`, `docs/en/architecture.md`,
+  `docs/algorithmes.md`, README EN/FR. La doc de `meld` a été auditée : aucun
+  changement nécessaire (la validation maintient le résultat en multitree
+  strict quel que soit le nombre de racines).
 - *(contraintes)* Documentation explicite que les arbres et les forêts sont
   des cas particuliers de `Multitree` (rustdoc de `Multitree`,
   `ConstraintClass::Multitree` et `classify_raw_structure` ; README EN/FR ;
