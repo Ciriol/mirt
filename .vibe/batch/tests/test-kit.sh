@@ -159,6 +159,24 @@ run_doctor() {
   echo $?
 }
 
+run_doctor_with_key_file() {
+  local key_file="$1"
+  ( cd "$REPO_ROOT" && env -u MISTRAL_API_KEY MISTRAL_API_ENV_FILE="$key_file" \
+    bash "$KIT_DIR/doctor.sh" --manifest "$TMP/tasks.toml" ) \
+    > "$TMP/doctor.log" 2>&1
+  echo $?
+}
+
+run_load_key() {
+  local key_file="$1" expected="${2:-}"
+  env -u MISTRAL_API_KEY MISTRAL_API_ENV_FILE="$key_file" KIT_DIR="$KIT_DIR" \
+    EXPECTED_KEY="$expected" bash -c "
+      source \"\$KIT_DIR/common.sh\"
+      load_api_key
+      [[ -z \"\$EXPECTED_KEY\" || \"\$MISTRAL_API_KEY\" == \"\$EXPECTED_KEY\" ]]
+    "
+}
+
 field() { jq -r "$1" "$BATCH_ROOT/runs/$2/summary.json" 2>/dev/null; }
 
 expect_reject() {
@@ -350,29 +368,16 @@ else
 fi
 
 # 19. Parseur export/espaces/guillemets et permissions strictes.
-if (
-  unset MISTRAL_API_KEY
-  export MISTRAL_API_ENV_FILE="$TMP/key.env"
-  printf '  export MISTRAL_API_KEY = "unit-test-key"  \r\n' > "$MISTRAL_API_ENV_FILE"
-  chmod 600 "$MISTRAL_API_ENV_FILE"
-  # shellcheck source=/dev/null
-  source "$KIT_DIR/common.sh"
-  load_api_key
-  [[ "$MISTRAL_API_KEY" == "unit-test-key" ]]
-) > "$TMP/key-ok.log" 2>&1; then
+printf '  export MISTRAL_API_KEY = "unit-test-key"  \r\n' > "$TMP/key.env"
+chmod 600 "$TMP/key.env"
+if run_load_key "$TMP/key.env" unit-test-key > "$TMP/key-ok.log" 2>&1; then
   ok "parseur : export, espaces, guillemets et CRLF acceptés"
 else
   ko "parseur export/espaces/CRLF"
 fi
-if (
-  unset MISTRAL_API_KEY
-  export MISTRAL_API_ENV_FILE="$TMP/key-open.env"
-  printf 'MISTRAL_API_KEY=unit-test-key\n' > "$MISTRAL_API_ENV_FILE"
-  chmod 644 "$MISTRAL_API_ENV_FILE"
-  # shellcheck source=/dev/null
-  source "$KIT_DIR/common.sh"
-  load_api_key
-) > "$TMP/key-open.log" 2>&1; then
+printf 'MISTRAL_API_KEY=unit-test-key\n' > "$TMP/key-open.env"
+chmod 644 "$TMP/key-open.env"
+if run_load_key "$TMP/key-open.env" > "$TMP/key-open.log" 2>&1; then
   ko "permissions 644 auraient dû être refusées"
 else
   ok "permissions 644 refusées avant usage de la clé"
@@ -508,9 +513,7 @@ fi
 
 # 30. Doctor : fichier de clé absent bloquant, toujours sans curl.
 reset_case
-unset MISTRAL_API_KEY
-export MISTRAL_API_ENV_FILE="$TMP/absent-key.env"
-rc="$(run_doctor)"
+rc="$(run_doctor_with_key_file "$TMP/absent-key.env")"
 if [[ $rc -ne 0 && ! -e "$SHIM_MARKER" && ! -e "$SHIM_CURL_MARKER" ]] \
    && grep -q 'fichier de clé absent' "$TMP/doctor.log"; then
   ok "doctor : clé absente détectée sans lire de secret ni appeler l'API"
@@ -520,12 +523,11 @@ fi
 
 # 31. Doctor : permissions de clé trop ouvertes refusées sans afficher le secret.
 reset_case
-unset MISTRAL_API_KEY
-export MISTRAL_API_ENV_FILE="$TMP/doctor-key-open.env"
+doctor_key_file="$TMP/doctor-key-open.env"
 doctor_dummy_secret='doctor-dummy-secret-ne-pas-afficher'
-printf 'MISTRAL_API_KEY=%s\n' "$doctor_dummy_secret" > "$MISTRAL_API_ENV_FILE"
-chmod 644 "$MISTRAL_API_ENV_FILE"
-rc="$(run_doctor)"
+printf 'MISTRAL_API_KEY=%s\n' "$doctor_dummy_secret" > "$doctor_key_file"
+chmod 644 "$doctor_key_file"
+rc="$(run_doctor_with_key_file "$doctor_key_file")"
 if [[ $rc -ne 0 && ! -e "$SHIM_CURL_MARKER" ]] \
    && grep -q 'attendre 600 ou 400' "$TMP/doctor.log" \
    && ! grep -Fq "$doctor_dummy_secret" "$TMP/doctor.log"; then
