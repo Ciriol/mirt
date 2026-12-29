@@ -159,6 +159,8 @@ La documentation utilisateur complète (en français) est dans [`docs/`](docs/) 
 contraintes](docs/architecture.md), [catalogue des algorithmes](docs/algorithmes.md),
 [exemples](docs/exemples.md), [feuille de route](docs/roadmap.md).
 Bibliographie scientifique : [docs/references.md](docs/references.md).
+Workflow batch personnel : [rejouer sur une nouvelle machine](docs/rejouer-batch.md)
+— prérequis, `doctor` sans appel API et smoke réel payant.
 Wiki bilingue : https://github.com/Ciriol/mirt/wiki
 
 ## Références

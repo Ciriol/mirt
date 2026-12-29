@@ -16,7 +16,7 @@ repos:
     hooks:
       - id: batch-shell-syntax
         name: batch kit — syntaxe bash
-        entry: bash -n .vibe/batch/common.sh .vibe/batch/run-one.sh .vibe/batch/run-batch.sh .vibe/batch/tests/test-kit.sh
+        entry: bash -n .vibe/batch/common.sh .vibe/batch/run-one.sh .vibe/batch/run-batch.sh .vibe/batch/doctor.sh .vibe/batch/tests/test-kit.sh
         language: system
         stages: [pre-commit, manual]
         pass_filenames: false

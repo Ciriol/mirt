@@ -6,6 +6,10 @@ génération de tests, documentation, refactoring : chaque tâche est un run hea
 `vibe -p` isolé, borné en coût/temps/tours, dans un **worktree dédié**. Tout garde
 non `ok` fait échouer le lot et **rien ne merge sans revue humaine (MR)**.
 
+Pour réinstaller ce workflow personnel sur une nouvelle machine, suivre le
+[guide de rejeu](../../docs/rejouer-batch.md), qui enchaîne prérequis, `doctor`
+hors ligne, dry-run et smoke réel payant.
+
 ## Principe
 
 - Sessions **interactives** (ce CLI) → abonnement CLI (auth OIDC), inchangé.
@@ -16,6 +20,9 @@ non `ok` fait échouer le lot et **rien ne merge sans revue humaine (MR)**.
 - Le mode `--dry-run` est validé avant les prérequis réels : il ne demande ni clé,
   ni réseau, ni `vibe`, ni `flock`, ni betterleaks, et utilise une racine temporaire
   jetable qui ne peut pas écraser les jobs d'un lot réel.
+- `doctor.sh` vérifie les prérequis locaux et le manifeste **sans appel API** et
+  **sans lire le contenu de la clé** ; il ne teste ni sa validité distante ni les
+  modèles réellement servis.
 
 ## Fichiers
 
@@ -31,6 +38,7 @@ non `ok` fait échouer le lot et **rien ne merge sans revue humaine (MR)**.
     ├── run-batch.sh         # orchestrateur fail-closed
     ├── run-one.sh           # run isolé, gardes et métriques
     ├── common.sh            # clé, préflight, budget, validation, redaction
+    ├── doctor.sh            # prérequis locaux, sans API ni lecture du secret
     ├── tasks.toml           # manifeste (lot 1 : 20 tâches read-only)
     ├── prompts/             # gabarits ({{VARIABLE}})
     ├── tests/test-kit.sh    # tests E2E avec shims, sans API
@@ -60,16 +68,21 @@ run réel ; l'orchestrateur refuse sinon de démarrer.
    guillemets simples/doubles, CRLF, ou token nu. Alternative : exporter
    `MISTRAL_API_KEY` dans le shell. Un fichier chiffré **sops+age** est également
    pris en charge via `MISTRAL_API_ENV_FILE` et `SOPS_AGE_KEY_FILE`.
-3. **Préflight gratuit** : avant tout run payant, `GET /v1/models` doit répondre
-   HTTP 200 et exposer tous les modèles sélectionnés. L'en-tête Authorization est
-   passé à `curl -K -` par **stdin**, jamais dans argv ni dans un fichier. Une erreur
-   401, un modèle absent ou une réponse invalide bloque le lot avant tout appel Vibe.
+3. **Préflight authentifié du run réel** : avant tout run payant, `GET /v1/models`
+   doit répondre HTTP 200 et exposer tous les modèles sélectionnés. L'en-tête
+   Authorization est passé à `curl -K -` par **stdin**, jamais dans argv ni dans
+   un fichier. Une erreur 401, un modèle absent ou une réponse invalide bloque le
+   lot avant tout appel Vibe. Le `doctor.sh` hors ligne ne remplace pas ce contrôle :
+   il ne contacte pas l'API et ne valide pas la clé distante.
 4. **Prix** : ceux de `.vibe/config.toml` sont indicatifs (2026-12-28), à confirmer
    dans la console. Tout modèle sans prix d'entrée **et** de sortie est refusé.
 
 ## Utilisation
 
 ```bash
+# Diagnostic local : aucun appel API, contenu de la clé non lu
+.vibe/batch/doctor.sh
+
 # Prévisualiser sans clé, réseau ni run
 .vibe/batch/run-batch.sh --dry-run --no-fetch
 
@@ -185,22 +198,27 @@ prek run batch-kit-tests --stage pre-push
 ```
 
 Le workflow `.github/workflows/tooling.yml` épingle `actions/checkout` par SHA,
-vérifie les SHA-256 des binaires betterleaks/yq/prek, exécute `bash -n`,
-`shellcheck`, le dry-run, les hooks et les tests shim. Le job `secrets-scan` scanne
-tout l'historique Git ; il complète les hooks locaux, qui ne voient que les changements.
+vérifie les SHA-256 des binaires betterleaks/yq/prek, exécute `bash -n` et
+`shellcheck` sur `doctor.sh` comme sur les autres scripts, puis le dry-run, les
+hooks et les tests shim. Le doctor est couvert par ces tests shim ; la CI ne
+l'exécute pas directement, car le job de dry-run est volontairement valide
+**sans Vibe installé**. Le job `secrets-scan` scanne tout l'historique Git ; il
+complète les hooks locaux, qui ne voient que les changements.
 Les checksums protègent contre une compromission upstream, pas contre une PR qui
 modifierait à la fois l'URL et le checksum dans son propre workflow ; une PR peut déjà
 exécuter du code sur un runner éphémère, avec `contents: read` et sans secrets de fork.
 
 ## Tests et dépannage
 
-`.vibe/batch/tests/test-kit.sh` exécute **28 cas E2E** avec shims `vibe`/`curl`/
+`.vibe/batch/tests/test-kit.sh` exécute **32 cas E2E** avec shims `vibe`/`curl`/
 `betterleaks`, **sans appel API** : nominal, échecs, budget conservateur, watchdog,
 verrou précoce, dry-run isolé aux chemins réalistes, clé texte/binaire et permissions,
 traversal, outils d'écriture, isolation Git readonly/write, exports Vibe minimisés ou
 conservés sur option, preuves préservées après alerte, temporaire anti-symlink,
-racines disjointes, redaction et scan bloquant. `KEEP_TEST_TMP=1` conserve les artefacts
-de debug.
+racines disjointes, redaction et scan bloquant. Les quatre derniers cas vérifient le
+`doctor` nominal, la clé absente, les permissions trop ouvertes sans divulgation du
+secret et Vibe absent, avec marqueur prouvant l'absence d'appel `curl`.
+`KEEP_TEST_TMP=1` conserve les artefacts de debug.
 Ces tests ne remplacent pas un smoke réel avec préflight curl, Vibe et betterleaks.
 
 - `MISTRAL_API_KEY absente` → vérifier fichier, format, propriétaire et mode `600/400`.

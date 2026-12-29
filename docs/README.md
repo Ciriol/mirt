@@ -62,6 +62,7 @@ trous (copie compactée + maps d'ids bidirectionnelles).
 - [Exemples](exemples.md) — arbre généalogique, payload personnalisé, poids, petgraph-compat
 - [Benchmarks](benchmarks.fr.md) — impact perfs des correctifs de sécurité (lots A+B) et follow-up d'optimisation (aussi [EN](benchmarks.md)) ; historique cross-bibliothèques sur le [wiki](https://github.com/Ciriol/mirt/wiki/Benchmarks)
 - [Feuille de route](roadmap.md) — versions livrées et chantiers
+- [Rejouer le workflow batch sur une nouvelle machine](rejouer-batch.md) — installation, `doctor` sans appel API, tests shim et smoke réel payant
 - [Références scientifiques](references.md) — bibliographie complète vérifiée (liens DOI/arXiv)
 
 ## En deux lignes

@@ -33,9 +33,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: bash -n (syntaxe)
-        run: bash -n .vibe/batch/common.sh .vibe/batch/run-one.sh .vibe/batch/run-batch.sh .vibe/batch/tests/test-kit.sh
+        run: bash -n .vibe/batch/common.sh .vibe/batch/run-one.sh .vibe/batch/run-batch.sh .vibe/batch/doctor.sh .vibe/batch/tests/test-kit.sh
       - name: shellcheck
-        run: shellcheck -x .vibe/batch/common.sh .vibe/batch/run-one.sh .vibe/batch/run-batch.sh .vibe/batch/tests/test-kit.sh
+        run: shellcheck -x .vibe/batch/common.sh .vibe/batch/run-one.sh .vibe/batch/run-batch.sh .vibe/batch/doctor.sh .vibe/batch/tests/test-kit.sh
       - name: Installer yq v4.55.1 (version + sha256)
         run: |
           curl -fsSL -o /tmp/yq https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64

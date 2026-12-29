@@ -144,7 +144,9 @@ Full user documentation (French) lives in [`docs/`](docs/) —
 [getting started](docs/guide-demarrage.md), [architecture &
 constraints](docs/architecture.md), [algorithm catalogue](docs/algorithmes.md),
 [examples](docs/exemples.md), [roadmap](docs/roadmap.md). Scientific
-bibliography: [docs/references.md](docs/references.md). Wiki (bilingual):
+bibliography: [docs/references.md](docs/references.md). Personal batch workflow:
+[replay on a new machine](docs/rejouer-batch.md) — prerequisites, offline doctor
+and paid smoke test (French). Wiki (bilingual):
 https://github.com/Ciriol/mirt/wiki
 
 ## References

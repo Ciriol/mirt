@@ -80,6 +80,7 @@ SHIM
 
 cat > "$TMP/bin/curl" <<'SHIM'
 #!/usr/bin/env bash
+[[ -z "${SHIM_CURL_MARKER:-}" ]] || printf 'called\n' > "$SHIM_CURL_MARKER"
 out=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -99,6 +100,7 @@ SHIM
 
 cat > "$TMP/bin/betterleaks" <<'SHIM'
 #!/usr/bin/env bash
+if [[ "${1:-}" == "--version" ]]; then echo "betterleaks 2.0.3 (shim)"; exit 0; fi
 [[ -z "${SHIM_BETTERLEAKS_ARGS:-}" ]] || printf '%s\n' "$@" > "$SHIM_BETTERLEAKS_ARGS"
 if [[ "${SHIM_BETTERLEAKS_RAW_CHECK:-0}" == "1" ]]; then
   [[ -f "$2/runs/t-nominal/session/journal.jsonl" ]] || exit 8
@@ -137,15 +139,23 @@ reset_case() {
   export MISTRAL_API_KEY="dummy-test-key-0123456789"
   export SHIM_MARKER="$TMP/marker"
   export SHIM_BETTERLEAKS_ARGS="$TMP/betterleaks-args"
-  rm -f "$SHIM_MARKER" "$SHIM_BETTERLEAKS_ARGS"
+  export SHIM_CURL_MARKER="$TMP/curl-called"
+  rm -f "$SHIM_MARKER" "$SHIM_BETTERLEAKS_ARGS" "$SHIM_CURL_MARKER"
   unset SHIM_FAIL SHIM_LEAK SHIM_LEAK_BINARY SHIM_EXPORT_TMP_SYMLINK SHIM_WRITE SHIM_WRITE_MAIN SHIM_SLEEP SHIM_COST SHIM_NO_COST
   unset SHIM_CURL_CODE SHIM_CURL_MODELS SHIM_BETTERLEAKS_RC SHIM_BETTERLEAKS_RAW_CHECK BATCH_BUDGET WATCHDOG_GRACE KEEP_VIBE_SESSION
+  unset MISTRAL_API_ENV_FILE MANIFEST VIBE_CONFIG
   make_manifest
 }
 
 run_lot() {
   ( cd "$REPO_ROOT" && bash "$KIT_DIR/run-batch.sh" --no-fetch --manifest "$TMP/tasks.toml" "$@" ) \
     > "$TMP/lot.log" 2>&1
+  echo $?
+}
+
+run_doctor() {
+  ( cd "$REPO_ROOT" && bash "$KIT_DIR/doctor.sh" --manifest "$TMP/tasks.toml" ) \
+    > "$TMP/doctor.log" 2>&1
   echo $?
 }
 
@@ -483,6 +493,67 @@ else
     ko "BATCH_ROOT disjoint (rc=$rc)"
   fi
   rm -rf "$inner_root"
+fi
+
+# 29. Doctor nominal : diagnostic hors ligne, sans Vibe run ni curl.
+reset_case
+rc="$(run_doctor)"
+if [[ $rc -eq 0 && ! -e "$SHIM_MARKER" && ! -e "$SHIM_CURL_MARKER" ]] \
+   && grep -q 'Aucun appel API effectué' "$TMP/doctor.log" \
+   && ! grep -q '^FAIL -' "$TMP/doctor.log"; then
+  ok "doctor nominal : prérequis validés sans appel API ni run Vibe"
+else
+  ko "doctor nominal (rc=$rc) — voir $TMP/doctor.log"
+fi
+
+# 30. Doctor : fichier de clé absent bloquant, toujours sans curl.
+reset_case
+unset MISTRAL_API_KEY
+export MISTRAL_API_ENV_FILE="$TMP/absent-key.env"
+rc="$(run_doctor)"
+if [[ $rc -ne 0 && ! -e "$SHIM_MARKER" && ! -e "$SHIM_CURL_MARKER" ]] \
+   && grep -q 'fichier de clé absent' "$TMP/doctor.log"; then
+  ok "doctor : clé absente détectée sans lire de secret ni appeler l'API"
+else
+  ko "doctor clé absente (rc=$rc) — voir $TMP/doctor.log"
+fi
+
+# 31. Doctor : permissions de clé trop ouvertes refusées sans afficher le secret.
+reset_case
+unset MISTRAL_API_KEY
+export MISTRAL_API_ENV_FILE="$TMP/doctor-key-open.env"
+doctor_dummy_secret='doctor-dummy-secret-ne-pas-afficher'
+printf 'MISTRAL_API_KEY=%s\n' "$doctor_dummy_secret" > "$MISTRAL_API_ENV_FILE"
+chmod 644 "$MISTRAL_API_ENV_FILE"
+rc="$(run_doctor)"
+if [[ $rc -ne 0 && ! -e "$SHIM_CURL_MARKER" ]] \
+   && grep -q 'attendre 600 ou 400' "$TMP/doctor.log" \
+   && ! grep -Fq "$doctor_dummy_secret" "$TMP/doctor.log"; then
+  ok "doctor : mode 644 refusé et contenu de la clé jamais affiché"
+else
+  ko "doctor permissions clé (rc=$rc) — voir $TMP/doctor.log"
+fi
+
+# 32. Doctor : Vibe absent est un échec explicite, sans appel curl.
+reset_case
+doctor_nvbin="$TMP/doctor-nvbin"
+rm -rf "$doctor_nvbin"
+mkdir -p "$doctor_nvbin"
+for tool in bash jq git python3 flock timeout stat realpath grep sed awk diff xargs mktemp id yq date sort uniq cat mkdir rm dirname; do
+  path="$(PATH="$ORIGINAL_PATH" command -v "$tool" 2>/dev/null)" \
+    && ln -sf "$path" "$doctor_nvbin/$tool"
+done
+ln -sf "$TMP/bin/curl" "$doctor_nvbin/curl"
+ln -sf "$TMP/bin/betterleaks" "$doctor_nvbin/betterleaks"
+export PATH="$doctor_nvbin"
+rc="$(run_doctor)"
+export PATH="$TMP/bin:$ORIGINAL_PATH"
+if [[ $rc -ne 0 && ! -e "$SHIM_MARKER" && ! -e "$SHIM_CURL_MARKER" ]] \
+   && grep -q 'commande requise absente : vibe' "$TMP/doctor.log" \
+   && [[ "$(grep -c '^FAIL -' "$TMP/doctor.log")" -eq 1 ]]; then
+  ok "doctor : Vibe absent signalé comme unique échec, sans appel API"
+else
+  ko "doctor Vibe absent (rc=$rc) — voir $TMP/doctor.log"
 fi
 
 echo
