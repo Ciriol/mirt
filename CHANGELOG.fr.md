@@ -844,6 +844,18 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   `to = p`) dans les boucles parents de `validate_structure` et
   `first_dropped_by_compact_ids`. Les références enfants étaient déjà correctes.
   Épinglé par `dangling_parent_witness_is_in_link_direction` (MINEUR lot 20).
+- *(model)* **`lowest_common_ancestor` (singulier) violait son contrat
+  « plus petit id » en forêt multi-racines (MAJEUR)** — le BFS par niveaux
+  supposait que tous les plus petits ancêtres communs sont à la même
+  profondeur BFS, faux en forêt : dans `1→2→4, 3→4, 1→5, 3→5` (multitree
+  valide), les LCA de (5, 4) sont {1, 3} aux profondeurs 2 et 1, et le BFS
+  renvoyait `Some(3)` au lieu du `Some(1)` documenté. Après les fast paths,
+  l'API singulière délègue désormais à `lowest_common_ancestors(a, b).first()`
+  (l'API plurielle calcule l'ensemble complet trié par id). Test de
+  régression avec le contre-exemple asymétrique (`check_invariants()` vide,
+  `!has_diamond()`) dans `tests/lca_multi_root.rs`. Note : le cas
+  incomparable paie désormais le coût de l'API plurielle (ancêtres communs +
+  filtre de minimalité) pour la correction.
 
 ### Documentation
 - *(model)* **Correction des affirmations « chemin unique ⇒ LCA unique »**

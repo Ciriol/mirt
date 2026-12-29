@@ -1351,40 +1351,18 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         if self.is_ancestor(b, a) {
             return Some(b);
         }
-        // Level-order BFS upward from `b`. All lowest common ancestors sit at
-        // the same BFS depth (a common ancestor with a proper common-ancestor
-        // descendant would be strictly deeper), so the first level containing
-        // an ancestor of `a` holds exactly the LCAs: return the smallest id
-        // (deterministic). The fast paths above keep the comparable case
-        // (unique LCA) cheap.
-        let ancestors_a: HashSet<Ix> = self.ancestor_ids(a).into_iter().collect();
-        let mut seen = HashSet::from([b]);
-        let mut queue = VecDeque::from([b]);
-        let mut level_len = queue.len();
-        let mut popped = 0;
-        let mut level_best: Option<Ix> = None;
-        while let Some(cur) = queue.pop_front() {
-            popped += 1;
-            if cur != b && ancestors_a.contains(&cur) {
-                level_best = Some(level_best.map_or(cur, |m: Ix| m.min(cur)));
-            }
-            if let Some(n) = self.get(cur) {
-                for &p in n.parents() {
-                    if seen.insert(p) {
-                        queue.push_back(p);
-                    }
-                }
-            }
-            if popped == level_len {
-                if let Some(m) = level_best {
-                    return Some(m);
-                }
-                level_len = queue.len();
-                popped = 0;
-                level_best = None;
-            }
-        }
-        None
+        // Delegate to the plural API and take its first element (the LCAs are
+        // sorted by id, so this is the smallest-id LCA, as documented).
+        //
+        // A level-order BFS cannot implement this contract in a forest: the
+        // lowest common ancestors of incomparable nodes can sit at **different**
+        // BFS depths (e.g. `1→2→4, 3→4, 1→5, 3→5` — the LCAs of (5, 4) are
+        // {1, 3}, at depths 2 and 1 from 4), so the first level hit is not
+        // necessarily the one holding the smallest-id LCA (regression test:
+        // `tests/lca_multi_root.rs`, `singular_lca_smallest_id_across_bfs_depths`).
+        // The fast paths above keep the comparable case (unique LCA) cheap;
+        // the incomparable case pays the plural API's cost for correctness.
+        self.lowest_common_ancestors(a, b).first().copied()
     }
 
     /// All **lowest** common ancestors of `a` and `b`, sorted by id: the common

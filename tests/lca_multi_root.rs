@@ -94,3 +94,47 @@ fn dag_diamond_uses_plural_api() {
     assert_eq!(g.lowest_common_ancestors(2, 3), vec![1]);
     assert_eq!(g.lowest_common_ancestors(4, 4), vec![4]);
 }
+
+fn build_asymmetric_multi_root() -> Graph<Multitree> {
+    // 1 → 2 → 4 ; 3 → 4 ; 1 → 5 ; 3 → 5.
+    // LCAs of (5, 4) = {1, 3}, incomparable, at **different** BFS depths from
+    // 4 (3 at depth 1 via 3→4, 1 at depth 2 via 1→2→4): the old level-order
+    // BFS returned Some(3) (first level hit), violating the smallest-id
+    // contract (Some(1)).
+    let mut g: Graph<Multitree> = Graph::new();
+    for id in [1, 2, 3, 4, 5] {
+        g.add_node(Node::new(id, format!("n{id}")));
+    }
+    g.link(1, 2).unwrap();
+    g.link(2, 4).unwrap();
+    g.link(3, 4).unwrap();
+    g.link(1, 5).unwrap();
+    g.link(3, 5).unwrap();
+    g
+}
+
+#[test]
+fn asymmetric_multi_root_graph_is_a_valid_multitree() {
+    let g = build_asymmetric_multi_root();
+    assert!(g.check_invariants().is_empty());
+    assert!(!g.has_diamond());
+    // Unique path between comparable nodes.
+    assert_eq!(g.paths_between(1, 4).len(), 1);
+    assert_eq!(g.paths_between(3, 5).len(), 1);
+}
+
+#[test]
+fn singular_lca_smallest_id_across_bfs_depths() {
+    let g = build_asymmetric_multi_root();
+    // Common ancestors of (5, 4): {1, 3}, incomparable → both are LCAs.
+    assert_eq!(g.lowest_common_ancestors(5, 4), vec![1, 3]);
+    // Contract: smallest-id LCA, consistent with the plural API — even though
+    // 3 sits at BFS depth 1 from 4 and 1 at depth 2.
+    assert_eq!(g.lowest_common_ancestor(5, 4), Some(1));
+    assert_eq!(
+        g.lowest_common_ancestor(5, 4),
+        g.lowest_common_ancestors(5, 4).first().copied()
+    );
+    // Symmetric query: same contract from the other side.
+    assert_eq!(g.lowest_common_ancestor(4, 5), Some(1));
+}

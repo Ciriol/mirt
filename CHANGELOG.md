@@ -780,6 +780,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `to = p`) in the parents loops of `validate_structure` and
   `first_dropped_by_compact_ids`. Child references were already correct.
   Pinned by `dangling_parent_witness_is_in_link_direction` (lot 20 MINEUR).
+- *(model)* **`lowest_common_ancestor` (singular) violated its smallest-id
+  contract in multi-root forests (MAJOR)** — the level-order BFS assumed all
+  lowest common ancestors sit at the same BFS depth, which is false in a
+  forest: in `1→2→4, 3→4, 1→5, 3→5` (a valid multitree), the LCAs of (5, 4)
+  are {1, 3} at depths 2 and 1, and the BFS returned `Some(3)` instead of the
+  documented `Some(1)`. After the fast paths, the singular API now delegates
+  to `lowest_common_ancestors(a, b).first()` (the plural API computes the full
+  set sorted by id). Regression test with the asymmetric counter-example
+  (`check_invariants().is_empty()`, `!has_diamond()`) in
+  `tests/lca_multi_root.rs`. Note: the incomparable case now pays the plural
+  API's cost (common ancestors + minimality filter) for correctness.
 
 ### Documentation
 - *(model)* **Corrected the "unique path ⇒ unique LCA" claims** (plan note
