@@ -335,11 +335,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // and weightless links).
         let mut links: Vec<(Ix, Ix)> = self
             .nodes()
-            .iter()
-            .flat_map(|(&origin, node)| {
-                node.children()
+            .keys()
+            .flat_map(|&origin| {
+                self.children(origin)
                     .iter()
                     .map(move |&destination| (origin, destination))
+                    .collect::<Vec<_>>()
             })
             .collect();
         links.sort_unstable();
@@ -621,10 +622,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> IntoNeighbors for &Graph
     /// (canonical order contract, see module docs). Unknown nodes yield an
     /// empty iterator.
     fn neighbors(self, a: Ix) -> std::vec::IntoIter<Ix> {
-        let mut children = self
-            .get(a)
-            .map(|n| n.children().to_vec())
-            .unwrap_or_default();
+        let mut children = self.children(a).to_vec();
         children.sort_unstable();
         children.into_iter()
     }
@@ -638,12 +636,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> IntoNeighborsDirected
     /// (children for `Outgoing`, parents for `Incoming`; canonical order
     /// contract, see module docs).
     fn neighbors_directed(self, a: Ix, dir: petgraph::Direction) -> std::vec::IntoIter<Ix> {
-        let n = self.get(a);
         let mut ids = match dir {
-            petgraph::Direction::Outgoing => n.map(|x| x.children().to_vec()),
-            petgraph::Direction::Incoming => n.map(|x| x.parents().to_vec()),
-        }
-        .unwrap_or_default();
+            petgraph::Direction::Outgoing => self.children(a).to_vec(),
+            petgraph::Direction::Incoming => self.parents(a).to_vec(),
+        };
         ids.sort_unstable();
         ids.into_iter()
     }
@@ -749,21 +745,17 @@ impl<C: Constraints, N: NodeData<Ix>, E: Copy, Ix: IndexType> IntoEdges for &Gra
     /// entry (incoherent graphs) are skipped — no panic.
     fn edges(self, a: Ix) -> Self::Edges {
         let mut edges = self
-            .get(a)
-            .map(|n| {
-                n.children()
-                    .iter()
-                    .filter_map(|&c| {
-                        self.weights().get(&(a, c)).map(|w| MirtEdgeRef {
-                            id: (a, c),
-                            source: a,
-                            target: c,
-                            weight: *w,
-                        })
-                    })
-                    .collect::<Vec<_>>()
+            .children(a)
+            .iter()
+            .filter_map(|&c| {
+                self.weights().get(&(a, c)).map(|w| MirtEdgeRef {
+                    id: (a, c),
+                    source: a,
+                    target: c,
+                    weight: *w,
+                })
             })
-            .unwrap_or_default();
+            .collect::<Vec<_>>();
         edges.sort_unstable_by_key(|e| e.target);
         edges.into_iter()
     }
@@ -782,21 +774,17 @@ impl<C: Constraints, N: NodeData<Ix>, E: Copy, Ix: IndexType> IntoEdgesDirected
             Direction::Outgoing => self.edges(a),
             Direction::Incoming => {
                 let mut edges = self
-                    .get(a)
-                    .map(|n| {
-                        n.parents()
-                            .iter()
-                            .filter_map(|&p| {
-                                self.weights().get(&(p, a)).map(|w| MirtEdgeRef {
-                                    id: (p, a),
-                                    source: p,
-                                    target: a,
-                                    weight: *w,
-                                })
-                            })
-                            .collect::<Vec<_>>()
+                    .parents(a)
+                    .iter()
+                    .filter_map(|&p| {
+                        self.weights().get(&(p, a)).map(|w| MirtEdgeRef {
+                            id: (p, a),
+                            source: p,
+                            target: a,
+                            weight: *w,
+                        })
                     })
-                    .unwrap_or_default();
+                    .collect::<Vec<_>>();
                 edges.sort_unstable_by_key(|e| e.source);
                 edges.into_iter()
             }

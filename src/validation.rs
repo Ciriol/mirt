@@ -104,6 +104,9 @@ pub enum ValidationError<Ix: IndexType = i64> {
     /// A payload presented for insertion already carries adjacency
     /// (`parents`/`children` non-empty). Adjacency must be built through the
     /// validated link operations, never smuggled inside a node payload.
+    /// **Legacy since chantier A2** (note 126): payloads no longer carry
+    /// adjacency, so no current code path returns this variant; kept for
+    /// backward compatibility of the `#[non_exhaustive]` enum.
     #[error("payload for node {id} carries pre-filled adjacency")]
     UnexpectedAdjacency {
         /// Id of the node whose payload carries adjacency.
@@ -147,7 +150,8 @@ pub(crate) fn validate_coherence<C: Constraints, N: NodeData<Ix>, E, Ix: IndexTy
     let ids = g.all_ids(); // sorted: deterministic witnesses
 
     // Step 1 — node storage: key == payload id, adjacency references
-    // existing nodes.
+    // existing nodes. Chantier A2 (note 126): the adjacency lists live in
+    // `Graph::adj`, read through `Graph::children`/`Graph::parents`.
     for &id in &ids {
         let Some(n) = g.get(id) else { continue };
         if n.id() != id {
@@ -156,12 +160,12 @@ pub(crate) fn validate_coherence<C: Constraints, N: NodeData<Ix>, E, Ix: IndexTy
                 id: n.id(),
             });
         }
-        for &c in n.children() {
+        for &c in g.children(id) {
             if !g.nodes().contains_key(&c) {
                 return Err(ValidationError::DanglingLink { from: id, to: c });
             }
         }
-        for &p in n.parents() {
+        for &p in g.parents(id) {
             if !g.nodes().contains_key(&p) {
                 // Witness in link direction (p -> id), consistent with
                 // DuplicateLink / AsymmetricLink — not { from: id, to: p }.
@@ -176,9 +180,11 @@ pub(crate) fn validate_coherence<C: Constraints, N: NodeData<Ix>, E, Ix: IndexTy
     let mut child_edges: HashSet<(Ix, Ix)> = HashSet::new();
     let mut parent_edges: HashSet<(Ix, Ix)> = HashSet::new();
     for &id in &ids {
-        let Some(n) = g.get(id) else { continue };
+        if g.get(id).is_none() {
+            continue;
+        }
         let mut seen: HashSet<Ix> = HashSet::new();
-        for &c in n.children() {
+        for &c in g.children(id) {
             if c == id {
                 return Err(ValidationError::SelfLoop(id));
             }
@@ -188,7 +194,7 @@ pub(crate) fn validate_coherence<C: Constraints, N: NodeData<Ix>, E, Ix: IndexTy
             child_edges.insert((id, c));
         }
         let mut seen_p: HashSet<Ix> = HashSet::new();
-        for &p in n.parents() {
+        for &p in g.parents(id) {
             if p == id {
                 return Err(ValidationError::SelfLoop(id));
             }
@@ -199,13 +205,15 @@ pub(crate) fn validate_coherence<C: Constraints, N: NodeData<Ix>, E, Ix: IndexTy
         }
     }
     for &id in &ids {
-        let Some(n) = g.get(id) else { continue };
-        for &c in n.children() {
+        if g.get(id).is_none() {
+            continue;
+        }
+        for &c in g.children(id) {
             if !parent_edges.contains(&(id, c)) {
                 return Err(ValidationError::AsymmetricLink { from: id, to: c });
             }
         }
-        for &p in n.parents() {
+        for &p in g.parents(id) {
             if !child_edges.contains(&(p, id)) {
                 return Err(ValidationError::AsymmetricLink { from: p, to: id });
             }
@@ -235,9 +243,9 @@ pub(crate) fn validate_coherence<C: Constraints, N: NodeData<Ix>, E, Ix: IndexTy
 
 /// Insertion-time payload contract shared by the builder, the transaction
 /// and the readers: a payload presented for a node id must report that same
-/// id and carry **no** adjacency (`parents`/`children` empty). Adjacency is
-/// built exclusively through the validated link operations; a payload
-/// smuggling pre-filled links would bypass every structural check.
+/// id. Since chantier A2 (note 126) payloads carry no adjacency at all, so
+/// the historical `UnexpectedAdjacency` check is vacuous: adjacency is built
+/// exclusively through the validated link operations, in `Graph::adj`.
 ///
 /// `Graph::add_node` itself stays a documented low-level path (P1 debt): the
 /// check lives at the validated insertion points, not in the raw primitive.
@@ -250,9 +258,6 @@ pub(crate) fn check_fresh_payload<N: NodeData<Ix>, Ix: IndexType>(
             key: expected_id,
             id: payload.id(),
         });
-    }
-    if !payload.parents().is_empty() || !payload.children().is_empty() {
-        return Err(ValidationError::UnexpectedAdjacency { id: expected_id });
     }
     Ok(())
 }
@@ -282,13 +287,15 @@ pub(crate) fn first_dropped_by_compact_ids<C: Constraints, N: NodeData<Ix>, E, I
     g: &Graph<C, N, E, Ix>,
 ) -> Option<ValidationError<Ix>> {
     for &id in &g.all_ids() {
-        let Some(n) = g.get(id) else { continue };
-        for &c in n.children() {
+        if g.get(id).is_none() {
+            continue;
+        }
+        for &c in g.children(id) {
             if !g.nodes().contains_key(&c) {
                 return Some(ValidationError::DanglingLink { from: id, to: c });
             }
         }
-        for &p in n.parents() {
+        for &p in g.parents(id) {
             if !g.nodes().contains_key(&p) {
                 // Witness in link direction (p -> id), as above.
                 return Some(ValidationError::DanglingLink { from: p, to: id });
@@ -353,7 +360,7 @@ mod tests {
     #[test]
     fn self_loop_is_detected() {
         let mut g = dag_with(&[1]);
-        g.get_mut(1).unwrap().add_child(1);
+        g.adj_mut_raw(1).unwrap().children.push(1);
         assert_eq!(validate_structure(&g), Err(ValidationError::SelfLoop(1)));
     }
 
@@ -361,7 +368,7 @@ mod tests {
     fn duplicate_link_is_detected() {
         let mut g = dag_with(&[1, 2]);
         g.link(1, 2).unwrap();
-        g.get_mut(1).unwrap().add_child(2);
+        g.adj_mut_raw(1).unwrap().children.push(2);
         assert_eq!(
             validate_structure(&g),
             Err(ValidationError::DuplicateLink { from: 1, to: 2 })
@@ -371,7 +378,7 @@ mod tests {
     #[test]
     fn dangling_reference_is_detected() {
         let mut g = dag_with(&[1]);
-        g.get_mut(1).unwrap().add_child(99);
+        g.adj_mut_raw(1).unwrap().children.push(99);
         assert_eq!(
             validate_structure(&g),
             Err(ValidationError::DanglingLink { from: 1, to: 99 })
@@ -399,14 +406,14 @@ mod tests {
     fn asymmetric_link_is_detected_in_both_directions() {
         // Child side without the parent backlink.
         let mut g = dag_with(&[1, 2]);
-        g.get_mut(1).unwrap().add_child(2);
+        g.adj_mut_raw(1).unwrap().children.push(2);
         assert_eq!(
             validate_structure(&g),
             Err(ValidationError::AsymmetricLink { from: 1, to: 2 })
         );
         // Parent side without the child backlink.
         let mut g = dag_with(&[1, 2]);
-        g.get_mut(2).unwrap().add_parent(1);
+        g.adj_mut_raw(2).unwrap().parents.push(1);
         assert_eq!(
             validate_structure(&g),
             Err(ValidationError::AsymmetricLink { from: 1, to: 2 })
@@ -419,10 +426,10 @@ mod tests {
         g.add_node(Node::new(1, "n1"));
         g.add_node(Node::new(2, "n2"));
         g.link_weighted(1, 2, 3.5).unwrap();
-        // Remove the link from both adjacency sides (documented get_mut
-        // bypass): the weight entry is left orphaned.
-        g.get_mut(1).unwrap().remove_child(2);
-        g.get_mut(2).unwrap().remove_parent(1);
+        // Remove the link from both adjacency sides (documented raw
+        // adjacency bypass, chantier A2): the weight entry is left orphaned.
+        g.adj_mut_raw(1).unwrap().children.retain(|&c| c != 2);
+        g.adj_mut_raw(2).unwrap().parents.retain(|&p| p != 1);
         assert_eq!(
             validate_structure(&g),
             Err(ValidationError::OrphanWeight { from: 1, to: 2 })
@@ -509,13 +516,13 @@ mod tests {
 
     #[test]
     fn missing_weight_is_detected() {
-        // Symmetric adjacency with no weight entry (the get_mut bypass):
-        // the link -> weight direction must be refused.
+        // Symmetric adjacency with no weight entry (the raw adjacency
+        // bypass, chantier A2): the link -> weight direction must be refused.
         let mut g: Graph<Dag, Node, i32> = Graph::new();
         g.add_node(Node::new(1, "n1"));
         g.add_node(Node::new(2, "n2"));
-        g.get_mut(1).unwrap().add_child(2);
-        g.get_mut(2).unwrap().add_parent(1);
+        g.adj_mut_raw(1).unwrap().children.push(2);
+        g.adj_mut_raw(2).unwrap().parents.push(1);
         assert_eq!(
             validate_structure(&g),
             Err(ValidationError::MissingWeight { from: 1, to: 2 })
@@ -531,11 +538,11 @@ mod tests {
         }
         g.link_weighted(1, 2, 7).unwrap();
         // Orphan the weight (1, 2) by removing the link on both sides...
-        g.get_mut(1).unwrap().remove_child(2);
-        g.get_mut(2).unwrap().remove_parent(1);
+        g.adj_mut_raw(1).unwrap().children.retain(|&c| c != 2);
+        g.adj_mut_raw(2).unwrap().parents.retain(|&p| p != 1);
         // ...and create a different, weightless link 1 -> 3.
-        g.get_mut(1).unwrap().add_child(3);
-        g.get_mut(3).unwrap().add_parent(1);
+        g.adj_mut_raw(1).unwrap().children.push(3);
+        g.adj_mut_raw(3).unwrap().parents.push(1);
         assert_eq!(
             validate_structure(&g),
             Err(ValidationError::OrphanWeight { from: 1, to: 2 })
@@ -553,18 +560,15 @@ mod tests {
             Err(ValidationError::NodeIdMismatch { key: 1, id: 2 })
         );
 
-        let mut smuggled = Node::new(1, "n1");
-        smuggled.add_child(9);
+        // Chantier A2 (note 126): payloads no longer carry adjacency, so the
+        // historical `UnexpectedAdjacency` refusal is vacuous (the variant
+        // stays in the `#[non_exhaustive]` enum for compatibility; no code
+        // path returns it). The contract is now id-consistency only — any
+        // payload with the right id passes, whatever its domain hooks:
+        assert_eq!(check_fresh_payload(7, &Node::new(7, "2026-12-29")), Ok(()));
         assert_eq!(
-            check_fresh_payload(1, &smuggled),
-            Err(ValidationError::UnexpectedAdjacency { id: 1 })
-        );
-
-        let mut smuggled_parent = Node::new(1, "n1");
-        smuggled_parent.add_parent(9);
-        assert_eq!(
-            check_fresh_payload(1, &smuggled_parent),
-            Err(ValidationError::UnexpectedAdjacency { id: 1 })
+            check_fresh_payload(3, &crate::model::PayloadNode::new(3, "p")),
+            Ok(())
         );
     }
 

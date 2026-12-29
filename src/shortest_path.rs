@@ -286,10 +286,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             let Some(&du) = dist.get(&u) else {
                 continue;
             };
-            let children: Vec<Ix> = self
-                .get(u)
-                .map(|n| n.children().to_vec())
-                .unwrap_or_default();
+            let children: Vec<Ix> = self.children(u).to_vec();
             for v in children {
                 let w = cost(u, v);
                 if !w.is_finite() || w < 0.0 {
@@ -345,8 +342,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             let Some(&du) = dist.get(&u) else {
                 continue; // unreachable from `start`
             };
-            if let Some(n) = self.get(u) {
-                for &v in n.children() {
+            if self.get(u).is_some() {
+                for &v in self.children(u) {
                     // `edge_cost` returning None skips the edge fail-closed.
                     // Note: on an incoherent graph a dangling child id may
                     // enter `dist`/`pred` through a closure-based cost, but

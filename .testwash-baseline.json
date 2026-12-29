@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.get(0).unwrap().children(), &[1]) + assert!(!g.parents(2).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.get(1).unwrap().children(), &[2, 3]) + assert!(g.children(1).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.get(1).unwrap().children(), &[2]) + assert!(!g.children(1).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.get(1).unwrap().parents(), &[0]) + assert!(g.parents(3).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.get(2).unwrap().parents(), &[1]) + assert!(g.parents(1).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.get(3).unwrap().parents(), &[1]) + assert!(!g.children(1).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.get(3).unwrap().parents(), &[] as &[i64]) + assert!(g.children(1).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.nodes()[&0].children, vec![1]) + assert!(h.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.nodes()[&1].parents, vec![0]) + assert!( h.state_eq(&g), \"full-state roundtrip: closure maps and flag included\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.nodes()[&2].parents().to_vec(), vec![3]) + assert!(h.desc.values().all(|s| s.is_empty()))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.nodes()[&3].children().to_vec(), vec![2]) + assert!(h.anc.values().all(|s| s.is_empty()))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(n.children(), &[4, 4]) + assert!(g.children(7).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(n.parents(), &[2, 3]) + assert!(!g.parents(1).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(n.parents(), &[3]) + assert!(g.parents(7).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/validation.rs",
+      "evidence": "assert_eq!( check_fresh_payload(1, &smuggled), Err(ValidationError::UnexpectedAdjacency { id: 1 }) )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/validation.rs",
+      "evidence": "assert_eq!( check_fresh_payload(1, &smuggled_parent), Err(ValidationError::UnexpectedAdjacency { id: 1 }) )"
+    }
+  ]
+}

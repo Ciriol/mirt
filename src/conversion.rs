@@ -294,8 +294,8 @@ where
     // every link carries a weight entry (link -> weight direction); the
     // ok_or below is defense-in-depth and unreachable on a validated graph.
     let mut edges: Vec<(Ix, Ix, &E)> = Vec::new();
-    for (&origin, payload) in graph.nodes() {
-        for &destination in payload.children() {
+    for &origin in graph.nodes().keys() {
+        for &destination in graph.children(origin) {
             let weight =
                 graph
                     .edge_weight(origin, destination)
@@ -380,8 +380,9 @@ where
         if !id.is_representable_as_index() {
             return Err(PetgraphNodeIdError::UnrepresentableId { id }.into());
         }
-        let mut payload = payload.clone();
-        payload.clear_links();
+        // Chantier A2: payloads carry no adjacency to clear; the builder's
+        // `add_node` inserts a fresh empty `adj` entry.
+        let payload = payload.clone();
         builder.add_node(payload)?;
         id_map.insert(node, id);
     }

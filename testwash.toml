@@ -2,10 +2,20 @@
 # v0.21.0, MIT, binaire autonome zero-LLM (install : scripts/install.sh, SHA256SUMS vérifié).
 # Utilisé à 3 niveaux : hook prek (--staged), job CI tooling.yml (diff PR), guard
 # TESTWASH du kit batch .vibe/batch (mode write, diff du worktree vs base).
-# mirt n'a pas de dette legacy : fail_on = "error", pas de baseline de départ.
+#
+# Baseline ratchet (chantier A2, note 126) : le chantier déplace l'adjacence du
+# payload vers Graph::adj ; les assertions migrées changent de sujet (LHS) à
+# valeur attendue strictement identique, or testwash apparie les assert_eq!
+# par sujet exact et les signalerait comme affaiblissements. La baseline
+# (.testwash-baseline.json, keyée règle/fichier/evidence, stable aux rebases)
+# enregistre ces migrations REVUES par l'orchestrateur ; toute NOUVELLE
+# faiblesse (nouveau sujet supprimé/affaibli) reste bloquée. Régénérer à chaque
+# lot de migration après revue : testwash --write-baseline .testwash-baseline.json
+# (<diff> | testwash --write-baseline ...). Ne jamais régénérer sans revue.
 profile = "standard"
 fail_on = "error"
 max_errors = 0
+baseline = ".testwash-baseline.json"
 
 # Périmètre : code et tests Rust + workflows CI (tampering) + configs agents.
 include = ["src/**", "tests/**", "benches/**", "examples/**", ".github/**", ".pre-commit-config.yaml"]

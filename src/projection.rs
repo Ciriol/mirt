@@ -28,8 +28,10 @@ impl<Ix: IndexType> UndirectedProjection<Ix> {
         let mut adj: HashMap<Ix, HashSet<Ix>> =
             ids.iter().map(|&id| (id, HashSet::new())).collect();
         for &v in &ids {
-            let Some(node) = g.get(v) else { continue };
-            for &w in node.children() {
+            if g.get(v).is_none() {
+                continue;
+            };
+            for &w in g.children(v) {
                 if !id_set.contains(&w) {
                     continue; // dangling child: best effort, no panic
                 }

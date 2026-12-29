@@ -33,26 +33,45 @@ use crate::constraints::Constraints;
 use crate::index::IndexType;
 use crate::model::{Graph, NodeData};
 
+/// Traversal direction for the adjacency-based BFS helpers (chantier A2,
+/// note 126): the helpers read `Graph::adj`, so the historical
+/// `neighbors: Fn(&N) -> &[Ix]` closures collapse into this flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Dir {
+    /// Follow child links (outgoing edges).
+    Out,
+    /// Follow parent links (incoming edges).
+    In,
+}
+
+impl Dir {
+    /// The adjacency slice of `id` in this direction (empty for an unknown
+    /// id — same never-panic contract as [`Graph::children`]).
+    fn slice<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
+        self,
+        g: &Graph<C, N, E, Ix>,
+        id: Ix,
+    ) -> &[Ix] {
+        match self {
+            Dir::Out => g.children(id),
+            Dir::In => g.parents(id),
+        }
+    }
+}
+
 impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
-    /// Set of node ids reachable from `start` by repeatedly following
-    /// `neighbors`, **excluding `start` itself**.
+    /// Set of node ids reachable from `start` by repeatedly following the
+    /// `dir` adjacency, **excluding `start` itself**.
     ///
     /// Contract preserved from the historical inline loops: a dangling id
     /// (no node) discovered as a neighbor is included in the result but
     /// never expanded.
-    pub(crate) fn bfs_reachable_set(
-        &self,
-        start: Ix,
-        neighbors: impl for<'a> Fn(&'a N) -> &'a [Ix],
-    ) -> HashSet<Ix> {
+    pub(crate) fn bfs_reachable_set(&self, start: Ix, dir: Dir) -> HashSet<Ix> {
         let mut seen = HashSet::from([start]);
         let mut out = HashSet::new();
         let mut queue = VecDeque::from([start]);
         while let Some(cur) = queue.pop_front() {
-            let Some(n) = self.get(cur) else {
-                continue;
-            };
-            for &next in neighbors(n) {
+            for &next in dir.slice(self, cur) {
                 if seen.insert(next) {
                     out.insert(next);
                     queue.push_back(next);
@@ -62,14 +81,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         out
     }
 
-    /// Distances from `start` following `neighbors`, **including `start`
-    /// at distance 0**. Same dangling-id contract as
+    /// Distances from `start` following the `dir` adjacency, **including
+    /// `start` at distance 0**. Same dangling-id contract as
     /// [`Graph::bfs_reachable_set`].
-    pub(crate) fn bfs_distances(
-        &self,
-        start: Ix,
-        neighbors: impl for<'a> Fn(&'a N) -> &'a [Ix],
-    ) -> HashMap<Ix, usize> {
+    pub(crate) fn bfs_distances(&self, start: Ix, dir: Dir) -> HashMap<Ix, usize> {
         let mut dist: HashMap<Ix, usize> = HashMap::new();
         let mut queue: VecDeque<Ix> = VecDeque::new();
         dist.insert(start, 0);
@@ -78,10 +93,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             let Some(&dcur) = dist.get(&cur) else {
                 continue;
             };
-            let Some(n) = self.get(cur) else {
-                continue;
-            };
-            for &next in neighbors(n) {
+            for &next in dir.slice(self, cur) {
                 if let std::collections::hash_map::Entry::Vacant(e) = dist.entry(next) {
                     e.insert(dcur + 1);
                     queue.push_back(next);
@@ -93,8 +105,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
 
     /// In-degree map over all node ids: `indeg[n]` = number of parent
     /// backlinks of `n` (dangling parents counted; a missing node maps to
-    /// 0 via `get`). MR-6b (note 119 G1): mutualizes the construction
-    /// duplicated verbatim in `topological_order`, `depth`,
+    /// 0 via an empty adjacency slice). MR-6b (note 119 G1): mutualizes the
+    /// construction duplicated verbatim in `topological_order`, `depth`,
     /// `topological_generations` and `lexicographical_topological_sort`.
     /// Iteration uses `nodes().keys()` — the exact same order as the
     /// historical inline constructions. `all_topological_sorts` keeps its
@@ -102,7 +114,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     pub(crate) fn indeg_map(&self) -> HashMap<Ix, usize> {
         let mut indeg: HashMap<Ix, usize> = HashMap::new();
         for &n in self.nodes().keys() {
-            indeg.insert(n, self.get(n).map(|x| x.parents().len()).unwrap_or(0));
+            indeg.insert(n, self.parents(n).len());
         }
         indeg
     }
@@ -126,27 +138,25 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         }
         while let Some(n) = queue.pop_front() {
             let d = depth.get(&n).copied().unwrap_or(0);
-            if let Some(node) = self.get(n) {
-                for &c in node.children() {
-                    let nd = d + 1;
-                    depth
-                        .entry(c)
-                        .and_modify(|e| *e = (*e).max(nd))
-                        .or_insert(nd);
-                    // None: already queued or processed — never re-queued
-                    let ready = match indeg.get_mut(&c) {
-                        Some(e) => {
-                            // saturating: an incoherent graph may list more
-                            // child-edges than parent backlinks — never underflow
-                            *e = e.saturating_sub(1);
-                            *e == 0
-                        }
-                        None => false,
-                    };
-                    if ready {
-                        indeg.remove(&c);
-                        queue.push_back(c);
+            for &c in self.children(n) {
+                let nd = d + 1;
+                depth
+                    .entry(c)
+                    .and_modify(|e| *e = (*e).max(nd))
+                    .or_insert(nd);
+                // None: already queued or processed — never re-queued
+                let ready = match indeg.get_mut(&c) {
+                    Some(e) => {
+                        // saturating: an incoherent graph may list more
+                        // child-edges than parent backlinks — never underflow
+                        *e = e.saturating_sub(1);
+                        *e == 0
                     }
+                    None => false,
+                };
+                if ready {
+                    indeg.remove(&c);
+                    queue.push_back(c);
                 }
             }
         }
@@ -185,7 +195,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let mut indeg: HashMap<Ix, usize> = HashMap::with_capacity(self.nodes().len());
         let mut heap: BinaryHeap<(Reverse<K>, Ix)> = BinaryHeap::new();
         for (&n, node) in self.nodes() {
-            let d = node.parents().len();
+            // Chantier A2 (note 126): indegree read from `Graph::adj`.
+            let d = self.parents(n).len();
             if d == 0 {
                 heap.push((Reverse(key(n, node)), n));
             } else {
@@ -195,29 +206,27 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let mut out = Vec::with_capacity(self.nodes().len());
         while let Some((_, n)) = heap.pop() {
             out.push(n);
-            if let Some(node) = self.get(n) {
-                for &c in node.children() {
-                    // Vacant: already queued or emitted — never re-queued, so
-                    // an incoherent graph cannot loop forever (OOM guard).
-                    // Occupied: saturating decrement — an incoherent/imported
-                    // graph may have a child whose parents list does not
-                    // backlink; never underflow.
-                    let ready = match indeg.entry(c) {
-                        std::collections::hash_map::Entry::Occupied(mut e) => {
-                            let v = e.get_mut();
-                            *v = v.saturating_sub(1);
-                            if *v == 0 {
-                                e.remove();
-                                true
-                            } else {
-                                false
-                            }
+            for &c in self.children(n) {
+                // Vacant: already queued or emitted — never re-queued, so
+                // an incoherent graph cannot loop forever (OOM guard).
+                // Occupied: saturating decrement — an incoherent/imported
+                // graph may have a child whose parents list does not
+                // backlink; never underflow.
+                let ready = match indeg.entry(c) {
+                    std::collections::hash_map::Entry::Occupied(mut e) => {
+                        let v = e.get_mut();
+                        *v = v.saturating_sub(1);
+                        if *v == 0 {
+                            e.remove();
+                            true
+                        } else {
+                            false
                         }
-                        std::collections::hash_map::Entry::Vacant(_) => false,
-                    };
-                    if ready && let Some(child) = self.get(c) {
-                        heap.push((Reverse(key(c, child)), c));
                     }
+                    std::collections::hash_map::Entry::Vacant(_) => false,
+                };
+                if ready && let Some(child) = self.get(c) {
+                    heap.push((Reverse(key(c, child)), c));
                 }
             }
         }
@@ -338,16 +347,16 @@ mod tests {
     #[test]
     fn reachable_set_excludes_start_and_collects_all_descendants() {
         let g = chain();
-        let set = g.bfs_reachable_set(1, |n: &Node| n.children());
+        let set = g.bfs_reachable_set(1, Dir::Out);
         assert_eq!(set, HashSet::from([2, 3]));
-        let anc = g.bfs_reachable_set(3, |n: &Node| n.parents());
+        let anc = g.bfs_reachable_set(3, Dir::In);
         assert_eq!(anc, HashSet::from([1, 2]));
     }
 
     #[test]
     fn distances_include_start_at_zero() {
         let g = chain();
-        let dist = g.bfs_distances(1, |n: &Node| n.children());
+        let dist = g.bfs_distances(1, Dir::Out);
         assert_eq!(dist.get(&1), Some(&0));
         assert_eq!(dist.get(&2), Some(&1));
         assert_eq!(dist.get(&3), Some(&2));
@@ -398,7 +407,7 @@ mod tests {
         let r: Option<i64> = g.dfs3(
             &[1],
             false,
-            |cur| g.get(cur).map(|n| n.children().to_vec()),
+            |cur| g.get(cur).map(|_| g.children(cur).to_vec()),
             |_| Some(2),
             |_, _, nxt| Some(nxt),
             |_, _, _| None,
@@ -419,7 +428,7 @@ mod tests {
         let r: Option<i64> = g.dfs3(
             &[1, 2, 3],
             false,
-            |cur| g.get(cur).map(|n| n.children().to_vec()),
+            |cur| g.get(cur).map(|_| g.children(cur).to_vec()),
             |_| Some(2),
             |_, _, nxt| Some(nxt),
             |_, _, _| None,
@@ -440,7 +449,7 @@ mod tests {
         let r: Option<(i64, i64)> = g.dfs3(
             &g.root_ids(),
             true,
-            |cur| g.get(cur).map(|n| n.children().to_vec()),
+            |cur| g.get(cur).map(|_| g.children(cur).to_vec()),
             |_| None,
             |_, _, _| None,
             |root, _, nxt| Some((root, nxt)),

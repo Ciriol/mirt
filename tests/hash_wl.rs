@@ -38,11 +38,7 @@ fn multitree_from(edges: &[(i64, i64)], n: i64, name: &str) -> Graph<Multitree> 
 
 /// Multiset trié des in-degrés (oracle d'isomorphisme : invariant de degré).
 fn sorted_in_degrees(g: &Graph<Multitree>) -> Vec<usize> {
-    let mut d: Vec<usize> = g
-        .all_ids()
-        .iter()
-        .map(|&id| g.get(id).map(|n| n.parents().len()).unwrap_or(0))
-        .collect();
+    let mut d: Vec<usize> = g.all_ids().iter().map(|&id| g.parents(id).len()).collect();
     d.sort_unstable();
     d
 }
@@ -54,8 +50,10 @@ fn weak_component_size(g: &Graph<Multitree>, start: i64) -> usize {
     let mut queue: VecDeque<i64> = VecDeque::from([start]);
     seen.insert(start);
     while let Some(id) = queue.pop_front() {
-        let Some(n) = g.get(id) else { continue };
-        for next in n.parents().iter().chain(n.children().iter()) {
+        if g.get(id).is_none() {
+            continue;
+        };
+        for next in g.parents(id).iter().chain(g.children(id).iter()) {
             if seen.insert(*next) {
                 queue.push_back(*next);
             }
@@ -219,7 +217,7 @@ fn t3_hashes_invariant_under_id_renumbering_and_link_order() {
         // Arêtes (origin -> dest) du graphe d'origine.
         let mut edges: Vec<(i64, i64)> = Vec::new();
         for &id in &ids {
-            for &c in g.get(id).expect("id from all_ids").children() {
+            for &c in g.children(id) {
                 edges.push((id, c));
             }
         }

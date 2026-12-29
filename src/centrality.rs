@@ -38,6 +38,7 @@ use std::collections::{HashMap, VecDeque};
 use crate::constraints::Constraints;
 use crate::index::IndexType;
 use crate::model::{Graph, NodeData};
+use crate::traversal::Dir;
 
 impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Betweenness centrality of every node (raw scores, directed semantics).
@@ -100,11 +101,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             order.push(v);
             let Some(&dv) = dist.get(&v) else { continue };
             let Some(&sv) = sigma.get(&v) else { continue };
-            let Some(node) = self.get(v) else { continue };
-            for &w in node.children() {
-                // Fail-closed (fix 2026-12-29, centralités sur graphes
-                // incohérents) : un enfant pendant (id sans nœud, injectable
-                // via le bypass public `get_mut` + `add_child`) est ignoré
+            for &w in self.children(v) {
+                // Fail-closed (fix 2026-12-29, PR #145, centralités sur
+                // graphes incohérents) : un enfant pendant (id sans nœud,
+                // injectable via le bypass crate `adj_mut_raw`) est ignoré
                 // dès la découverte — avant le fix il entrait dans
                 // dist/sigma/preds/order et l'accumulation Brandes lui
                 // créditait un « 1 + delta » fantôme à ses prédécesseurs
@@ -169,8 +169,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     fn ancestor_distances(&self, v: Ix) -> HashMap<Ix, usize> {
         // MR-6a (note 119 G2): inline distance BFS mutualized into the
         // shared helper (src/traversal.rs). The helper keeps dangling ids
-        // (its own pinned contract); centralities filter them here.
-        self.bfs_distances(v, |n: &N| n.parents())
+        // (its own pinned contract); centralities filter them here
+        // (fix 2026-12-29, PR #145).
+        self.bfs_distances(v, Dir::In)
             .into_iter()
             .filter(|(u, _)| self.get(*u).is_some())
             .collect()
@@ -286,14 +287,16 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             return out;
         }
         for &v in &ids {
-            let Some(node) = self.get(v) else { continue };
-            let in_d = node
-                .parents()
+            if self.get(v).is_none() {
+                continue;
+            };
+            let in_d = self
+                .parents(v)
                 .iter()
                 .filter(|&&p| self.get(p).is_some())
                 .count();
-            let out_d = node
-                .children()
+            let out_d = self
+                .children(v)
                 .iter()
                 .filter(|&&c| self.get(c).is_some())
                 .count();
@@ -379,7 +382,7 @@ mod tests {
         let mut bc: HashMap<i64, f64> = ids.iter().map(|&id| (id, 0.0)).collect();
         for &s in &ids {
             // BFS distances from s — MR-6a (note 119 G2): shared helper
-            let dist: HashMap<i64, usize> = g.bfs_distances(s, |n: &Node| n.children());
+            let dist: HashMap<i64, usize> = g.bfs_distances(s, Dir::Out);
             for &t in &ids {
                 if s == t {
                     continue;
@@ -402,8 +405,7 @@ mod tests {
                         continue;
                     }
                     let Some(&dv) = dist.get(&v) else { continue };
-                    let Some(node) = g.get(v) else { continue };
-                    for &w in node.children() {
+                    for &w in g.children(v) {
                         if dist.get(&w) == Some(&(dv + 1)) && dist[&w] <= dt {
                             let mut p = path.clone();
                             p.push(w);
@@ -522,7 +524,7 @@ mod tests {
         let mut all: HashMap<(i64, i64), usize> = HashMap::new();
         for &s in &ids {
             // MR-6a (note 119 G2): shared distance helper
-            let dist: HashMap<i64, usize> = g.bfs_distances(s, |n: &Node| n.children());
+            let dist: HashMap<i64, usize> = g.bfs_distances(s, Dir::Out);
             for (&t, &d) in &dist {
                 if s != t {
                     all.insert((s, t), d);
