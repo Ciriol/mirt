@@ -63,10 +63,11 @@ Full API catalogue: [https://docs.rs/mirt-core](https://docs.rs/mirt-core).
 
 ## Documentation
 
-Full user documentation (French) lives in [`docs/`](docs/) —
-[getting started](docs/guide-demarrage.md), [architecture &
-constraints](docs/architecture.md), [algorithm catalogue](docs/algorithmes.md),
-[examples](docs/exemples.md), [roadmap](docs/roadmap.md). Scientific
+Full user documentation lives in [`docs/`](docs/) — English:
+[getting started](docs/en/quickstart.md), [architecture &
+constraints](docs/en/architecture.md), [docs index](docs/en/README.md);
+other guides are French-first ([algorithm catalogue](docs/algorithmes.md),
+[examples](docs/exemples.md), [roadmap](docs/roadmap.md)). Scientific
 bibliography: [docs/references.md](docs/references.md). Personal batch workflow:
 [replay on a new machine](docs/rejouer-batch.md) — prerequisites, offline doctor
 and paid smoke test (French). Wiki (bilingual):

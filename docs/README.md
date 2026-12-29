@@ -1,6 +1,6 @@
 # Documentation mirt-core 🇫🇷
 
-> 🇫🇷 **Français** · 🇬🇧 [English README](../README.md) · [Wiki bilingue](https://github.com/Ciriol/mirt/wiki)
+> 🇫🇷 **Français** · 🇬🇧 [English](en/README.md) · [Wiki bilingue](https://github.com/Ciriol/mirt/wiki)
 
 **mirt-core** (v0.17.0) est une bibliothèque Rust pour **multitrees à
 contraintes** : un DAG dont le sous-graphe atteignable depuis chaque sommet
