@@ -1508,6 +1508,33 @@ fn classify_multitree_structures() {
 }
 
 #[test]
+fn classify_forest_as_multitree() {
+    // forest: two disjoint chains (1 -> 2, 3 -> 4 -> 5) + one isolated node
+    let links = [(1, 2), (3, 4), (4, 5)];
+    let g = dag_with(&links, 6);
+    assert_eq!(g.classify_constraints(), ConstraintClass::Multitree);
+    // same raw node/link lists through the public raw-input classifier
+    assert_eq!(
+        mirt_core::classify_raw_structure(&[1, 2, 3, 4, 5, 6], &links),
+        ConstraintClass::Multitree
+    );
+    // a forest containing a diamond still classifies as Dag …
+    let g = dag_with(&[(1, 2), (1, 3), (2, 4), (3, 4), (5, 6)], 6);
+    assert!(matches!(
+        g.classify_constraints(),
+        ConstraintClass::Dag { .. }
+    ));
+    // … and a forest containing a cycle classifies as Cyclic (cycle built by
+    // direct payload mutation, the documented use case for classification)
+    let mut g = dag_with(&[(1, 2), (3, 4)], 4);
+    g.get_mut(2).unwrap().add_child(1); // 2 -> 1 closes the cycle 1->2->1
+    assert!(matches!(
+        g.classify_constraints(),
+        ConstraintClass::Cyclic { .. }
+    ));
+}
+
+#[test]
 fn classify_diamond_with_witness() {
     // 1 -> {2,3} -> 4
     let g = dag_with(&[(1, 2), (1, 3), (2, 4), (3, 4)], 4);

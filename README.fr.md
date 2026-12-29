@@ -201,6 +201,10 @@ découpage `subnets()` et de summary route `summarize()`.
 ## Contraintes (v0.2.0)
 
 `Graph` vaut `Graph<Multitree>` par défaut : pas de cycles, pas de diamants.
+Les arbres et les forêts sont des cas particuliers de `Multitree` : un arbre
+est un multitree connexe avec une seule racine et au plus un parent par nœud,
+et une forêt est un multitree dont les composantes sont des arbres — plusieurs
+racines sont autorisées, la connexité n'est pas requise.
 Utilisez `Graph<Dag>` pour un graphe acyclique général où les diamants (fusions
 croisées) sont permis — dans ce cas `lowest_common_ancestor` au singulier
 n'est pas disponible, utilisez `lowest_common_ancestors` (pluriel), défini

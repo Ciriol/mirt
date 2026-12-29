@@ -26,7 +26,11 @@ Four genericity axes:
 ## Constraint sets
 
 - **`Multitree`** (default): no self-loop, no cycle, no diamond —
-  purely structural. Implements the `UniquePath` marker.
+  purely structural. Implements the `UniquePath` marker. Trees and forests
+  are special cases: a tree is a connected multitree with a single root and
+  at most one parent per node; a forest is a multitree whose components are
+  trees (several roots allowed — connectivity is not required, the
+  invariants are per component).
 - **`Dag`**: acyclicity only, diamonds allowed (criss-cross history).
 - **`DateRooted<C>`** (v0.5.0, opt-in): on top of `C`, adds the grit-rs rule
   "a date node (`NodeData::is_date_node` → `true`) cannot receive a parent" —

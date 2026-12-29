@@ -496,7 +496,10 @@ pub enum ContractError<Ix: IndexType = i64> {
 pub enum ConstraintClass<Ix: IndexType = i64> {
     /// No directed cycle and no diamond (two distinct directed paths
     /// between the same pair of nodes): the structure satisfies the
-    /// strict [`Multitree`] constraints.
+    /// strict [`Multitree`] constraints. Disconnected structures
+    /// (forests — several roots, each component a tree) classify as
+    /// `Multitree`: the invariants are per component, connectivity is
+    /// not required.
     Multitree,
     /// Acyclic, but contains at least one diamond: the structure
     /// satisfies [`crate::constraints::Dag`] constraints only.
@@ -3576,6 +3579,10 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
 /// node ids and links are deduplicated. It only classifies the supplied
 /// structure; it does not validate payloads or construct a validated graph.
 /// Use `GraphBuilder` when fail-closed construction is required.
+///
+/// Disconnected structures (forests) classify as
+/// [`ConstraintClass::Multitree`]: the invariants are per component and
+/// connectivity is not required.
 ///
 /// Nodes and adjacency lists are processed in ascending id order, so the result
 /// is deterministic and independent of input ordering. The cycle check is
