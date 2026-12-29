@@ -5687,7 +5687,17 @@ mod payload_node_tests {
     }
 }
 
-#[cfg(test)]
+// Gated `not(unchecked)` (pattern maison, ex. modules de tests de
+// validation aux alentours) : le domaine de contrat sondé suppose la
+// construction **validée** — `random_multitree` est sans diamant par
+// construction parce que chaque arête passe par `check_link`, et
+// `link(3, 1)` refuse le cycle — or sous la feature `unchecked`,
+// `link_weighted` saute justement `check_link` (CI `--all-features` :
+// précondition « diamant présent » et fixture (d) en échec, corrigé
+// 2026-12-29). La sonde tourne en config défaut et features cochées.
+// (Commentaire simple `//` et non `///` : le module porte déjà des docs
+// internes `//!`, un doc externe déclencherait clippy::mixed_attributes_style.)
+#[cfg(all(test, not(feature = "unchecked")))]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod lot_diamond_agree_tests {
     //! Anti-dérive (finding 2026-12-29, note vault 125) : épingle l'ACCORD
