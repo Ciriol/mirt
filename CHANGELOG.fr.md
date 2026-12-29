@@ -380,6 +380,11 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   mainteneur 2026-12-27, breaking changes pre-1.0 intentionnels). Cela résout
   la dérive entre AGENTS.md et `.github/workflows/ci.yml` signalée par
   l'audit du lot 20 (P0) sans changer le comportement de la CI.
+- *(interne, P6-3/3 dédup — audit-generalization lot 20, constat 15)* —
+  `src/model.rs` : la règle de diamant à ancêtres disjoints est extraite
+  dans le helper privé nommé `disjoint_ancestors_diamond`, partagé par
+  `classify_structure` et `link_creates_diamond`. Comportement inchangé,
+  aucun changement d'API publique.
 
 ### Corrigé
 - *(io)* **Durcissement fail-closed des lecteurs dans `src/io.rs` (rapport

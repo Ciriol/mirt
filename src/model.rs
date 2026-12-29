@@ -821,28 +821,43 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// a⇝u→v⇝b and a⇝b are two paths). Uses the incremental closure when
     /// fresh, on-the-fly sets otherwise.
     pub(crate) fn link_creates_diamond(&self, u: Ix, v: Ix) -> bool {
-        if self.closure_fresh() {
-            let empty = HashSet::new();
-            let mut b_set = self.desc.get(&v).unwrap_or(&empty).clone();
-            b_set.insert(v);
-            let mut a_list = self.anc.get(&u).unwrap_or(&empty).clone();
-            a_list.insert(u);
-            a_list.iter().any(|a| {
+        // Disjoint-ancestor rule — the same rule as
+        // `disjoint_ancestors_diamond` (diamond step of `classify_structure`),
+        // specialized to a tentative edge on the pre-add graph: adding
+        // u -> v creates a diamond iff some a ∈ {u} ∪ ancestors(u) already
+        // reaches some b ∈ {v} ∪ descendants(v) (then a⇝u→v⇝b and a⇝b are
+        // two distinct paths). P6 (lot 20, constat 3): the scan is written
+        // once; only the descendant-set accessor differs between the fresh
+        // incremental closure (hash-set lookup) and the on-the-fly BFS
+        // fallback. The boolean result is order-independent (`any`).
+        let fresh = self.closure_fresh();
+        let empty: HashSet<Ix> = HashSet::new();
+        let mut b_set: HashSet<Ix> = if fresh {
+            self.desc.get(&v).unwrap_or(&empty).clone()
+        } else {
+            self.descendant_ids(v).into_iter().collect()
+        };
+        b_set.insert(v);
+        let a_list: Vec<Ix> = if fresh {
+            let mut a = self.anc.get(&u).unwrap_or(&empty).clone();
+            a.insert(u);
+            a.into_iter().collect()
+        } else {
+            let mut a = self.ancestor_ids(u);
+            a.push(u);
+            a
+        };
+        a_list.iter().any(|a| {
+            if fresh {
                 self.desc
                     .get(a)
                     .unwrap_or(&empty)
                     .iter()
                     .any(|b| b_set.contains(b))
-            })
-        } else {
-            let mut b_set: HashSet<Ix> = self.descendant_ids(v).into_iter().collect();
-            b_set.insert(v);
-            let mut a_list: Vec<Ix> = self.ancestor_ids(u);
-            a_list.push(u);
-            a_list
-                .iter()
-                .any(|a| self.descendant_ids(*a).iter().any(|b| b_set.contains(b)))
-        }
+            } else {
+                self.descendant_ids(*a).iter().any(|b| b_set.contains(b))
+            }
+        })
     }
 
     /// Get a node by id.
@@ -3819,10 +3834,38 @@ pub(crate) fn classify_structure<Ix: IndexType>(
         return ConstraintClass::Cyclic { cycle };
     }
 
-    // 2. Diamond detection (the graph is acyclic here). Ancestor-OR-self
-    // sets in topological order: anc[v] = {v} ∪ ⋃ parents' anc.
+    // 2. Diamond detection (the graph is acyclic here) — the disjoint-ancestor
+    // rule, mutualized into `disjoint_ancestors_diamond` (P6, lot 20,
+    // constat 3; the same rule as `link_creates_diamond`, applied to a
+    // tentative edge).
+    if let Some((a, x)) = disjoint_ancestors_diamond(&ids, &parents, &topo) {
+        return ConstraintClass::Dag { diamond: (a, x) };
+    }
+
+    ConstraintClass::Multitree
+}
+
+/// Disjoint-ancestor rule (diamond detection), shared by
+/// [`classify_structure`] (step 2) and — specialized to a tentative edge —
+/// by [`Graph::link_creates_diamond`]: a diamond exists iff some node `x`
+/// has two parents `p1 != p2` whose ancestor-OR-self sets intersect; any
+/// common element `a` gives two distinct paths `a -> x` (via `p1` and via
+/// `p2`).
+///
+/// `ids` must be the sorted node list, `parents` the sorted deduplicated
+/// parent lists, and `topo` a topological order of the (acyclic) graph.
+/// Ancestor-OR-self sets are computed in topological order:
+/// `anc[v] = {v} ∪ ⋃ anc[parents of v]`. Returns the first witness `(a, x)`
+/// (smallest common ancestor of the parent pair); deterministic because
+/// `ids` and the parent lists are sorted.
+fn disjoint_ancestors_diamond<Ix: IndexType>(
+    ids: &[Ix],
+    parents: &HashMap<Ix, Vec<Ix>>,
+    topo: &[Ix],
+) -> Option<(Ix, Ix)> {
+    // Ancestor-OR-self sets in topological order: anc[v] = {v} ∪ ⋃ parents' anc.
     let mut anc: HashMap<Ix, HashSet<Ix>> = HashMap::new();
-    for &v in &topo {
+    for &v in topo {
         let mut s = HashSet::new();
         s.insert(v);
         if let Some(ps) = parents.get(&v) {
@@ -3836,7 +3879,7 @@ pub(crate) fn classify_structure<Ix: IndexType>(
     }
     // Disjoint-ancestor rule: a diamond exists iff some node has two
     // parents whose ancestor-OR-self sets intersect.
-    for &x in &ids {
+    for &x in ids {
         let Some(ps) = parents.get(&x) else {
             continue;
         };
@@ -3848,13 +3891,12 @@ pub(crate) fn classify_structure<Ix: IndexType>(
                     _ => None,
                 };
                 if let Some(a) = common {
-                    return ConstraintClass::Dag { diamond: (a, x) };
+                    return Some((a, x));
                 }
             }
         }
     }
-
-    ConstraintClass::Multitree
+    None
 }
 
 /// Kuhn's augmenting-path step for the maximum bipartite matching on the

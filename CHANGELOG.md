@@ -356,6 +356,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2026-12-27, intentional pre-1.0 breaking changes). This resolves the
   drift between AGENTS.md and `.github/workflows/ci.yml` flagged by the
   lot 20 audit (P0) without changing CI behavior.
+- *(internal, P6-3/3 dedup — lot 20 audit-generalization, constat 15)* —
+  `src/model.rs`: the disjoint-ancestor diamond rule is extracted into the
+  named private helper `disjoint_ancestors_diamond`, shared by
+  `classify_structure` and `link_creates_diamond`. Behavior unchanged, no
+  public API change.
 
 ### Fixed
 - *(io)* **Fail-closed hardening of the readers in `src/io.rs` (review-io
