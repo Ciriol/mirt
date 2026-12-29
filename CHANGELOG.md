@@ -343,6 +343,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     non-directed document as directed.
   8 new integration tests (`tests/io.rs`, `tests/graphml.rs`); criterion
   group `serialization` shows no regression on the readers.
+- *(entropy)* **`random_walk_entropy_rate` — two wrong-result fixes** (review
+  lot 20, P2 findings on `src/entropy.rs`): (1) the power iteration did not
+  converge on periodic chains (period 2), so the rate oscillated with the
+  parity of `iterations` (bowtie graph: 0.333/0.667 instead of the stationary
+  0.5 bit) — π is now computed on the *lazy* chain `π ← 0.15·π + 0.85·π·P`,
+  which is aperiodic and shares the stationary distributions of `P` while the
+  rate is still evaluated on the original `P`; (2) a dangling child id
+  (low-level `get_mut` + `add_child` bypass) made the transition row
+  sub-stochastic, π lost mass at every round and the rate collapsed to 0.0 —
+  the dangling link is now ignored and the row renormalized over the existing
+  children (symmetric with `in_degree_entropy`'s dangling parents), with a
+  self-loop fallback when a node has no existing child. Rustdoc contract
+  updated (lazy iteration, dangling semantics, complexity). New regression
+  tests in `src/entropy.rs`: bowtie converges to 0.5 bit for any parity of
+  `iterations`, bowtie + dangling child stays 0.5 bit, all-children-dangling
+  self-loop. Behavior on coherent graphs (empty/singleton/star/path) is
+  unchanged (≈ 0). No API change.
 - *(model)* **`topological_order` tie-break aligned with the documented
   contract + worst-case complexity fixed** (batch perf pipeline, note 119):
   the Kahn frontier was re-sorted with `sort_unstable()` at every iteration

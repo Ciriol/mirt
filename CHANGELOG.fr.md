@@ -368,6 +368,25 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   8 nouveaux tests d'intégration (`tests/io.rs`, `tests/graphml.rs`) ; le
   groupe criterion `serialization` ne montre aucune régression sur les
   lecteurs.
+- *(entropy)* **`random_walk_entropy_rate` — deux résultats faux corrigés**
+  (revue lot 20, constats P2 sur `src/entropy.rs`) : (1) l'itération de
+  puissance ne convergeait pas sur les chaînes périodiques (période 2), le
+  taux oscillait selon la parité de `iterations` (graphe bowtie : 0.333/0.667
+  au lieu des 0.5 bit stationnaires) — π est désormais calculée sur la chaîne
+  *paresseuse* `π ← 0.15·π + 0.85·π·P`, apériodique et de mêmes distributions
+  stationnaires que `P`, le taux étant toujours évalué sur le `P` original ;
+  (2) un id enfant pendant (bypass low-level `get_mut` + `add_child`) rendait
+  la ligne de transition sous-stochastique, π perdait de la masse à chaque
+  tour et le taux s'effondrait à 0.0 — le lien pendant est désormais ignoré et
+  la ligne renormalisée sur les enfants existants (symétrique des parents
+  pendants ignorés par `in_degree_entropy`), avec repli sur self-loop quand un
+  nœud n'a aucun enfant existant. Contrat rustdoc mis à jour (itération
+  paresseuse, sémantique des pendants, complexité). Nouveaux tests de
+  régression dans `src/entropy.rs` : bowtie converge vers 0.5 bit quelle que
+  soit la parité de `iterations`, bowtie + enfant pendant reste à 0.5 bit,
+  self-loop de repli quand tous les enfants sont pendants. Comportement sur
+  graphes cohérents (vide/singleton/étoile/chemin) inchangé (≈ 0). Aucun
+  changement d'API.
 - *(model)* **`topological_order` — tie-break aligné sur le contrat documenté
   + complexité pire cas corrigée** (pipeline batch perf, note 119) : la
   frontière de Kahn était re-triée (`sort_unstable()`) à chaque itération puis
