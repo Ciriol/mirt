@@ -356,6 +356,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2026-12-27, intentional pre-1.0 breaking changes). This resolves the
   drift between AGENTS.md and `.github/workflows/ci.yml` flagged by the
   lot 20 audit (P0) without changing CI behavior.
+- *(internal, P6 dedup — lot 20 audit-generalization, MAJEUR constat 15)* —
+  **Duplicated algorithm cores mutualized, behavior unchanged (no public
+  API change)** —
+  - `src/shortest_path.rs`: the three DAG longest-path variants
+    (`dag_longest_path`, `dag_longest_path_length`,
+    `dag_longest_path_weighted`) share the private helpers `dag_relax`
+    (relaxation over `topological_order`, edge cost as `Option<f64>` so
+    non-finite costs / dangling ids / missing weights are skipped
+    fail-closed), `dag_longest_end` (deterministic end selection: ascending
+    id, `total_cmp`, smallest id wins ties) and `dag_reconstruct` (bounded
+    predecessor walk); the Dijkstra/A* heap loop is shared via
+    `best_first_search` with a `priority(node, dist)` closure.
+  - `src/traversal.rs`: new private cores `kahn_order<K: Ord>` (Kahn +
+    min-heap skeleton shared by `topological_order` and
+    `lexicographical_topological_sort`) and `dfs3` (generic iterative
+    3-color DFS with `on_back_edge` / `on_black_revisit` / `on_finish`
+    callbacks, shared by `find_cycle`, `find_diamond` and the post-order DFS
+    of `dominators::immediate_dominators`).
+  - `src/model.rs`: the diamond rule is extracted into the named helper
+    `disjoint_ancestors_diamond`, shared by `classify_structure` and
+    `link_creates_diamond`.
+  - Contracts pinned by unit characterization tests (`p6_pin_*` in
+    `src/model.rs` and `src/traversal.rs`); all 364 tests pass unchanged.
 
 ### Fixed
 - *(io)* **Fail-closed hardening of the readers in `src/io.rs` (review-io

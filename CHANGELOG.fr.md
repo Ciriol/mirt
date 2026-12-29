@@ -380,6 +380,31 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   mainteneur 2026-12-27, breaking changes pre-1.0 intentionnels). Cela résout
   la dérive entre AGENTS.md et `.github/workflows/ci.yml` signalée par
   l'audit du lot 20 (P0) sans changer le comportement de la CI.
+- *(interne, P6 dédup — audit-generalization lot 20, constat MAJEUR 15)* —
+  **Cœurs algorithmiques dupliqués mutualisés, comportement inchangé (aucun
+  changement d'API publique)** —
+  - `src/shortest_path.rs` : les trois variantes de plus long chemin DAG
+    (`dag_longest_path`, `dag_longest_path_length`,
+    `dag_longest_path_weighted`) partagent les helpers privés `dag_relax`
+    (relaxation sur `topological_order`, coût d'arête en `Option<f64>` pour
+    sauter fail-closed les coûts non finis / ids dangling / poids
+    manquants), `dag_longest_end` (sélection déterministe de l'extrémité :
+    id croissant, `total_cmp`, plus petit id en cas d'égalité) et
+    `dag_reconstruct` (remontée bornée des prédécesseurs) ; la boucle tas de
+    Dijkstra/A* est partagée via `best_first_search` avec une fermeture
+    `priority(node, dist)`.
+  - `src/traversal.rs` : nouveaux cœurs privés `kahn_order<K: Ord>` (squelette
+    Kahn + tas min partagé par `topological_order` et
+    `lexicographical_topological_sort`) et `dfs3` (DFS itératif 3-couleurs
+    générique avec callbacks `on_back_edge` / `on_black_revisit` /
+    `on_finish`, partagé par `find_cycle`, `find_diamond` et le DFS post-ordre
+    de `dominators::immediate_dominators`).
+  - `src/model.rs` : la règle de diamant est extraite dans le helper nommé
+    `disjoint_ancestors_diamond`, partagé par `classify_structure` et
+    `link_creates_diamond`.
+  - Contrats épinglés par des tests unitaires de caractérisation
+    (`p6_pin_*` dans `src/model.rs` et `src/traversal.rs`) ; les 364 tests
+    passent sans modification.
 
 ### Corrigé
 - *(io)* **Durcissement fail-closed des lecteurs dans `src/io.rs` (rapport

@@ -821,28 +821,43 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// a⇝u→v⇝b and a⇝b are two paths). Uses the incremental closure when
     /// fresh, on-the-fly sets otherwise.
     pub(crate) fn link_creates_diamond(&self, u: Ix, v: Ix) -> bool {
-        if self.closure_fresh() {
-            let empty = HashSet::new();
-            let mut b_set = self.desc.get(&v).unwrap_or(&empty).clone();
-            b_set.insert(v);
-            let mut a_list = self.anc.get(&u).unwrap_or(&empty).clone();
-            a_list.insert(u);
-            a_list.iter().any(|a| {
+        // Disjoint-ancestor rule — the same rule as
+        // `disjoint_ancestors_diamond` (diamond step of `classify_structure`),
+        // specialized to a tentative edge on the pre-add graph: adding
+        // u -> v creates a diamond iff some a ∈ {u} ∪ ancestors(u) already
+        // reaches some b ∈ {v} ∪ descendants(v) (then a⇝u→v⇝b and a⇝b are
+        // two distinct paths). P6 (lot 20, constat 3): the scan is written
+        // once; only the descendant-set accessor differs between the fresh
+        // incremental closure (hash-set lookup) and the on-the-fly BFS
+        // fallback. The boolean result is order-independent (`any`).
+        let fresh = self.closure_fresh();
+        let empty: HashSet<Ix> = HashSet::new();
+        let mut b_set: HashSet<Ix> = if fresh {
+            self.desc.get(&v).unwrap_or(&empty).clone()
+        } else {
+            self.descendant_ids(v).into_iter().collect()
+        };
+        b_set.insert(v);
+        let a_list: Vec<Ix> = if fresh {
+            let mut a = self.anc.get(&u).unwrap_or(&empty).clone();
+            a.insert(u);
+            a.into_iter().collect()
+        } else {
+            let mut a = self.ancestor_ids(u);
+            a.push(u);
+            a
+        };
+        a_list.iter().any(|a| {
+            if fresh {
                 self.desc
                     .get(a)
                     .unwrap_or(&empty)
                     .iter()
                     .any(|b| b_set.contains(b))
-            })
-        } else {
-            let mut b_set: HashSet<Ix> = self.descendant_ids(v).into_iter().collect();
-            b_set.insert(v);
-            let mut a_list: Vec<Ix> = self.ancestor_ids(u);
-            a_list.push(u);
-            a_list
-                .iter()
-                .any(|a| self.descendant_ids(*a).iter().any(|b| b_set.contains(b)))
-        }
+            } else {
+                self.descendant_ids(*a).iter().any(|b| b_set.contains(b))
+            }
+        })
     }
 
     /// Get a node by id.
@@ -1774,61 +1789,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// always contains every node exactly once and the traversal terminates.
     #[must_use]
     pub fn topological_order(&self) -> Vec<Ix> {
-        // The indeg map itself carries the traversal state: a node is
-        // removed from the map when it is queued (seed or indegree reaching
-        // 0), so each node is queued at most once and the loop always
-        // terminates — no separate `done` set is needed. Nodes still in
-        // the map at the end are exactly the cycle nodes Kahn cannot emit.
-        // MR-6b (note 119 G1): construction mutualized into `indeg_map`
-        // (src/traversal.rs). Emission via a min-heap on the id
-        // (`BinaryHeap<Reverse<Ix>>`, same pattern as
-        // `lexicographical_topological_sort`): smallest id first, without
-        // re-sorting the frontier at every step.
-        let mut indeg: HashMap<Ix, usize> = self.indeg_map();
-        let mut heap: std::collections::BinaryHeap<std::cmp::Reverse<Ix>> =
-            std::collections::BinaryHeap::new();
-        for (&n, &d) in &indeg {
-            if d == 0 {
-                heap.push(std::cmp::Reverse(n));
-            }
-        }
-        let seeds: Vec<Ix> = heap.iter().map(|std::cmp::Reverse(n)| *n).collect();
-        for &n in &seeds {
-            indeg.remove(&n);
-        }
-        let mut out = Vec::with_capacity(self.nodes.len());
-        while let Some(std::cmp::Reverse(n)) = heap.pop() {
-            out.push(n);
-            if let Some(node) = self.get(n) {
-                for &c in node.children() {
-                    // None: already queued or emitted — never re-queued, so
-                    // an incoherent graph cannot loop forever (OOM guard).
-                    let ready = match indeg.get_mut(&c) {
-                        Some(e) => {
-                            // saturating: an incoherent/imported graph may
-                            // have a child whose parents list does not
-                            // backlink — never panic
-                            *e = e.saturating_sub(1);
-                            *e == 0
-                        }
-                        None => false,
-                    };
-                    if ready {
-                        indeg.remove(&c);
-                        heap.push(std::cmp::Reverse(c));
-                    }
-                }
-            }
-        }
-        // Nodes still in the map are inside a cycle (unreached by Kahn):
-        // appended so that every node appears exactly once in the result.
-        // Skipped entirely when the map is empty (valid acyclic graph).
-        if !indeg.is_empty() {
-            let mut rest: Vec<Ix> = indeg.keys().copied().collect();
-            rest.sort_unstable();
-            out.extend(rest);
-        }
-        out
+        // P6 (lot 20, constat 2): the Kahn + min-heap skeleton is mutualized
+        // into `kahn_order` (src/traversal.rs), shared with
+        // `lexicographical_topological_sort`. Here the heap key is the id
+        // itself: smallest id first, without re-sorting the frontier at
+        // every step; cycle nodes are appended in ascending id order.
+        self.kahn_order(|id, _| id)
     }
 
     /// All topological orders of the graph, enumerated by backtracking over
@@ -1987,57 +1953,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// exactly once. O((V + E) log V).
     #[must_use]
     pub fn lexicographical_topological_sort<K: Ord>(&self, key: impl Fn(&N) -> K) -> Vec<Ix> {
-        // The indeg map itself carries the traversal state (see
-        // `topological_order`): a node is removed when queued, so each node
-        // is emitted at most once and the loop always terminates.
-        // MR-6b (note 119 G1): construction mutualized into `indeg_map`
-        // (src/traversal.rs); heap emission loop unchanged.
-        let mut indeg: HashMap<Ix, usize> = self.indeg_map();
-        // Binary heap of (key, id) for available nodes — smallest key first
-        let mut heap: std::collections::BinaryHeap<(std::cmp::Reverse<K>, Ix)> =
-            std::collections::BinaryHeap::new();
-        for (&n, &d) in &indeg {
-            if d == 0
-                && let Some(node) = self.get(n)
-            {
-                heap.push((std::cmp::Reverse(key(node)), n));
-            }
-        }
-        let seeds: Vec<Ix> = heap.iter().map(|(_, n)| *n).collect();
-        for &n in &seeds {
-            indeg.remove(&n);
-        }
-        let mut out = Vec::with_capacity(self.nodes.len());
-        while let Some((_, n)) = heap.pop() {
-            out.push(n);
-            if let Some(node) = self.get(n) {
-                for &c in node.children() {
-                    // None: already queued or emitted — never re-queued
-                    let ready = match indeg.get_mut(&c) {
-                        Some(e) => {
-                            *e = e.saturating_sub(1);
-                            *e == 0
-                        }
-                        None => false,
-                    };
-                    if ready {
-                        indeg.remove(&c);
-                        if let Some(child) = self.get(c) {
-                            heap.push((std::cmp::Reverse(key(child)), c));
-                        }
-                    }
-                }
-            }
-        }
-        // Nodes still in the map are inside a cycle (unreached by Kahn):
-        // appended at the end, sorted by (key, id), so every node appears
-        // exactly once. Skipped entirely when the map is empty (valid graph).
-        if !indeg.is_empty() {
-            let mut rest: Vec<Ix> = indeg.keys().copied().collect();
-            rest.sort_by_key(|&n| self.get(n).map(&key));
-            out.extend(rest);
-        }
-        out
+        // P6 (lot 20, constat 2): same Kahn + min-heap skeleton
+        // (`kahn_order`, src/traversal.rs) as `topological_order`; the heap
+        // key is the payload key, so the smallest key comes first and a key
+        // tie falls back to the heap's id order. Cycle nodes are appended at
+        // the end sorted by (key, id), so every node appears exactly once.
+        self.kahn_order(|_, n| key(n))
     }
 
     /// Export the graph in DOT format (Graphviz). Node labels use the
@@ -3089,48 +3010,31 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// incoherent input: dangling ids are marked finished and skipped.
     pub(crate) fn find_cycle(&self) -> Option<Ix> {
         // A back edge is an edge to a node still on the current stack
-        // (state 1); nodes finished by a previous start (state 2) are cross
+        // (gray); nodes finished by a previous start (black) are cross
         // edges, not cycles. The witness is the gray node hit by the back
-        // edge — it lies on the cycle. Starts are sorted (roots first, then
-        // any unvisited node, so rootless components are still covered):
-        // the witness is deterministic for a given graph.
-        let mut state: HashMap<Ix, u8> = HashMap::new();
+        // edge — it lies on the cycle. P6 (lot 20, constat 3): the iterative
+        // 3-color DFS is mutualized into `dfs3` (src/traversal.rs), shared
+        // with `find_diamond` and `immediate_dominators`. Starts are sorted
+        // (roots first, then any unvisited node, so rootless components are
+        // still covered) and the color map is SHARED across starts: the
+        // witness is deterministic for a given graph. Dangling ids are
+        // marked finished so a later edge to them is not misread as a back
+        // edge.
         let mut starts = self.root_ids();
         let mut rest: Vec<Ix> = self.nodes.keys().copied().collect();
         rest.sort_unstable();
         starts.extend(rest);
-        for r in starts {
-            if state.get(&r).copied().unwrap_or(0) != 0 {
-                continue;
-            }
-            let mut stack: Vec<(Ix, usize)> = vec![(r, 0)];
-            state.insert(r, 1);
-            while let Some((cur, idx)) = stack.pop() {
-                // get(), not indexing: an imported/incoherent graph may have
-                // dangling child ids (reported by check_invariants); never panic
-                let Some(children) = self.nodes.get(&cur).map(|n| n.children().to_vec()) else {
-                    // Dangling id: mark as finished so a later edge to it is
-                    // not misread as a back edge (gray node).
-                    state.insert(cur, 2);
-                    continue;
-                };
-                if idx < children.len() {
-                    stack.push((cur, idx + 1));
-                    let nxt = children[idx];
-                    match state.get(&nxt).copied().unwrap_or(0) {
-                        1 => return Some(nxt),
-                        0 => {
-                            state.insert(nxt, 1);
-                            stack.push((nxt, 0));
-                        }
-                        _ => {}
-                    }
-                } else {
-                    state.insert(cur, 2);
-                }
-            }
-        }
-        None
+        self.dfs3(
+            &starts,
+            false,
+            // get(), not indexing: an imported/incoherent graph may have
+            // dangling child ids (reported by check_invariants); never panic
+            |cur| self.nodes.get(&cur).map(|n| n.children().to_vec()),
+            |_| Some(2),
+            |_, _, nxt| Some(nxt),
+            |_, _, _| None,
+            |_| {},
+        )
     }
 
     /// True if the DAG contains a diamond (a node reachable by two directed
@@ -3147,33 +3051,23 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// diamond. DFS starts are the roots only: meaningful on acyclic graphs
     /// (every component then has a root). Never panics on incoherent input.
     pub(crate) fn find_diamond(&self) -> Option<(Ix, Ix)> {
-        for r in self.root_ids() {
-            let mut state: HashMap<Ix, u8> = HashMap::new();
-            let mut stack: Vec<(Ix, usize)> = vec![(r, 0)];
-            state.insert(r, 1);
-            while let Some((cur, idx)) = stack.pop() {
-                // get(), not indexing: an imported/incoherent graph may have
-                // dangling child ids (reported by check_invariants); never panic
-                let Some(children) = self.nodes.get(&cur).map(|n| n.children().to_vec()) else {
-                    continue;
-                };
-                if idx < children.len() {
-                    stack.push((cur, idx + 1));
-                    let nxt = children[idx];
-                    match state.get(&nxt).copied().unwrap_or(0) {
-                        2 => return Some((r, nxt)),
-                        1 => {}
-                        _ => {
-                            state.insert(nxt, 1);
-                            stack.push((nxt, 0));
-                        }
-                    }
-                } else {
-                    state.insert(cur, 2);
-                }
-            }
-        }
-        None
+        // P6 (lot 20, constat 3): built on the shared 3-color DFS core `dfs3`
+        // (src/traversal.rs). The color map is FRESH per root: a black node
+        // revisited within a single root's DFS means two distinct directed
+        // paths from that root — the witness is (root, node). Dangling ids
+        // keep their gray color, so a later edge to them is a back-edge
+        // skip, not a diamond.
+        self.dfs3(
+            &self.root_ids(),
+            true,
+            // get(), not indexing: an imported/incoherent graph may have
+            // dangling child ids (reported by check_invariants); never panic
+            |cur| self.nodes.get(&cur).map(|n| n.children().to_vec()),
+            |_| None,
+            |_, _, _| None,
+            |r, _, nxt| Some((r, nxt)),
+            |_| {},
+        )
     }
 }
 
@@ -3819,10 +3713,38 @@ pub(crate) fn classify_structure<Ix: IndexType>(
         return ConstraintClass::Cyclic { cycle };
     }
 
-    // 2. Diamond detection (the graph is acyclic here). Ancestor-OR-self
-    // sets in topological order: anc[v] = {v} ∪ ⋃ parents' anc.
+    // 2. Diamond detection (the graph is acyclic here) — the disjoint-ancestor
+    // rule, mutualized into `disjoint_ancestors_diamond` (P6, lot 20,
+    // constat 3; the same rule as `link_creates_diamond`, applied to a
+    // tentative edge).
+    if let Some((a, x)) = disjoint_ancestors_diamond(&ids, &parents, &topo) {
+        return ConstraintClass::Dag { diamond: (a, x) };
+    }
+
+    ConstraintClass::Multitree
+}
+
+/// Disjoint-ancestor rule (diamond detection), shared by
+/// [`classify_structure`] (step 2) and — specialized to a tentative edge —
+/// by [`Graph::link_creates_diamond`]: a diamond exists iff some node `x`
+/// has two parents `p1 != p2` whose ancestor-OR-self sets intersect; any
+/// common element `a` gives two distinct paths `a -> x` (via `p1` and via
+/// `p2`).
+///
+/// `ids` must be the sorted node list, `parents` the sorted deduplicated
+/// parent lists, and `topo` a topological order of the (acyclic) graph.
+/// Ancestor-OR-self sets are computed in topological order:
+/// `anc[v] = {v} ∪ ⋃ anc[parents of v]`. Returns the first witness `(a, x)`
+/// (smallest common ancestor of the parent pair); deterministic because
+/// `ids` and the parent lists are sorted.
+fn disjoint_ancestors_diamond<Ix: IndexType>(
+    ids: &[Ix],
+    parents: &HashMap<Ix, Vec<Ix>>,
+    topo: &[Ix],
+) -> Option<(Ix, Ix)> {
+    // Ancestor-OR-self sets in topological order: anc[v] = {v} ∪ ⋃ parents' anc.
     let mut anc: HashMap<Ix, HashSet<Ix>> = HashMap::new();
-    for &v in &topo {
+    for &v in topo {
         let mut s = HashSet::new();
         s.insert(v);
         if let Some(ps) = parents.get(&v) {
@@ -3836,7 +3758,7 @@ pub(crate) fn classify_structure<Ix: IndexType>(
     }
     // Disjoint-ancestor rule: a diamond exists iff some node has two
     // parents whose ancestor-OR-self sets intersect.
-    for &x in &ids {
+    for &x in ids {
         let Some(ps) = parents.get(&x) else {
             continue;
         };
@@ -3848,13 +3770,12 @@ pub(crate) fn classify_structure<Ix: IndexType>(
                     _ => None,
                 };
                 if let Some(a) = common {
-                    return ConstraintClass::Dag { diamond: (a, x) };
+                    return Some((a, x));
                 }
             }
         }
     }
-
-    ConstraintClass::Multitree
+    None
 }
 
 /// Kuhn's augmenting-path step for the maximum bipartite matching on the
@@ -4944,6 +4865,83 @@ mod lot_b_regression_tests {
         let result = g.dag_longest_path(None, |_, _| 1.0);
         assert!(result.is_some());
         assert!(result.unwrap().0.len() <= 3); // bounded, no infinite loop
+    }
+
+    // ─── P6 dedup pinning (lot 20 audit, constats 1–3 MAJEUR) ───────────────
+    // Exact witnesses of the private detectors, recorded on the PRE-refactor
+    // code; the dfs3 / disjoint-ancestors mutualization must reproduce them
+    // exactly (SemVer: witnesses are contractual).
+
+    #[test]
+    fn p6_pin_find_cycle_witness_values() {
+        // consistent 2-cycle 2<->3 + isolated root 1: first start is the
+        // root 1 (finished), then node 2 — the back edge 3->2 is found
+        // while 2 is gray: witness 2.
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![]));
+        nodes.insert(2, node(2, vec![3], vec![3]));
+        nodes.insert(3, node(3, vec![2], vec![2]));
+        let g = graph(nodes);
+        assert_eq!(g.find_cycle(), Some(2));
+
+        // rootless 3-cycle 1->2->3->1 plus chain 4->5: no root in the cycle
+        // component; starts are sorted ids, 1 first; the back edge 3->1
+        // hits gray 1: witness 1.
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![3], vec![2]));
+        nodes.insert(2, node(2, vec![1], vec![3]));
+        nodes.insert(3, node(3, vec![2], vec![1]));
+        nodes.insert(4, node(4, vec![], vec![5]));
+        nodes.insert(5, node(5, vec![4], vec![]));
+        let g = graph(nodes);
+        assert_eq!(g.find_cycle(), Some(1));
+
+        // acyclic graph: None
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2]));
+        nodes.insert(2, node(2, vec![1], vec![]));
+        let g = graph(nodes);
+        assert_eq!(g.find_cycle(), None);
+    }
+
+    #[test]
+    fn p6_pin_find_diamond_witness_values() {
+        // classic diamond 1->{2,3}->4: 4 is black when 3->4 is examined
+        // within root 1's DFS: witness (1, 4).
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2, 3]));
+        nodes.insert(2, node(2, vec![1], vec![4]));
+        nodes.insert(3, node(3, vec![1], vec![4]));
+        nodes.insert(4, node(4, vec![2, 3], vec![]));
+        let g = graph(nodes);
+        assert_eq!(g.find_diamond(), Some((1, 4)));
+
+        // parent-ancestor diamond 1->2, 1->3, 2->3: witness (1, 3).
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2, 3]));
+        nodes.insert(2, node(2, vec![1], vec![3]));
+        nodes.insert(3, node(3, vec![1, 2], vec![]));
+        let g = graph(nodes);
+        assert_eq!(g.find_diamond(), Some((1, 3)));
+
+        // diamond in a second component rooted at 3: witness (3, 6).
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2]));
+        nodes.insert(2, node(2, vec![1], vec![]));
+        nodes.insert(3, node(3, vec![], vec![4, 5]));
+        nodes.insert(4, node(4, vec![3], vec![6]));
+        nodes.insert(5, node(5, vec![3], vec![6]));
+        nodes.insert(6, node(6, vec![4, 5], vec![]));
+        let g = graph(nodes);
+        assert_eq!(g.find_diamond(), Some((3, 6)));
+
+        // no diamond (multitree): None
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2, 3]));
+        nodes.insert(2, node(2, vec![1], vec![]));
+        nodes.insert(3, node(3, vec![1], vec![]));
+        let g = graph(nodes);
+        assert_eq!(g.find_diamond(), None);
     }
 }
 
