@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- *(tests)* **Axe 2 anti-drift probes (note vault 124)** —
+  `try_transitive_reduction_first_witness_deterministic`
+  (`tests/p1_fallible_variants.rs`) pins the deterministic first
+  `MissingWeight` witness of `try_transitive_reduction` with multiple
+  weightless links (mirror of `try_filter_error_witness_is_deterministic`),
+  and `union_inline_copy_normalizes_key_id_mismatch` (`src/model.rs`,
+  `lot_b_regression_tests`) pins the key/id normalization (`set_id` from
+  the map key) of `union`'s deliberately inline node-copy loop. Test-only
+  changes; produced by a 2-agent batch pipeline (write + readonly
+  verification including a path_to/dag_longest_path contract re-check:
+  no confusion found).
 - *(tests)* **Anti-drift contract tests for the deliberately distinct pairs
   (note vault 124, Axe 1)** — `filter_defaults_weight_on_weightless_kept_link`,
   `transitive_reduction_defaults_weight_on_weightless_kept_edge` and
