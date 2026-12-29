@@ -456,3 +456,163 @@ mod routed {
         assert!(matches!(err, GraphMlError::DuplicateNode(ref id) if id == "a"));
     }
 }
+
+// ─── Fail-closed hardening (review-io constats 2, 3, 4) ─────────────────────
+
+/// Build a directed GraphML document declaring `n` self-closing nodes.
+fn graphml_with_n_nodes(n: usize) -> String {
+    use std::fmt::Write as _;
+    let mut xml = String::from(r#"<graphml><graph edgedefault="directed">"#);
+    for i in 0..n {
+        write!(xml, r#"<node id="n{i}"/>"#).expect("write to String infallible");
+    }
+    xml.push_str("</graph></graphml>");
+    xml
+}
+
+/// Constat 2: more declared nodes than `Ix` can represent — sequential
+/// internal ids would saturate and `add_node` would silently replace earlier
+/// nodes (70 000 nodes with `Ix = u16` used to import as `Ok` with only
+/// 65 536 nodes). The import must fail with `IdSpaceExhausted`.
+#[test]
+fn graphml_id_space_exhausted_rejected() {
+    type G16 = Graph<Multitree, Node<u16>, (), u16>;
+    let xml = graphml_with_n_nodes(70_000);
+    let err = G16::from_graphml(&xml, |ix, original, _label| Node::new(ix, original)).unwrap_err();
+    assert!(
+        matches!(err, GraphMlError::IdSpaceExhausted { declared: 70_000 }),
+        "expected IdSpaceExhausted, got {err:?}"
+    );
+
+    // boundary: exactly u16::MAX + 1 nodes fits (internal ids 0..=65535)
+    let xml = graphml_with_n_nodes(65_536);
+    let g = G16::from_graphml(&xml, |ix, original, _label| Node::new(ix, original))
+        .expect("65536 nodes fit in u16 ids");
+    assert_eq!(g.all_ids().len(), 65_536);
+}
+
+/// The auto-dispatched GraphML reader must reject an exhausted id space too
+/// (its classification mapping used to saturate ids silently).
+#[test]
+fn auto_graphml_id_space_exhausted_rejected() {
+    let xml = graphml_with_n_nodes(70_000);
+    let err = auto_from_graphml::<Node<u16>, (), u16>(&xml, |ix, original, _label| {
+        Node::new(ix, original)
+    })
+    .unwrap_err();
+    assert!(
+        matches!(err, GraphMlError::IdSpaceExhausted { declared: 70_000 }),
+        "expected IdSpaceExhausted, got {err:?}"
+    );
+}
+
+/// Constat 3: a nested `<node>` used to overwrite the outer node being read,
+/// silently losing it. Nesting must be rejected.
+#[test]
+fn graphml_nested_node_rejected() {
+    // expanded inner form: `<node id="a"><node id="b">x</node></node>` used
+    // to import as Ok with a single node (a lost)
+    let xml = r#"<graphml><graph edgedefault="directed">
+        <node id="a"><node id="b">x</node></node>
+    </graph></graphml>"#;
+    let err = Graph::<Multitree>::from_graphml(xml, node_from_graphml).unwrap_err();
+    assert!(
+        matches!(err, GraphMlError::Xml(ref msg) if msg.contains("nested")),
+        "expected nested-<node> Xml error, got {err:?}"
+    );
+
+    // self-closing inner form
+    let xml = r#"<graphml><graph edgedefault="directed">
+        <node id="a"><node id="b"/></node>
+    </graph></graphml>"#;
+    let err = Graph::<Multitree>::from_graphml(xml, node_from_graphml).unwrap_err();
+    assert!(
+        matches!(err, GraphMlError::Xml(ref msg) if msg.contains("nested")),
+        "expected nested-<node> Xml error, got {err:?}"
+    );
+}
+
+/// Constat 4: `edgedefault` is checked on both `Start` and `Empty` `<graph>`,
+/// trimmed, and any value other than `directed` is rejected — a non-directed
+/// document must never be imported by silently inventing an orientation.
+#[test]
+fn graphml_edgedefault_strictly_directed() {
+    let doc = |attr: &str| {
+        format!(
+            r#"<graphml><graph {attr}>
+                 <node id="a"/><node id="b"/>
+                 <edge source="a" target="b"/>
+               </graph></graphml>"#
+        )
+    };
+    // padded / differently-cased "undirected" -> UndirectedGraph
+    for attr in [
+        r#"edgedefault=" undirected""#,
+        r#"edgedefault="undirected ""#,
+        r#"edgedefault="Undirected""#,
+    ] {
+        let err = Graph::<Multitree>::from_graphml(&doc(attr), node_from_graphml).unwrap_err();
+        assert!(
+            matches!(err, GraphMlError::UndirectedGraph),
+            "attr {attr} must be rejected as undirected, got {err:?}"
+        );
+    }
+    // any other non-"directed" value -> structured rejection (not a silent
+    // directed import)
+    for attr in [r#"edgedefault="foo""#, r#"edgedefault="""#] {
+        let err = Graph::<Multitree>::from_graphml(&doc(attr), node_from_graphml).unwrap_err();
+        assert!(
+            matches!(err, GraphMlError::Xml(_)),
+            "attr {attr} must be rejected, got {err:?}"
+        );
+    }
+    // self-closing `<graph .../>` (Empty event) is checked too
+    let err = Graph::<Multitree>::from_graphml(
+        r#"<graphml><graph edgedefault="undirected"/></graphml>"#,
+        node_from_graphml,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, GraphMlError::UndirectedGraph),
+        "self-closing undirected <graph/> must be rejected, got {err:?}"
+    );
+    // "directed" (optionally padded) or absent -> accepted
+    for attr in [
+        r#"edgedefault="directed""#,
+        r#"edgedefault="  directed  ""#,
+        "",
+    ] {
+        let g = Graph::<Multitree>::from_graphml(&doc(attr), node_from_graphml)
+            .expect("directed (or absent) edgedefault accepted");
+        assert_eq!(g.all_ids().len(), 2);
+        assert!(g.has_child(0, 1));
+    }
+}
+
+/// Routed GraphML: an exhausted id space must be rejected even on the petgraph
+/// branch (cyclic input), where payload ids used to saturate silently.
+#[cfg(feature = "petgraph-compat")]
+mod routed_p1 {
+    use super::*;
+    use mirt_core::io::routed_from_graphml;
+
+    #[test]
+    fn routed_graphml_id_space_exhausted_rejected_in_petgraph_branch() {
+        use std::fmt::Write as _;
+        let mut xml = String::from(r#"<graphml><graph edgedefault="directed">"#);
+        for i in 0..70_000 {
+            write!(xml, r#"<node id="n{i}"/>"#).expect("write to String infallible");
+        }
+        // a cycle so the input takes the petgraph branch
+        xml.push_str(r#"<edge source="n0" target="n1"/><edge source="n1" target="n0"/>"#);
+        xml.push_str("</graph></graphml>");
+        let err = routed_from_graphml::<Node<u16>, (), u16>(&xml, |ix, original, _label| {
+            Node::new(ix, original)
+        })
+        .unwrap_err();
+        assert!(
+            matches!(err, GraphMlError::IdSpaceExhausted { declared: 70_000 }),
+            "expected IdSpaceExhausted, got {err:?}"
+        );
+    }
+}

@@ -372,6 +372,31 @@ mod routed {
         let err = routed_from_node_link_json::<Node, (), i64>(json, node).unwrap_err();
         assert!(matches!(err, NodeLinkError::DuplicateNode(1)));
     }
+
+    #[test]
+    fn routed_json_id_out_of_range_rejected_even_in_petgraph_branch() {
+        // cyclic input takes the petgraph branch: out-of-range file ids must
+        // still be rejected there (they used to saturate into payload ids)
+        let json = r#"{"nodes":[{"id":1},{"id":2}],"links":[{"source":1,"target":2},{"source":2,"target":1},{"source":2,"target":70000}]}"#;
+        let err = routed_from_node_link_json::<Node<u16>, (), u16>(json, |id, label| {
+            Node::new(id, label)
+        })
+        .unwrap_err();
+        assert!(
+            matches!(err, NodeLinkError::IdOutOfRange { file_id: 70000 }),
+            "expected IdOutOfRange, got {err:?}"
+        );
+        // out-of-range declared node id (would saturate in the seen-set too)
+        let json = r#"{"nodes":[{"id":1},{"id":70000}],"links":[{"source":1,"target":70000},{"source":70000,"target":1}]}"#;
+        let err = routed_from_node_link_json::<Node<u16>, (), u16>(json, |id, label| {
+            Node::new(id, label)
+        })
+        .unwrap_err();
+        assert!(
+            matches!(err, NodeLinkError::IdOutOfRange { file_id: 70000 }),
+            "expected IdOutOfRange, got {err:?}"
+        );
+    }
 }
 
 /// A payload whose `Debug` emits a **raw** control character must still be
@@ -405,4 +430,84 @@ fn node_link_json_escapes_raw_control_chars_in_debug() {
         Graph::from_node_link_json(&json, |id, _label| PayloadNode::new(id, RawCtl))
             .expect("round-trip read of valid JSON");
     assert_eq!(back.all_ids(), g.all_ids());
+}
+
+// ─── Fail-closed: file ids outside the `Ix` range (review-io constat 1) ─────
+//
+// `IndexType::from_usize` saturates: an id beyond the `Ix` range used to be
+// silently imported under a saturated id (e.g. 70000 -> 65535 with u16).
+// These tests pin the fail-closed behavior: `IdOutOfRange` instead.
+
+/// Node id beyond the `Ix` range is rejected, not saturated.
+#[test]
+fn node_link_json_node_id_out_of_ix_range_rejected() {
+    type G16 = Graph<Multitree, Node<u16>, (), u16>;
+    // u16 ids: 70000 > u16::MAX (65535) -> used to saturate to 65535 silently
+    let json = r#"{"nodes":[{"id":70000}],"links":[]}"#;
+    let err = G16::from_node_link_json(json, |id, label| Node::new(id, label)).unwrap_err();
+    assert!(
+        matches!(err, NodeLinkError::IdOutOfRange { file_id: 70000 }),
+        "expected IdOutOfRange, got {err:?}"
+    );
+
+    // i64 ids: 2^63 does not fit -> used to saturate to i64::MAX silently
+    let json = r#"{"nodes":[{"id":9223372036854775808}],"links":[]}"#;
+    let err = Graph::<Multitree>::from_node_link_json(json, node).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            NodeLinkError::IdOutOfRange {
+                file_id: 9223372036854775808
+            }
+        ),
+        "expected IdOutOfRange, got {err:?}"
+    );
+
+    // boundary: u16::MAX itself round-trips and stays accepted
+    let json = r#"{"nodes":[{"id":65535}],"links":[]}"#;
+    let g = G16::from_node_link_json(json, |id, label| Node::new(id, label))
+        .expect("boundary id u16::MAX is representable");
+    assert_eq!(g.all_ids(), vec![65535u16]);
+}
+
+/// Link endpoints beyond the `Ix` range are rejected too (source and target).
+#[test]
+fn node_link_json_link_endpoint_out_of_ix_range_rejected() {
+    type G16 = Graph<Multitree, Node<u16>, (), u16>;
+    let json = r#"{"nodes":[{"id":1}],"links":[{"source":1,"target":70000}]}"#;
+    let err = G16::from_node_link_json(json, |id, label| Node::new(id, label)).unwrap_err();
+    assert!(
+        matches!(err, NodeLinkError::IdOutOfRange { file_id: 70000 }),
+        "expected IdOutOfRange, got {err:?}"
+    );
+    let json = r#"{"nodes":[{"id":1},{"id":2}],"links":[{"source":70000,"target":1}]}"#;
+    let err = G16::from_node_link_json(json, |id, label| Node::new(id, label)).unwrap_err();
+    assert!(
+        matches!(err, NodeLinkError::IdOutOfRange { file_id: 70000 }),
+        "expected IdOutOfRange, got {err:?}"
+    );
+}
+
+/// The auto-dispatched reader checks file ids on its classification path too
+/// (ids are converted before `classify_structure`, not only in the builder).
+#[test]
+fn auto_json_id_out_of_range_rejected() {
+    let json = r#"{"nodes":[{"id":70000}],"links":[]}"#;
+    let err =
+        auto_from_node_link_json::<Node<u16>, (), u16>(json, |id, label| Node::new(id, label))
+            .unwrap_err();
+    assert!(
+        matches!(err, NodeLinkError::IdOutOfRange { file_id: 70000 }),
+        "expected IdOutOfRange, got {err:?}"
+    );
+    // also when the out-of-range id only appears on a link (cyclic input
+    // would take the witness branch without ever building a graph)
+    let json = r#"{"nodes":[{"id":1},{"id":2}],"links":[{"source":1,"target":2},{"source":2,"target":70000}]}"#;
+    let err =
+        auto_from_node_link_json::<Node<u16>, (), u16>(json, |id, label| Node::new(id, label))
+            .unwrap_err();
+    assert!(
+        matches!(err, NodeLinkError::IdOutOfRange { file_id: 70000 }),
+        "expected IdOutOfRange, got {err:?}"
+    );
 }

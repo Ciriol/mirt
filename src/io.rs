@@ -32,6 +32,14 @@ pub enum NodeLinkError<Ix: IndexType = i64> {
     /// The same node id appears twice in the `nodes` array.
     #[error("duplicate node id in node-link JSON: {0:?}")]
     DuplicateNode(Ix),
+    /// A node or link id written in the file does not fit in the graph's
+    /// `Ix` type (`IndexType::from_usize` would saturate it) — the import is
+    /// rejected instead of silently importing the id under a saturated value.
+    #[error("node-link JSON id {file_id} is out of range for the graph's index type")]
+    IdOutOfRange {
+        /// Id as written in the file.
+        file_id: usize,
+    },
     /// An imported link violates the graph's constraints or references an
     /// unknown endpoint — the import is rejected (fail-closed).
     #[error("imported link rejected: {0}")]
@@ -68,6 +76,19 @@ struct NodeLinkLink {
     target: usize,
 }
 
+/// Convert a file id to `Ix`, rejecting ids that do not survive the
+/// `from_usize`/`to_usize` round-trip: `from_usize` **saturates**, so beyond
+/// the `Ix` range the conversion would silently produce a different id
+/// (fail-closed instead: [`NodeLinkError::IdOutOfRange`]).
+#[cfg(feature = "node-link-json")]
+fn file_id_to_ix<Ix: IndexType>(file_id: usize) -> Result<Ix, NodeLinkError<Ix>> {
+    let ix = Ix::from_usize(file_id);
+    if ix.to_usize() != file_id {
+        return Err(NodeLinkError::IdOutOfRange { file_id });
+    }
+    Ok(ix)
+}
+
 #[cfg(feature = "node-link-json")]
 impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Reads a graph from node-link JSON (the format written by
@@ -75,8 +96,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// `node_link_data` exports: extra fields are ignored).
     ///
     /// Format: `{"nodes":[{"id":1,"label":"..."}],"links":[{"source":1,"target":2}]}`.
-    /// Node ids must be non-negative integers (they are converted with
-    /// [`IndexType::from_usize`]).
+    /// Node and link ids must be non-negative integers; each is converted
+    /// with [`IndexType::from_usize`], and an id that does not survive the
+    /// `from_usize`/`to_usize` round-trip (i.e. does not fit in `Ix`, since
+    /// `from_usize` saturates) is rejected with
+    /// [`NodeLinkError::IdOutOfRange`] instead of being silently imported
+    /// under a saturated id.
     ///
     /// **Payload construction is delegated to `make_payload`** (called with
     /// `(id, label)` for each node, `label` defaulting to `""`): the format
@@ -91,7 +116,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// links are declared by the `links` array only.
     ///
     /// **Fail-closed**: nodes are added in file order (duplicate ids are
-    /// rejected with [`NodeLinkError::DuplicateNode`]) and every link goes
+    /// rejected with [`NodeLinkError::DuplicateNode`], out-of-`Ix`-range ids
+    /// with [`NodeLinkError::IdOutOfRange`]) and every link goes
     /// through [`Graph::link_weighted`] with the default weight (`E:
     /// Default` — this format does not carry weights), so cycles, diamonds
     /// (under strict multitree constraints) and unknown endpoints are
@@ -112,7 +138,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let doc: NodeLinkDoc = serde_json::from_str(json)?;
         let mut g: Graph<C, N, E, Ix> = Graph::new();
         for node in &doc.nodes {
-            let id = Ix::from_usize(node.id);
+            let id = file_id_to_ix(node.id)?;
             if g.nodes().contains_key(&id) {
                 return Err(NodeLinkError::DuplicateNode(id));
             }
@@ -123,8 +149,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             g.add_node(payload);
         }
         for link in &doc.links {
-            let source = Ix::from_usize(link.source);
-            let target = Ix::from_usize(link.target);
+            let source = file_id_to_ix(link.source)?;
+            let target = file_id_to_ix(link.target)?;
             g.link_weighted(source, target, E::default())
                 .map_err(NodeLinkError::InvalidLink)?;
         }
@@ -154,6 +180,14 @@ pub enum GraphMlError<Ix: IndexType = i64> {
     /// The same node id appears twice in the document.
     #[error("duplicate node id in GraphML: {0:?}")]
     DuplicateNode(String),
+    /// The document declares more `<node>` elements than the graph's `Ix`
+    /// type can represent: sequential internal ids would saturate and
+    /// silently replace earlier nodes — the import is rejected (fail-closed).
+    #[error("GraphML declares {declared} nodes, more than the graph's index type can represent")]
+    IdSpaceExhausted {
+        /// Number of `<node>` elements declared in the document.
+        declared: usize,
+    },
     /// An `<edge>` references a node id never declared by a `<node>`.
     #[error("GraphML edge references undeclared node id: {0:?}")]
     UnknownEndpoint(String),
@@ -181,13 +215,32 @@ struct GraphMlDoc {
     edges: Vec<(String, String)>,
 }
 
+/// Convert a sequential internal index to `Ix`, rejecting indexes that do
+/// not survive the `from_usize`/`to_usize` round-trip: `from_usize`
+/// **saturates**, so beyond the `Ix` range the same id would be produced
+/// twice and `Graph::add_node` would silently replace the earlier node
+/// (fail-closed instead: [`GraphMlError::IdSpaceExhausted`]).
+#[cfg(feature = "graphml")]
+fn seq_index_to_ix<Ix: IndexType>(index: usize, declared: usize) -> Result<Ix, GraphMlError<Ix>> {
+    let ix = Ix::from_usize(index);
+    if ix.to_usize() != index {
+        return Err(GraphMlError::IdSpaceExhausted { declared });
+    }
+    Ok(ix)
+}
+
 /// Parse a GraphML document with quick-xml (event-based, no serde).
 ///
 /// Tolerant reading: unknown elements/attributes are ignored, element
 /// names are matched on their local name (namespace prefixes accepted),
 /// `<data key="label">` carries the node label (other keys ignored), and
 /// edges may appear before their nodes. Only `edgedefault="directed"`
-/// (or absent) is accepted.
+/// (whitespace-trimmed, checked on both `<graph>` and `<graph/>` forms; or
+/// absent) is accepted — `undirected` (any case) is rejected with
+/// [`GraphMlError::UndirectedGraph`], any other value with
+/// [`GraphMlError::Xml`]. `<node>` elements must not nest: a nested `<node>`
+/// is rejected with [`GraphMlError::Xml`] instead of silently dropping the
+/// outer node.
 #[cfg(feature = "graphml")]
 fn parse_graphml<Ix: IndexType>(xml: &str) -> Result<GraphMlDoc, GraphMlError<Ix>> {
     use quick_xml::events::Event;
@@ -242,17 +295,47 @@ fn parse_graphml<Ix: IndexType>(xml: &str) -> Result<GraphMlDoc, GraphMlError<Ix
         Ok(None)
     }
 
+    /// Reject any `edgedefault` other than `directed` (after trimming
+    /// whitespace): mirt graphs are directed, so a non-directed document
+    /// must not be imported by silently inventing an orientation. Called on
+    /// both `Start` and `Empty` `<graph>` events.
+    fn check_edgedefault<Ix: IndexType>(
+        e: &quick_xml::events::BytesStart,
+    ) -> Result<(), GraphMlError<Ix>> {
+        if let Some(default) = optional_attr(e, "edgedefault")? {
+            let trimmed = default.trim();
+            if trimmed != "directed" {
+                return Err(if trimmed.eq_ignore_ascii_case("undirected") {
+                    GraphMlError::UndirectedGraph
+                } else {
+                    GraphMlError::Xml(format!(
+                        "unsupported edgedefault {default:?}: only \"directed\" is accepted"
+                    ))
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Reject a nested `<node>`: the outer node being read would otherwise be
+    /// silently overwritten (and lost) when the inner one starts.
+    fn check_not_nested<Ix: IndexType>(
+        current_node: &Option<(String, String)>,
+    ) -> Result<(), GraphMlError<Ix>> {
+        if current_node.is_some() {
+            return Err(GraphMlError::Xml(
+                "nested <node> element: a <node> cannot contain another <node>".into(),
+            ));
+        }
+        Ok(())
+    }
+
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => match e.local_name().as_ref() {
-                "graph" => {
-                    if let Some(default) = optional_attr(&e, "edgedefault")?
-                        && default == "undirected"
-                    {
-                        return Err(GraphMlError::UndirectedGraph);
-                    }
-                }
+                "graph" => check_edgedefault(&e)?,
                 "node" => {
+                    check_not_nested(&current_node)?;
                     let id = required_attr(&e, "node", "id")?;
                     if !seen_ids.insert(id.clone()) {
                         return Err(GraphMlError::DuplicateNode(id));
@@ -273,7 +356,9 @@ fn parse_graphml<Ix: IndexType>(xml: &str) -> Result<GraphMlDoc, GraphMlError<Ix
                 _ => {}
             },
             Ok(Event::Empty(e)) => match e.local_name().as_ref() {
+                "graph" => check_edgedefault(&e)?,
                 "node" => {
+                    check_not_nested(&current_node)?;
                     let id = required_attr(&e, "node", "id")?;
                     if !seen_ids.insert(id.clone()) {
                         return Err(GraphMlError::DuplicateNode(id));
@@ -364,11 +449,20 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// and carry no pre-filled adjacency ([`GraphMlError::InvalidPayload`]
     /// otherwise): links are declared by the `<edge>` elements only.
     ///
-    /// Only **directed** graphs are accepted: a document declaring
-    /// `edgedefault="undirected"` is rejected with
-    /// [`GraphMlError::UndirectedGraph`] (fail-closed — mirt will not
-    /// silently invent an orientation). Edge weights are not carried by
-    /// this reading (`E::default()`), like the node-link JSON reader.
+    /// Only **directed** graphs are accepted: any `edgedefault` value other
+    /// than `"directed"` — whitespace-trimmed, checked on both the `<graph>`
+    /// and `<graph/>` forms — is rejected, `undirected` (any case) with
+    /// [`GraphMlError::UndirectedGraph`] and any other value with
+    /// [`GraphMlError::Xml`] (fail-closed — mirt will not silently invent an
+    /// orientation). Nested `<node>` elements are rejected with
+    /// [`GraphMlError::Xml`] as well (the outer node would otherwise be
+    /// silently lost). Edge weights are not carried by this reading
+    /// (`E::default()`), like the node-link JSON reader.
+    ///
+    /// Because internal ids are assigned sequentially (`0, 1, 2, …`), a
+    /// document declaring more nodes than `Ix` can represent is rejected
+    /// with [`GraphMlError::IdSpaceExhausted`] — beyond that point
+    /// `from_usize` would saturate and silently replace earlier nodes.
     ///
     /// **Fail-closed**: duplicate node ids, missing required attributes,
     /// edges referencing undeclared nodes, and every imported link going
@@ -392,7 +486,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // Borrowed keys: the document outlives the map, no per-node String clone.
         let mut id_map: std::collections::HashMap<&str, Ix> = std::collections::HashMap::new();
         for (index, (original_id, label)) in doc.nodes.iter().enumerate() {
-            let ix = Ix::from_usize(index);
+            // Round-trip check: guarantees `ix` is fresh (sequential ids that
+            // saturate would collide and `add_node` would silently replace).
+            let ix = seq_index_to_ix(index, doc.nodes.len())?;
             id_map.insert(original_id.as_str(), ix);
             let payload = make_payload(ix, original_id, label);
             crate::validation::check_fresh_payload(ix, &payload)
@@ -472,8 +568,9 @@ impl<N, E, Ix: IndexType> std::fmt::Debug for AutoImport<N, E, Ix> {
 ///
 /// The document is parsed twice (once for classification, once by the
 /// selected reader) — import-path cost, not a hot path. All the selected
-/// reader's guarantees apply (duplicate ids, fail-closed link validation,
-/// payload construction via `make_payload`).
+/// reader's guarantees apply (duplicate ids, out-of-`Ix`-range ids rejected
+/// with [`NodeLinkError::IdOutOfRange`] before classification, fail-closed
+/// link validation, payload construction via `make_payload`).
 ///
 /// Like the underlying reader, constraint validation is skipped under the
 /// `unchecked` feature — do not use that feature on untrusted input.
@@ -487,12 +584,22 @@ where
     E: Clone + Default,
 {
     let doc: NodeLinkDoc = serde_json::from_str(json)?;
-    let nodes: Vec<Ix> = doc.nodes.iter().map(|n| Ix::from_usize(n.id)).collect();
+    // File ids are range-checked before classification: a saturated id must
+    // not reach `classify_structure` (fail-closed, same as the readers).
+    let nodes: Vec<Ix> = doc
+        .nodes
+        .iter()
+        .map(|n| file_id_to_ix(n.id))
+        .collect::<Result<_, _>>()?;
     let links: Vec<(Ix, Ix)> = doc
         .links
         .iter()
-        .map(|l| (Ix::from_usize(l.source), Ix::from_usize(l.target)))
-        .collect();
+        .map(|l| -> Result<(Ix, Ix), NodeLinkError<Ix>> {
+            let source = file_id_to_ix(l.source)?;
+            let target = file_id_to_ix(l.target)?;
+            Ok((source, target))
+        })
+        .collect::<Result<Vec<_>, NodeLinkError<Ix>>>()?;
     match crate::model::classify_structure(&nodes, &links) {
         ConstraintClass::Cyclic { cycle } => Ok(AutoImport::Cyclic { cycle }),
         ConstraintClass::Multitree => Ok(AutoImport::Multitree(Graph::<
@@ -526,8 +633,9 @@ where
 ///
 /// The document is parsed twice (once for classification, once by the
 /// selected reader). All the selected reader's guarantees apply
-/// (fail-closed link validation, directed-only, payload construction via
-/// `make_payload`).
+/// (fail-closed link validation, directed-only, an id space larger than
+/// `Ix` rejected with [`GraphMlError::IdSpaceExhausted`] before
+/// classification, payload construction via `make_payload`).
 #[cfg(feature = "graphml")]
 pub fn auto_from_graphml<N, E, Ix: IndexType>(
     xml: &str,
@@ -543,7 +651,7 @@ where
     let mut id_map: std::collections::HashMap<String, Ix> = std::collections::HashMap::new();
     let mut nodes: Vec<Ix> = Vec::with_capacity(doc.nodes.len());
     for (original_id, _) in &doc.nodes {
-        let ix = Ix::from_usize(nodes.len());
+        let ix = seq_index_to_ix(nodes.len(), doc.nodes.len())?;
         id_map.insert(original_id.clone(), ix);
         nodes.push(ix);
     }
@@ -552,7 +660,7 @@ where
         let s_ix = match id_map.get(s) {
             Some(&ix) => ix,
             None => {
-                let ix = Ix::from_usize(nodes.len());
+                let ix = seq_index_to_ix(nodes.len(), doc.nodes.len())?;
                 nodes.push(ix);
                 id_map.insert(s.clone(), ix);
                 ix
@@ -561,7 +669,7 @@ where
         let t_ix = match id_map.get(t) {
             Some(&ix) => ix,
             None => {
-                let ix = Ix::from_usize(nodes.len());
+                let ix = seq_index_to_ix(nodes.len(), doc.nodes.len())?;
                 nodes.push(ix);
                 id_map.insert(t.clone(), ix);
                 ix
@@ -635,7 +743,10 @@ impl<N, E, Ix: IndexType> std::fmt::Debug for RoutedImport<N, E, Ix> {
 ///
 /// Requires both the `node-link-json` and `petgraph-compat` features.
 /// Duplicate node ids are rejected upfront ([`NodeLinkError::DuplicateNode`],
-/// same guarantee as the readers). In the petgraph branch, links referencing
+/// same guarantee as the readers), and file ids outside the `Ix` range are
+/// rejected with [`NodeLinkError::IdOutOfRange`] on every path — including
+/// the petgraph branch, where a saturated id would otherwise silently
+/// collide in the payloads. In the petgraph branch, links referencing
 /// undeclared endpoints are tolerated: the endpoint node is added on the fly
 /// with an empty label (petgraph accepts anything — this is the routing
 /// escape hatch, documented behavior).
@@ -649,20 +760,29 @@ where
     E: Clone + Default,
 {
     let doc: NodeLinkDoc = serde_json::from_str(json)?;
-    // Duplicate ids rejected upfront (same guarantee as the readers).
+    // Duplicate and out-of-`Ix`-range ids rejected upfront (same guarantee
+    // as the readers, on every path including the petgraph branch).
     let mut seen: std::collections::HashSet<Ix> = std::collections::HashSet::new();
     for n in &doc.nodes {
-        let id = Ix::from_usize(n.id);
+        let id = file_id_to_ix(n.id)?;
         if !seen.insert(id) {
             return Err(NodeLinkError::DuplicateNode(id));
         }
     }
-    let nodes: Vec<Ix> = doc.nodes.iter().map(|n| Ix::from_usize(n.id)).collect();
+    let nodes: Vec<Ix> = doc
+        .nodes
+        .iter()
+        .map(|n| file_id_to_ix(n.id))
+        .collect::<Result<_, _>>()?;
     let links: Vec<(Ix, Ix)> = doc
         .links
         .iter()
-        .map(|l| (Ix::from_usize(l.source), Ix::from_usize(l.target)))
-        .collect();
+        .map(|l| -> Result<(Ix, Ix), NodeLinkError<Ix>> {
+            let source = file_id_to_ix(l.source)?;
+            let target = file_id_to_ix(l.target)?;
+            Ok((source, target))
+        })
+        .collect::<Result<Vec<_>, NodeLinkError<Ix>>>()?;
     match crate::model::classify_structure(&nodes, &links) {
         ConstraintClass::Multitree => Ok(RoutedImport::Multitree(Graph::<
             crate::constraints::Multitree,
@@ -686,14 +806,14 @@ where
             let mut index: std::collections::HashMap<Ix, petgraph::graph::NodeIndex> =
                 std::collections::HashMap::new();
             for n in &doc.nodes {
-                let id = Ix::from_usize(n.id);
+                let id = file_id_to_ix(n.id)?;
                 let label = n.label.as_deref().unwrap_or("");
                 let ni = pg.add_node(make_payload(id, label));
                 index.insert(id, ni);
             }
             for l in &doc.links {
-                let s = Ix::from_usize(l.source);
-                let t = Ix::from_usize(l.target);
+                let s = file_id_to_ix(l.source)?;
+                let t = file_id_to_ix(l.target)?;
                 // Undeclared endpoints are added on the fly (documented
                 // routing behavior: petgraph accepts anything).
                 let ns = match index.get(&s) {
@@ -725,10 +845,12 @@ where
 ///
 /// Requires both the `graphml` and `petgraph-compat` features. Same
 /// guarantees as [`routed_from_node_link_json`] (duplicate ids rejected
-/// upfront with [`GraphMlError::DuplicateNode`]; undeclared endpoints added
-/// on the fly in the petgraph branch). Petgraph node indices are sequential
-/// in declaration order; the original string id is passed to
-/// `make_payload`.
+/// upfront with [`GraphMlError::DuplicateNode`]; a document declaring more
+/// nodes than `Ix` can represent rejected with
+/// [`GraphMlError::IdSpaceExhausted`] on every path, petgraph branch
+/// included; undeclared endpoints added on the fly in the petgraph
+/// branch). Petgraph node indices are sequential in declaration order; the
+/// original string id is passed to `make_payload`.
 #[cfg(all(feature = "graphml", feature = "petgraph-compat"))]
 pub fn routed_from_graphml<N, E, Ix: IndexType>(
     xml: &str,
@@ -751,7 +873,7 @@ where
     let mut id_map: std::collections::HashMap<String, Ix> = std::collections::HashMap::new();
     let mut nodes: Vec<Ix> = Vec::with_capacity(doc.nodes.len());
     for (original_id, _) in &doc.nodes {
-        let ix = Ix::from_usize(nodes.len());
+        let ix = seq_index_to_ix(nodes.len(), doc.nodes.len())?;
         id_map.insert(original_id.clone(), ix);
         nodes.push(ix);
     }
@@ -760,7 +882,7 @@ where
         let s_ix = match id_map.get(s) {
             Some(&ix) => ix,
             None => {
-                let ix = Ix::from_usize(nodes.len());
+                let ix = seq_index_to_ix(nodes.len(), doc.nodes.len())?;
                 nodes.push(ix);
                 id_map.insert(s.clone(), ix);
                 ix
@@ -769,7 +891,7 @@ where
         let t_ix = match id_map.get(t) {
             Some(&ix) => ix,
             None => {
-                let ix = Ix::from_usize(nodes.len());
+                let ix = seq_index_to_ix(nodes.len(), doc.nodes.len())?;
                 nodes.push(ix);
                 id_map.insert(t.clone(), ix);
                 ix
@@ -798,7 +920,7 @@ where
                 std::collections::HashMap::new();
             let mut next_ix = 0usize;
             for (original_id, label) in &doc.nodes {
-                let ix = Ix::from_usize(next_ix);
+                let ix = seq_index_to_ix(next_ix, doc.nodes.len())?;
                 next_ix += 1;
                 let ni = pg.add_node(make_payload(ix, original_id, label));
                 index.insert(original_id.clone(), ni);
@@ -807,7 +929,7 @@ where
                 let ns = match index.get(s) {
                     Some(&ni) => ni,
                     None => {
-                        let ix = Ix::from_usize(next_ix);
+                        let ix = seq_index_to_ix(next_ix, doc.nodes.len())?;
                         next_ix += 1;
                         let ni = pg.add_node(make_payload(ix, s, ""));
                         index.insert(s.clone(), ni);
@@ -817,7 +939,7 @@ where
                 let nt = match index.get(t) {
                     Some(&ni) => ni,
                     None => {
-                        let ix = Ix::from_usize(next_ix);
+                        let ix = seq_index_to_ix(next_ix, doc.nodes.len())?;
                         next_ix += 1;
                         let ni = pg.add_node(make_payload(ix, t, ""));
                         index.insert(t.clone(), ni);

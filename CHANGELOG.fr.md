@@ -340,6 +340,34 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   « ascending id » — préexistant, non modifié ici.
 
 ### Corrigé
+- *(io)* **Durcissement fail-closed des lecteurs dans `src/io.rs` (rapport
+  de revue review-io, 4 constats MAJEUR)** — plus aucune perte silencieuse
+  de données sur entrée hostile :
+  - les ids node-link JSON qui ne tiennent pas dans `Ix` sont rejetés avec
+    la nouvelle variante `NodeLinkError::IdOutOfRange { file_id }` (les deux
+    enums étant `#[non_exhaustive]`, ajout mineur rétrocompatible) au lieu
+    d'être importés silencieusement sous un id saturé par `from_usize` —
+    vérifié sur les ids de nœuds et les endpoints de liens, dans
+    `from_node_link_json` comme sur les chemins de classification de
+    `auto_from_node_link_json` / `routed_from_node_link_json` (branche
+    petgraph incluse) ;
+  - les documents GraphML déclarant plus de nœuds que `Ix` ne peut en
+    représenter sont rejetés avec la nouvelle variante
+    `GraphMlError::IdSpaceExhausted { declared }` au lieu de remplacer
+    silencieusement des nœuds une fois l'espace d'ids séquentiels saturé
+    (`add_node` remplace) — vérifié dans `from_graphml` et sur les chemins
+    classification/petgraph de `auto_from_graphml` / `routed_from_graphml` ;
+  - un `<node>` imbriqué est rejeté avec `GraphMlError::Xml` au lieu de
+    perdre silencieusement le nœud externe ;
+  - `edgedefault` est désormais vérifié sur les deux formes `<graph>` et
+    `<graph/>`, après trim des espaces, et toute valeur autre que
+    `"directed"` est rejetée (`undirected` quelle que soit la casse avec
+    `GraphMlError::UndirectedGraph`, les autres valeurs avec
+    `GraphMlError::Xml`) au lieu d'importer silencieusement un document
+    non orienté comme dirigé.
+  8 nouveaux tests d'intégration (`tests/io.rs`, `tests/graphml.rs`) ; le
+  groupe criterion `serialization` ne montre aucune régression sur les
+  lecteurs.
 - *(model)* **`topological_order` — tie-break aligné sur le contrat documenté
   + complexité pire cas corrigée** (pipeline batch perf, note 119) : la
   frontière de Kahn était re-triée (`sort_unstable()`) à chaque itération puis
