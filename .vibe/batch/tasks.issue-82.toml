@@ -1,0 +1,130 @@
+# Manifeste du kit batch multi-agents mirt — ISSUE #82
+# « clarity, readability, perhaps be less ambitious » (ouverte le 2026-12-29).
+#
+# 6 tâches en 4 lots, à lancer SÉQUENTIELLEMENT par le mainteneur (aucun run
+# automatique) :
+#   1. triage (readonly)          : vérifier les 5 points de l'issue sur origin/master
+#   2. lots write parallèles      : docs-readme-structure + docs-rustdoc-complexity
+#                                  + docs-en-parity (fichiers disjoints), puis
+#                                  feat-payload-node (seule tâche code)
+#   3. revue croisée (readonly)   : relire les worktrees des lots write avant MR
+#
+# Prévisualiser sans clé ni réseau :
+#   .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.issue-82.toml --dry-run --no-fetch
+# Lancer un sous-ensemble (clé API requise) :
+#   .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.issue-82.toml --only triage-issue-82
+#   .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.issue-82.toml \
+#     --only docs-readme-structure,docs-rustdoc-complexity,docs-en-parity --parallel 3
+#   .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.issue-82.toml --only feat-payload-node
+#   .vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.issue-82.toml --only review-issue-82-lots
+#
+# Les tâches mode=write travaillent dans un worktree dédié (branche
+# agent/batch-<id>) : les agents ne commitent ni ne pushent rien ; le mainteneur
+# relit BATCH_ROOT/worktrees/<id> et ouvre la MR. Budget indicatif total < 10 $.
+#
+# Limites de débit constatées le 2026-12-29 (headers x-ratelimit-* de l'org,
+# groupe 1 — spend 30 j < 100 $) :
+#   mistral-large-4-0 : 180 000 TPM, 18 req/min
+#   mistral-5-0-flash : 350 000 TPM, 41 req/min
+#   mistral-5-0-nano  : 410 000 TPM, 83 req/min
+# Au-delà de la limite : requêtes servies en priorité dégradée, 429 seulement si
+# le modèle est en charge (docs.mistral.ai/inference/rate-limits). Conséquence :
+# lancer les tâches large (triage, feat-payload-node, review) SÉPARÉMENT ou à
+# --parallel 2 max (un run lourd a déjà bursté ~295k TPM en smoke) ; les lots
+# nano/flash passent à --parallel 3 sans risque.
+
+[defaults]
+mode = "readonly"
+max_turns = 60
+time_limit = 2700
+max_price = 5.0
+
+# --- Lot A : triage vérifié de l'issue (lecture seule) -----------------------
+[[tasks]]
+id = "triage-issue-82"
+agent = "reviewer"
+model = "mistral-large-4-0"
+prompt = "prompts/triage-issue-82.md"
+mode = "readonly"
+max_turns = 30
+time_limit = 1200
+max_price = 1.0
+vars = { ISSUE = "https://github.com/Ciriol/mirt/issues/82", BASE = "origin/master (0c87d15)" }
+
+# --- Lot B : point 1, PayloadNode<T> (seule tâche code, MINOR) ---------------
+# v1 a produit un WIP substantiel (411 lignes, compile) mais a stoppé sur
+# turn_limit (rc=3) avant les vérifications finales. v2 reprend ce WIP.
+[[tasks]]
+id = "feat-payload-node"
+agent = "refactor"
+model = "mistral-large-4-0"
+prompt = "prompts/feat-payload-node.md"
+mode = "write"
+max_price = 5.0
+vars = { TARGET = "src/model.rs — trait NodeData (ligne ~140) et struct Node par défaut" }
+
+[[tasks]]
+id = "feat-payload-node-v2"
+agent = "refactor"
+model = "mistral-large-4-0"
+prompt = "prompts/feat-payload-node-v2.md"
+mode = "write"
+max_turns = 120
+time_limit = 3600
+max_price = 5.0
+vars = { TARGET = "src/model.rs — trait NodeData et struct Node", WIP_WORKTREE = "/home/lbonnier/.cache/mirt-batch-issue82-payload/worktrees/feat-payload-node" }
+
+# --- Lot C : points 2+3, structure README + migrations (docs) -----------------
+[[tasks]]
+id = "docs-readme-structure"
+agent = "docs"
+model = "mistral-5-0-nano"
+prompt = "prompts/docs-readme-structure.md"
+mode = "write"
+max_price = 2.0
+vars = { TARGET = "README.md + README.fr.md (migrations inline ~lignes 260-302, liste Features) et CHANGELOG.md / CHANGELOG.fr.md" }
+
+# --- Lot D : point 3 (complexité check_link) + point 5 (rustdoc lib.rs) -------
+[[tasks]]
+id = "docs-rustdoc-complexity"
+agent = "docs"
+model = "mistral-5-0-nano"
+prompt = "prompts/docs-rustdoc-complexity.md"
+mode = "write"
+max_price = 2.0
+vars = { TARGET = "src/constraints.rs (Constraints::check_link, impls Multitree/Dag/DateRooted<C>) et src/lib.rs (section petgraph-compat / try_undirected)" }
+
+# --- Lot E : point 4, parité anglaise de docs/ et du notebook Binder ---------
+[[tasks]]
+id = "docs-en-parity"
+agent = "docs"
+model = "mistral-5-0-flash"
+prompt = "prompts/docs-en-parity.md"
+mode = "write"
+max_price = 4.0
+vars = { TARGET = "docs/README.md, docs/guide-demarrage.md, docs/architecture.md (versions FR) + binder/exemples.ipynb + binder/README" }
+
+# --- Lot F : revue croisée des lots write avant MR (lecture seule) ------------
+[[tasks]]
+id = "review-issue-82-lots"
+agent = "reviewer"
+model = "mistral-large-4-0"
+prompt = "prompts/review-issue-82-lots.md"
+mode = "readonly"
+max_turns = 45
+time_limit = 2400
+max_price = 2.0
+vars = { LOTS = "feat-payload-node-v2 (WIP v1 conservé), docs-readme-structure, docs-rustdoc-complexity, docs-en-parity", WORKTREES = "~/.cache/mirt-batch-issue82-docs/worktrees/{docs-readme-structure,docs-rustdoc-complexity,docs-en-parity} ; ~/.cache/mirt-batch-issue82-payload-v2/worktrees/feat-payload-node-v2 (WIP v1 : ~/.cache/mirt-batch-issue82-payload/worktrees/feat-payload-node)" }
+
+# v2 : la v1 a stoppé sur turn_limit en rejouant les suites de tests complètes.
+# v2 reste sur la revue de diffs + vérifications ciblées rapides.
+[[tasks]]
+id = "review-issue-82-lots-v2"
+agent = "reviewer"
+model = "mistral-large-4-0"
+prompt = "prompts/review-issue-82-lots-v2.md"
+mode = "readonly"
+max_turns = 90
+time_limit = 3600
+max_price = 2.0
+vars = { LOTS = "feat-payload-node-v2 (WIP v1 conservé), docs-readme-structure, docs-rustdoc-complexity, docs-en-parity", WORKTREES = "~/.cache/mirt-batch-issue82-docs/worktrees/{docs-readme-structure,docs-rustdoc-complexity,docs-en-parity} ; ~/.cache/mirt-batch-issue82-payload-v2/worktrees/feat-payload-node-v2 (WIP v1 : ~/.cache/mirt-batch-issue82-payload/worktrees/feat-payload-node)" }

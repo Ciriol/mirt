@@ -182,6 +182,29 @@ Lots suggérés : tests de couverture/property-based, puis refactoring borné. E
 `write`, les profils et la config doivent déjà être commités pour être présents dans
 le worktree ; les modifications produites restent à relire dans une MR.
 
+## Manifeste dédié — issue #82
+
+`tasks.issue-82.toml` regroupe les 6 tâches du plan de résolution de l'issue #82
+(« clarity, readability, perhaps be less ambitious ») : triage readonly, 4 lots
+`write` (PayloadNode, structure README, rustdoc complexité/`try_undirected`,
+parité EN de `docs/` + Binder) et revue croisée readonly. Il se lance avec
+`--manifest` (lot 1 dans `tasks.toml` reste inchangé) :
+
+```bash
+# prévisualiser (hors ligne, sans clé)
+.vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.issue-82.toml --dry-run --no-fetch
+# exécuter par sous-ensembles, dans l'ordre : triage → lots docs (parallèles) → feature → revue
+.vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.issue-82.toml --only triage-issue-82
+.vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.issue-82.toml \
+  --only docs-readme-structure,docs-rustdoc-complexity,docs-en-parity --parallel 3
+.vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.issue-82.toml --only feat-payload-node
+.vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.issue-82.toml --only review-issue-82-lots
+```
+
+Les tâches `write` produisent des worktrees sur branches `agent/batch-<id>` dans
+`BATCH_ROOT/worktrees/<id>` : le mainteneur relit puis ouvre la MR (les agents ne
+commitent/pushent jamais).
+
 ## Hooks prek et CI
 
 `.pre-commit-config.yaml` est compatible **prek 0.6.2** et pre-commit :
