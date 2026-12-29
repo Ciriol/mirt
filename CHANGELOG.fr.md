@@ -198,6 +198,16 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   multi-arch. Tags et branches ne flottent plus : mettre à jour une action
   est désormais un bump de SHA délibéré (politique documentée dans
   l'en-tête de ci.yml).
+- *(ci)* **Path-filtering par job + concurrence (MR-7b)** — sur une PR,
+  les quatre jobs CI ne tournent que si des fichiers susceptibles
+  d'affecter le build ont changé (nouveau job `changes` avec
+  `dorny/paths-filter` épinglé par SHA) ; les push sur master exécutent
+  toujours la matrice complète, et un filtre en échec laisse les jobs
+  tourner (fail-closed). Filtrage au niveau job (`if:`) uniquement —
+  jamais de `paths-ignore` au niveau workflow tant que les quatre checks
+  sont requis par le ruleset « Main Protected » (un job skippé rend un
+  check « skipped », qui compte vert). `concurrency` cancel-in-progress
+  sur les PR dans ci + tooling.
 
 ### Corrigé
 - *(model)* **collision d'ids frais dans `meld` / `duplicate_subtree` —

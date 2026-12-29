@@ -12,6 +12,17 @@ on:
 permissions:
   contents: read
   id-token: write
+  # Requis par dorny/paths-filter (job `changes`) pour lister les fichiers
+  # modifiés d'une PR via l'API REST — lecture seule.
+  pull-requests: read
+
+# Concurrence (MR-7b) : une nouvelle poussée sur une PR annule le run
+# précédent (cancel-in-progress). Sur master, les runs se succèdent sans
+# annulation — on conserve la trace CI complète de chaque commit
+# d'intégration.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Features optionnelles exercées SANS `unchecked` (qui exclut par `cfg`
 # plusieurs suites d'intégration). Variable unique pour que tous les jobs
@@ -43,14 +54,60 @@ env:
 # binder-base.yml and tooling.yml; binder/Dockerfile.base pins its base
 # image by multi-arch digest.
 # ==========================================================================
+#
+# Path-filtering (MR-7b, 2026-12-29) : sur une PR, les 4 jobs ne tournent
+# que si des fichiers susceptibles d'affecter le build ont changé (job
+# `changes`, dorny/paths-filter épinglé par SHA). Push sur master : TOUJOURS
+# la matrice complète. Fail-closed : si le job `changes` échoue ou est
+# skippé, les jobs tournent quand même (voir les `if:`).
+# Piège : ne JAMAIS mettre `paths:`/`paths-ignore:` au niveau du workflow
+# tant que les 4 checks sont requis par le ruleset « Main Protected » — un
+# workflow non déclenché laisse les checks « Expected » → merge bloqué.
+# Le filtrage est au niveau job (`if:`) : un job skippé rend un check
+# « skipped », qui compte vert. Ne pas renommer les jobs (les checks
+# requis matchent les `name:`).
+# ==========================================================================
 
 jobs:
+  # ------------------------------------------------------------------
+  # Job 0: Path filter (PR uniquement)
+  # Sortie `ci` = 'true' si des fichiers susceptibles d'affecter le build
+  # ont changé. Pas de checkout sur les PR : l'API REST liste les fichiers.
+  # En cas d'échec, les jobs dépendants tournent quand même (fail-closed).
+  # ------------------------------------------------------------------
+  changes:
+    name: changes / path filter
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      ci: ${{ steps.filter.outputs.ci }}
+    steps:
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            ci:
+              - 'src/**'
+              - 'tests/**'
+              - 'examples/**'
+              - 'benches/**'
+              - 'Cargo.toml'
+              - 'deny.toml'
+              - '.github/workflows/**'
+              - '.cargo/**'
+              - 'rust-toolchain*'
   # ------------------------------------------------------------------
   # Job 1: Code quality
   # Checks formatting, lints, tests, and documentation.
   # ------------------------------------------------------------------
   test:
     name: fmt / clippy / test
+    needs: changes
+    # Fail-closed : push → toujours ; filtre en échec/skippé → on tourne ;
+    # filtre OK → on tourne ssi des fichiers build ont changé. La présence
+    # de cancelled() désactive le success() implicite (conditions ci-dessus
+    # évaluées même si `changes` a échoué).
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.changes.result != 'success' || needs.changes.outputs.ci == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -95,6 +152,8 @@ jobs:
   # ------------------------------------------------------------------
   checked-features:
     name: test / checked features
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.changes.result != 'success' || needs.changes.outputs.ci == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -132,6 +191,8 @@ jobs:
   # ------------------------------------------------------------------
   msrv:
     name: MSRV 1.89
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.changes.result != 'success' || needs.changes.outputs.ci == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -151,6 +212,8 @@ jobs:
   # ------------------------------------------------------------------
   quality:
     name: supply-chain / semver / coverage
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.changes.result != 'success' || needs.changes.outputs.ci == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

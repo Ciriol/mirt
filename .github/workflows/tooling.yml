@@ -7,6 +7,13 @@ on:
 permissions:
   contents: read
 
+# Concurrence (MR-7b) : annule le run précédent d'une PR lors d'une
+# nouvelle poussée. Pas de path-filtering ici : le scan de secrets doit
+# toujours tourner, et le job batch-kit est rapide (~10 s).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   secrets-scan:
     name: secrets / betterleaks (historique git complet)
