@@ -205,6 +205,20 @@ Les tâches `write` produisent des worktrees sur branches `agent/batch-<id>` dan
 `BATCH_ROOT/worktrees/<id>` : le mainteneur relit puis ouvre la MR (les agents ne
 commitent/pushent jamais).
 
+## Manifeste dédié — cas d'usage réels (2026-12-29)
+
+`tasks.usecases.toml` : deux exemples bout-en-bout (`ex-ga-lineage`,
+`ex-loop-export`, lancés en `--parallel 2`), une tâche docs
+(`docs-domaines-usecases`, après les exemples) et une revue croisée
+(`review-usecases-lots`, en dernier) :
+
+```bash
+.vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.usecases.toml --dry-run --no-fetch
+.vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.usecases.toml --only ex-ga-lineage,ex-loop-export --parallel 2
+.vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.usecases.toml --only docs-domaines-usecases
+.vibe/batch/run-batch.sh --manifest .vibe/batch/tasks.usecases.toml --only review-usecases-lots
+```
+
 ## Hooks prek et CI
 
 `.pre-commit-config.yaml` est compatible **prek 0.6.2** et pre-commit :
