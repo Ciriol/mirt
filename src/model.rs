@@ -4725,6 +4725,35 @@ mod lot_c_tests {
         assert!(xml.contains("<edge source=\"1\" target=\"2\"/>"));
     }
 
+    /// Direct coverage of every escaping arm of the `fmt::Write` adapters used
+    /// by `to_graphml` / `to_node_link_json` (the GraphML export only feeds
+    /// integer ids to `XmlAttrEsc`, so its special-char arms are not
+    /// reachable through the public API — `IndexType` is not sealed, a custom
+    /// `Display` could emit them).
+    #[test]
+    fn escape_adapters_cover_all_arms() {
+        use std::fmt::Write as _;
+
+        let mut s = String::new();
+        write!(XmlContentEsc(&mut s), "a&b<c>d\"e").unwrap();
+        assert_eq!(s, "a&amp;b&lt;c&gt;d\"e");
+
+        let mut s = String::new();
+        write!(XmlAttrEsc(&mut s), "a&b<c>d\"e").unwrap();
+        assert_eq!(s, "a&amp;b&lt;c&gt;d&quot;e");
+
+        let mut s = String::new();
+        write!(
+            JsonStrEsc(&mut s),
+            "q\" bs\\ nl\n cr\r tab\t u01\u{1} u1f\u{1f} end"
+        )
+        .unwrap();
+        assert_eq!(
+            s,
+            "q\\\" bs\\\\ nl\\n cr\\r tab\\t u01\\u0001 u1f\\u001f end"
+        );
+    }
+
     /// Alert #6: on a general DAG, a transitive edge must be dropped while
     /// essential edges are kept (reachability-based reduction).
     #[test]
