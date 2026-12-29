@@ -1369,49 +1369,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         if self.get(id).is_none() {
             return 0;
         }
-        let mut depth: HashMap<Ix, usize> = HashMap::new();
-        // The indeg map itself carries the traversal state (see
-        // `topological_order`): a node is removed when queued, so each node
-        // is processed at most once and the loop always terminates.
-        let mut indeg: HashMap<Ix, usize> = HashMap::new();
-        for &n in self.nodes.keys() {
-            indeg.insert(n, self.get(n).map(|x| x.parents().len()).unwrap_or(0));
-        }
-        let mut queue: VecDeque<Ix> = indeg
-            .iter()
-            .filter(|(_, d)| **d == 0)
-            .map(|(&n, _)| n)
-            .collect();
-        for &n in &queue {
-            indeg.remove(&n);
-        }
-        while let Some(n) = queue.pop_front() {
-            let d = depth.get(&n).copied().unwrap_or(0);
-            if let Some(node) = self.get(n) {
-                for &c in node.children() {
-                    let nd = d + 1;
-                    depth
-                        .entry(c)
-                        .and_modify(|e| *e = (*e).max(nd))
-                        .or_insert(nd);
-                    // None: already queued or processed — never re-queued
-                    let ready = match indeg.get_mut(&c) {
-                        Some(e) => {
-                            // saturating: an incoherent graph may list more
-                            // child-edges than parent backlinks — never underflow
-                            *e = e.saturating_sub(1);
-                            *e == 0
-                        }
-                        None => false,
-                    };
-                    if ready {
-                        indeg.remove(&c);
-                        queue.push_back(c);
-                    }
-                }
-            }
-        }
-        depth.get(&id).copied().unwrap_or(0)
+        // MR-6b (note 119 G1): the Kahn longest-path loop is mutualized into
+        // `depth_map` (src/traversal.rs), shared with
+        // `topological_generations`; lookup unchanged.
+        self.depth_map().get(&id).copied().unwrap_or(0)
     }
 
     /// Height of `id`: length of the longest directed path from `id` down to a
@@ -1641,10 +1602,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // 0), so each node is queued at most once and the loop always
         // terminates — no separate `done` set is needed. Nodes still in
         // the map at the end are exactly the cycle nodes Kahn cannot emit.
-        let mut indeg: HashMap<Ix, usize> = HashMap::new();
-        for &n in self.nodes.keys() {
-            indeg.insert(n, self.get(n).map(|x| x.parents().len()).unwrap_or(0));
-        }
+        // MR-6b (note 119 G1): construction mutualized into `indeg_map`
+        // (src/traversal.rs); emission loop unchanged.
+        let mut indeg: HashMap<Ix, usize> = self.indeg_map();
         let mut queue: Vec<Ix> = indeg
             .iter()
             .filter(|(_, d)| **d == 0)
@@ -1712,7 +1672,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         limit: usize,
     ) -> Result<Vec<Vec<Ix>>, TopologicalSortsError> {
         // in-degree over existing parents only (dangling parents ignored —
-        // best effort on incoherent graphs)
+        // best effort on incoherent graphs). MR-6b (note 119 G1): kept
+        // inline — this variant deliberately differs from `indeg_map`
+        // (which counts all parent backlinks).
         let mut indeg: HashMap<Ix, usize> = HashMap::new();
         let mut available: std::collections::BTreeSet<Ix> = std::collections::BTreeSet::new();
         for &v in self.nodes.keys() {
@@ -1802,46 +1764,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// algorithms. O(V + E).
     #[must_use]
     pub fn topological_generations(&self) -> Vec<Vec<Ix>> {
-        let mut depth: HashMap<Ix, usize> = HashMap::new();
-        // The indeg map itself carries the traversal state (see
-        // `topological_order`): a node is removed when queued, so each node
-        // is processed at most once and the loop always terminates.
-        let mut indeg: HashMap<Ix, usize> = HashMap::new();
-        for &n in self.nodes.keys() {
-            indeg.insert(n, self.get(n).map(|x| x.parents().len()).unwrap_or(0));
-        }
-        let mut queue: VecDeque<Ix> = indeg
-            .iter()
-            .filter(|(_, d)| **d == 0)
-            .map(|(&n, _)| n)
-            .collect();
-        for &n in &queue {
-            indeg.remove(&n);
-        }
-        while let Some(n) = queue.pop_front() {
-            let d = depth.get(&n).copied().unwrap_or(0);
-            if let Some(node) = self.get(n) {
-                for &c in node.children() {
-                    let nd = d + 1;
-                    depth
-                        .entry(c)
-                        .and_modify(|e| *e = (*e).max(nd))
-                        .or_insert(nd);
-                    // None: already queued or processed — never re-queued
-                    let ready = match indeg.get_mut(&c) {
-                        Some(e) => {
-                            *e = e.saturating_sub(1);
-                            *e == 0
-                        }
-                        None => false,
-                    };
-                    if ready {
-                        indeg.remove(&c);
-                        queue.push_back(c);
-                    }
-                }
-            }
-        }
+        // MR-6b (note 119 G1): Kahn longest-path loop mutualized into
+        // `depth_map` (src/traversal.rs), shared with `depth`; the grouping
+        // below is unchanged.
+        let depth: HashMap<Ix, usize> = self.depth_map();
         // Group by depth, sort each generation by ascending id. Only real
         // nodes are grouped: a dangling child id can receive a depth entry
         // above but must not appear in the output.
@@ -1883,10 +1809,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // The indeg map itself carries the traversal state (see
         // `topological_order`): a node is removed when queued, so each node
         // is emitted at most once and the loop always terminates.
-        let mut indeg: HashMap<Ix, usize> = HashMap::new();
-        for &n in self.nodes.keys() {
-            indeg.insert(n, self.get(n).map(|x| x.parents().len()).unwrap_or(0));
-        }
+        // MR-6b (note 119 G1): construction mutualized into `indeg_map`
+        // (src/traversal.rs); heap emission loop unchanged.
+        let mut indeg: HashMap<Ix, usize> = self.indeg_map();
         // Binary heap of (key, id) for available nodes — smallest key first
         let mut heap: std::collections::BinaryHeap<(std::cmp::Reverse<K>, Ix)> =
             std::collections::BinaryHeap::new();
@@ -3446,6 +3371,9 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
 
         // Kahn leaves-first over the ancestor subgraph: a node is ready once
         // all its children that are themselves ancestors have been processed.
+        // MR-6b (note 119 G1): kept inline — reverse direction, ancestor-
+        // subgraph restriction and `done`-set state differ from
+        // `indeg_map`/`depth_map`.
         let mut child_count: HashMap<Ix, usize> = HashMap::new();
         for &a in &ancestors {
             // get(), not indexing: ancestor_ids can return dangling parent
