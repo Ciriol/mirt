@@ -583,6 +583,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Regression probes: `tests/p0_date_rng.rs` (distinct even/odd pairs,
   same-seed determinism, zero-alias contract, boundary-seed validity)
   plus unit tests on the generator states in `src/random.rs`.
+- *(shortest-path)* **Two wrong-result fixes in `src/shortest_path.rs` (review
+  2026-12-29, lot 20, constats P2)**, each reproduced by a failing test before
+  the fix and pinned green after (`tests/shortest_path.rs`, new file):
+  - **P2-1 — `astar` could return a suboptimal path with an admissible
+    heuristic that is negative away from the goal.** The heap key was
+    `Reverse(cost.to_bits())`, which reverses the order on negative `f64`, so
+    entries with `f = g + h < 0` were popped after larger positive `f`
+    (repro: `dist[goal] = 10.0` instead of `2.0`). `key()` now maps `f64` to
+    `u64` monotonically over the whole range (same mapping as
+    `f64::total_cmp`), so optimality holds for every admissible `h`, negative
+    included. No API change; rustdoc updated.
+  - **P2-2 — the `dag_longest_path*` family relaxed non-finite costs.** Unlike
+    `dijkstra`/`astar` (which skip them), the three DAG variants accepted any
+    cost: a missing weight rendered `+inf` by the documented closure produced
+    an infinite « longest path » (`Some((path, inf))`), and `NaN` won the
+    maximum. All three variants now skip non-finite costs (NaN included) —
+    fail-closed, consistent with `dijkstra`/`astar` and with
+    `dag_longest_path_weighted` on a weightless link. Probe D1c
+    (`tests/p0_determinism.rs`) updated to pin the new deterministic result
+    (`Some(0.0)` instead of `Some(NaN)`).
+  Perf impact measured with the new criterion group `algos`
+  (`benches/bench.rs`, n=1000 seed 42, alternating pre/post rounds pinned to
+  one core): no regression beyond noise — dijkstra/astar ≈ 0 %,
+  `dag_longest_path` between -5.6 % and +4.5 % depending on the round, within
+  the < 5 % criterion.
 
 ### Documentation
 - *(model)* **Corrected the "unique path ⇒ unique LCA" claims** (plan note

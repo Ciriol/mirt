@@ -101,7 +101,10 @@ fn probe_d1b_longest_path_weighted_tie_witness_deterministic() {
 /// D1c — `dag_longest_path_length` avec coût **NaN** : la relaxation insère
 /// NaN (`dist.get(v)` absent → `better = true`), puis le fold pré-fix avec
 /// `>=` est faux des deux côtés avec NaN → le max dépend de l'ordre
-/// d'itération. Post-fix : `total_cmp` (ordre total) → NaN gagne toujours.
+/// d'itération. Fix MR-5 : `total_cmp` (ordre total). Fix lot 20 constat P2-2 :
+/// les coûts non finis (NaN inclus) sont désormais **ignorés** (fail-closed,
+/// comme `dijkstra`/`astar`) — la relaxation ne retient que l'entrée du
+/// départ, le résultat est `Some(0.0)`, déterministe sur les 30 runs.
 #[test]
 fn probe_d1c_longest_path_length_nan_deterministic() {
     let mut seen: Vec<u64> = Vec::new();
@@ -117,8 +120,8 @@ fn probe_d1c_longest_path_length_nan_deterministic() {
     );
     assert_eq!(
         seen[0],
-        f64::NAN.to_bits(),
-        "PROBE D1c: post-fix NaN gagne toujours (total_cmp)"
+        0.0f64.to_bits(),
+        "PROBE D1c: coûts non finis ignorés (fail-closed, P2-2) → Some(0.0) déterministe"
     );
 }
 
