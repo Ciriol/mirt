@@ -54,33 +54,32 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     }
 
     /// Shannon entropy (bits) of the **in-degree** histogram: high when
-    /// incoming references are concentrated on few hub nodes.
+    /// incoming references are concentrated on few hub nodes. The in-degree
+    /// of a node is its number of **existing** parents (dangling parent ids
+    /// are ignored, fail-closed — see the F3 probe in
+    /// `tests/p0_algo_panics.rs`); nodes with no existing parent count toward
+    /// the degree-0 bucket.
+    ///
+    /// Note (MAJOR fix 2026-12-29): the histogram is built directly from each
+    /// node's parent count. The previous implementation accumulated a map
+    /// `parent → number of nodes listing it as parent`, which is the parent's
+    /// **out**-degree — it computed the out-degree entropy (1.5 bit instead of
+    /// 0.811278 bit on the asymmetric fixture `1→2, 1→3, 2→4`; oracle test:
+    /// `probe_in_degree_entropy_asymmetric_oracle`).
     #[must_use]
     pub fn in_degree_entropy(&self) -> f64 {
-        let mut indeg: HashMap<Ix, usize> = HashMap::new();
-        for n in self.nodes().values() {
-            for &p in n.parents() {
-                // Fail-closed (MR-2, backlog note 119 F3) : ne compter que les
-                // parents qui sont eux-mêmes des nœuds. Un id parent pendant
-                // (constructible via les mutators publics NodeData::add_parent
-                // + Graph::get_mut) ne doit ni fausser l'histogramme ni faire
-                // underflower `nodes().len() - indeg.len()` plus bas (panic en
-                // debug, résultat faux en release).
-                if self.nodes().contains_key(&p) {
-                    *indeg.entry(p).or_insert(0) += 1;
-                }
-            }
-        }
         let mut hist: HashMap<usize, usize> = HashMap::new();
-        for &d in indeg.values() {
-            *hist.entry(d).or_insert(0) += 1;
-        }
-        // nodes with in-degree 0 also count toward the histogram.
-        // `indeg` ne contient que des nœuds (filtre ci-dessus) → la
-        // soustraction ne peut pas underflower.
-        let zeros = self.nodes().len() - indeg.len();
-        if zeros > 0 {
-            *hist.entry(0).or_insert(0) += zeros;
+        for n in self.nodes().values() {
+            // Fail-closed (MR-2, backlog note 119 F3) : ne compter que les
+            // parents qui sont eux-mêmes des nœuds. Un id parent pendant
+            // (constructible via les mutators publics NodeData::add_parent
+            // + Graph::get_mut) est ignoré et ne fausse pas l'histogramme.
+            let indeg = n
+                .parents()
+                .iter()
+                .filter(|p| self.nodes().contains_key(p))
+                .count();
+            *hist.entry(indeg).or_insert(0) += 1;
         }
         shannon(&hist)
     }

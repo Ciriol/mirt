@@ -856,6 +856,23 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   `!has_diamond()`) dans `tests/lca_multi_root.rs`. Note : le cas
   incomparable paie désormais le coût de l'API plurielle (ancêtres communs +
   filtre de minimalité) pour la correction.
+- *(entropy)* **`in_degree_entropy` calculait l'entropie des degrés SORTANTS
+  (MAJEUR)** — la boucle accumulait une map `parent → nombre de nœuds le
+  référençant comme parent`, c'est-à-dire le degré sortant du parent, pas le
+  degré entrant du nœud. Sur le graphe asymétrique valide `1→2, 1→3, 2→4`
+  elle renvoyait 1.5 bit (histogramme sortant {0:2, 1:1, 2:1}) au lieu de
+  la vraie entropie entrante 0.811278 bit (degrés entrants [0,1,1,1],
+  histogramme {0:1, 1:3}) ; la variante normalisée donnait 0.75 au lieu de
+  0.405639. L'histogramme est désormais construit directement depuis le
+  nombre de parents **existants** de chaque nœud (parents pendants toujours
+  ignorés, fail-closed ; la soustraction `nodes().len() - indeg.len()`
+  disparaît). Le probe qui verrouillait la valeur boguée
+  (`probe_in_degree_entropy_coherent_graph_preserved`, attendant 1.5) est
+  remplacé par un oracle indépendant
+  (`probe_in_degree_entropy_asymmetric_oracle`) qui épingle
+  0.8112781244591328 depuis une liste de degrés entrants écrite à la main.
+  Les tests unitaire étoile/chaîne sont symétriques et ne distinguaient pas
+  degrés entrants/sortants — ils passent toujours.
 
 ### Documentation
 - *(model)* **Correction des affirmations « chemin unique ⇒ LCA unique »**
