@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- *(branding)* Original visual identity: vector and reverse logos, a seven-color
+  CSS palette, the Miri mascot, bilingual usage guides, and a 1280×640 GitHub
+  social card. Self-contained assets are covered by portability and WCAG
+  contrast tests.
 - *(tests)* **Anti-drift probe: agreement of the two deliberately distinct
   diamond detectors (note vault 125)** — new test module
   `lot_diamond_agree_tests` (`src/model.rs`, pure test additions) pins the

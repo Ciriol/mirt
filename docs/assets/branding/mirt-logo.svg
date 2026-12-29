@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="160" viewBox="0 0 720 160" role="img" aria-labelledby="title desc">
+  <title id="title">mirt-core</title>
+  <desc id="desc">Logo mirt-core : un multitree à deux racines et le nom dessiné en courbes vectorielles.</desc>
+  <g transform="translate(16 8)">
+    <g fill="none" stroke="#16324F" stroke-width="6" stroke-linecap="round">
+      <path d="M32 34V49M96 34V49M38 65L57 81M90 65L71 81M57 99L45 113M71 99L83 113"/>
+    </g>
+    <g stroke="#16324F" stroke-width="3">
+      <circle cx="32" cy="24" r="10" fill="#F2B134"/>
+      <circle cx="96" cy="24" r="10" fill="#F2B134"/>
+      <circle cx="32" cy="58" r="9" fill="#0F766E"/>
+      <circle cx="96" cy="58" r="9" fill="#0F766E"/>
+      <circle cx="64" cy="90" r="12" fill="#16324F"/>
+      <circle cx="64" cy="90" r="4" fill="#DDF4EC" stroke="none"/>
+      <circle cx="40" cy="122" r="9" fill="#0F766E"/>
+      <circle cx="88" cy="122" r="9" fill="#0F766E"/>
+    </g>
+  </g>
+  <g fill="none" stroke="#16324F" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M170 112V58M170 74C170 50 205 50 205 74V112M205 74C205 50 240 50 240 74V112"/>
+    <path d="M265 62V112M290 112V58M290 78C290 54 320 50 338 64"/>
+    <path d="M365 34V96C365 112 382 116 394 104M342 60H390"/>
+  </g>
+  <circle cx="265" cy="38" r="7" fill="#F2B134"/>
+  <g fill="none" stroke="#0F766E" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M414 82H434"/>
+    <path d="M498 66C488 50 454 52 454 85C454 118 488 120 500 102"/>
+    <rect x="515" y="55" width="44" height="54" rx="22"/>
+    <path d="M585 109V55H607C632 55 632 82 607 82H585M607 82L630 109"/>
+    <path d="M675 55H645V109H675M645 82H668"/>
+  </g>
+</svg>
