@@ -35,11 +35,11 @@ would create a cycle, a diamond, a self-loop, or already exists.
 | `DateRooted<C>` (v0.5.0, opt-in) | + a "date" node cannot receive a parent | grit-rs rule: `Graph<DateRooted<Multitree>>` |
 
 ```rust
-use mirt_core::constraints::{Dag, DateRooted};
+use mirt_core::constraints::{Dag, DateRooted, Multitree};
 use mirt_core::model::Graph;
 
 let mut dag: Graph<Dag> = Graph::new();                 // diamonds allowed
-let mut dated: Graph<DateRooted> = Graph::new();        // rooted date nodes
+let mut dated: Graph<DateRooted<Multitree>> = Graph::new();  // rooted date nodes
 ```
 
 Under `Dag`, the singular LCA no longer exists: use
