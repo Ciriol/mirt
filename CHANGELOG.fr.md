@@ -923,6 +923,27 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   node-link JSON + 3 GraphML, tous en échec sur le code pré-fix) plus des
   contrôles épinglant l'escape hatch conservé (1 nouveau contrôle GraphML ;
   le contrôle JSON préexistait).
+- *(centrality)* **Les centralités sur graphes incohérents comptaient les
+  ids pendants malgré le contrat documenté « ignorés » (MAJEUR, préexistant
+  à P6)** — le helper partagé `bfs_distances` conserve délibérément les ids
+  pendants dans sa map de distances (contrat propre épinglé, utilisé par
+  `descendant_ids`/`ancestor_ids`), mais `ancestor_distances` le réutilisait
+  sans filtrer et `accumulate_from` (Brandes) laissait les enfants pendants
+  entrer dans `dist`/`sigma`/`preds`. Mesures pré-fix : sur 1→2 avec un
+  parent fictif 99 sur 2, `harmonic_centrality(2) = 2.0` et
+  `closeness_centrality(2) = 2.0` au lieu de 1.0 (au-delà de la borne
+  Wasserman–Faust) ; sur 1→2→3 avec un enfant pendant 99 sur 2,
+  `betweenness_centrality(2) = 2.0` au lieu de 1.0 (crédit de cible
+  fantôme). Fix : `ancestor_distances` filtre la map sur les nœuds
+  existants, et `accumulate_from` ignore les enfants pendants dès la
+  découverte — `bfs_distances` lui-même est inchangé (son contrat
+d'inclusion reste épinglé). `degree_centrality*` filtrait déjà et n'est pas
+  touché. Changement de comportement sur entrée incohérente uniquement :
+  graphes cohérents bit-identiques. Tests : `tests/centrality_dangling.rs`
+  (6 tests écrits en phase-0 contre le code non corrigé — 5 échouaient avec
+  exactement les valeurs ci-dessus), dont l'oracle invariant « ajouter des
+  ids pendants ne doit changer aucune centralité » sur DAGs aléatoires
+  seedés.
 
 ### Documentation
 - *(model)* **Correction des affirmations « chemin unique ⇒ LCA unique »**

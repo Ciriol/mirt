@@ -848,6 +848,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a petgraph graph. Tests: 8 rejection cases (5 node-link JSON + 3 GraphML,
   all fail on the pre-fix code) plus controls pinning the kept escape hatch
   (1 new GraphML control; the JSON control pre-existed).
+- *(centrality)* **Centralities on incoherent graphs counted dangling ids
+  despite the documented "skipped" contract (MAJOR, pre-existing to P6)** —
+  the shared `bfs_distances` helper deliberately keeps dangling ids in its
+  distance map (its own pinned contract, relied on by
+  `descendant_ids`/`ancestor_ids`), but `ancestor_distances` reused it
+  without filtering and Brandes' `accumulate_from` let dangling children
+  into `dist`/`sigma`/`preds`. Measured pre-fix: on 1→2 with a fictitious
+  parent 99 on 2, `harmonic_centrality(2) = 2.0` and
+  `closeness_centrality(2) = 2.0` instead of 1.0 (beyond the
+  Wasserman–Faust bound); on 1→2→3 with a dangling child 99 on 2,
+  `betweenness_centrality(2) = 2.0` instead of 1.0 (phantom target credit).
+  Fix: `ancestor_distances` filters the map to existing nodes, and
+  `accumulate_from` skips dangling children at discovery — `bfs_distances`
+  itself is unchanged (its inclusion contract stays pinned).
+  `degree_centrality*` already filtered and is untouched. Behavior change on
+  incoherent input only: coherent graphs are bit-identical. Tests:
+  `tests/centrality_dangling.rs` (6 tests written phase-0 against the
+  unfixed code — 5 failed with exactly the values above), including the
+  invariant oracle « adding dangling ids must not change any centrality »
+  on seeded random DAGs.
 
 ### Documentation
 - *(model)* **Corrected the "unique path ⇒ unique LCA" claims** (plan note
