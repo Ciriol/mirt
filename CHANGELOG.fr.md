@@ -812,6 +812,12 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   même session à ±2 % près sur les 5 benches `validate_new_link` — la
   garde O(1) est perf-neutre (les deltas inter-sessions de +5-12 % étaient
   de la dérive machine).
+- *(validation)* **Le témoin `DanglingLink` d'un parent pendant est désormais
+  dans le sens du lien** (`from = p`, `to = id`, lien parent→nœud), cohérent
+  avec `DuplicateLink`/`AsymmetricLink` — il était inversé (`from = id`,
+  `to = p`) dans les boucles parents de `validate_structure` et
+  `first_dropped_by_compact_ids`. Les références enfants étaient déjà correctes.
+  Épinglé par `dangling_parent_witness_is_in_link_direction` (MINEUR lot 20).
 
 ### Documentation
 - *(model)* **Correction des affirmations « chemin unique ⇒ LCA unique »**
@@ -834,6 +840,12 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   déconnectée classifie `Multitree` via `Graph::classify_constraints` et
   `classify_raw_structure`, et route vers la branche `Multitree` de
   `auto_from_node_link_json`.
+- *(random, validation)* les 4 générateurs publics (`try_random_multitree`,
+  `random_multitree`, `try_random_dag`, `random_dag`) documentent désormais
+  l'effet de la feature `unchecked` (le résultat multitree peut alors contenir
+  des diamants ; le DAG reste acyclique par construction). La doc de l'enum
+  `ValidationError` est allégée et documente `#[non_exhaustive]` et les témoins
+  dans le sens du lien (MINEURs lot 20).
 
 ## [0.17.0] — 2026-12-25
 
