@@ -88,8 +88,6 @@ La documentation utilisateur complète (en français) est dans [`docs/`](docs/) 
 contraintes](docs/architecture.md), [catalogue des algorithmes](docs/algorithmes.md),
 [exemples](docs/exemples.md), [feuille de route](docs/roadmap.md).
 Bibliographie scientifique : [docs/references.md](docs/references.md).
-Workflow batch personnel : [rejouer sur une nouvelle machine](docs/rejouer-batch.md)
-— prérequis, `doctor` sans appel API et smoke réel payant.
 Wiki bilingue : https://github.com/Ciriol/mirt/wiki
 
 ## Références
@@ -257,15 +255,31 @@ Quand choisir l'un ou l'autre :
 |---|---|---|
 | Invariants structurels | appliqués **à l'insertion** (`link()` renvoie `Err` sur cycle/diamant/…) | aucun — graphe libre, invariants vérifiés à la demande par les algorithmes |
 | Jeux de contraintes | modulaires : `Multitree` (strict), `Dag`, combinateurs comme `DateRooted<C>` | — (un seul type de graphe) |
-| Payload de nœud | générique `N: NodeData` (adjacence portée par le payload) | `N` générique aussi |
+| Payload de nœud | générique `N: NodeData` (wrapper intégré `PayloadNode<T>` ou struct perso) | `N` générique aussi |
 | Algorithmes intégrés | LCA / LCA pluriel, dominateurs, Dijkstra/A*, hashs canoniques, meld, génération aléatoire, diff/duplication de sous-arbres | catalogue d'algorithmes plus vaste (flot max, couplages, SCC, …) |
 | Pont écosystème | `petgraph-compat` : traits `visit` supportés + conversions/projections possédées avec `IdMap` | natif, mature |
 | Usage typique | structures hiérarchiques à contraintes fortes, arbres temporels (généalogie, phylogénie, chronologies) | graphes d'usage général |
 
 ## Payloads génériques, poids, petgraph (v0.4.0)
 
-Branchez votre propre payload de nœud en implémentant `NodeData` ; les poids
+Cas courant : aucun impl `NodeData` à écrire, `PayloadNode<T>` stocke en
+interne l'id, votre payload et les listes d'adjacence, donc
+`Graph<Multitree, PayloadNode<MonData>, f64>` fonctionne directement. Les poids
 vivent sur les liens (`link_weighted`) et alimentent `dijkstra`/`astar` :
+
+```rust
+use mirt_core::model::{Graph, PayloadNode};
+use mirt_core::Multitree;
+
+let mut g: Graph<Multitree, PayloadNode<String>, f64> = Graph::new();
+g.add_node(PayloadNode::new(1, "root".to_string()));
+g.add_node(PayloadNode::new(2, "child".to_string()));
+g.link_weighted(1, 2, 3.0)?;
+// g.get(2)?.payload() == "child" ; adjacence lisible via .parents()/.children()
+```
+
+Pour une structure mémoire sur mesure ou un embarquement sans surcoût,
+implémentez `NodeData` directement sur votre struct :
 
 ```rust
 use mirt_core::model::{Graph, NodeData, NodeId};
@@ -279,21 +293,6 @@ let mut g: Graph<Multitree, Task, f64> = Graph::new();
 // g.add_node(...); g.link_weighted(1, 2, 3.0)?;
 // let sp = g.dijkstra(1, Some(2), |a, b| g.edge_weight(a, b).copied().unwrap_or(f64::INFINITY));
 // let idom = g.immediate_dominators(1);
-```
-
-Cas courant encore plus simple : aucun impl `NodeData` à écrire, `PayloadNode<T>`
-(issue #82) stocke en interne l'id, votre payload et les listes d'adjacence, donc
-`Graph<Multitree, PayloadNode<MonData>, f64>` fonctionne directement :
-
-```rust
-use mirt_core::model::{Graph, PayloadNode};
-use mirt_core::Multitree;
-
-let mut g: Graph<Multitree, PayloadNode<String>, f64> = Graph::new();
-g.add_node(PayloadNode::new(1, "root".to_string()));
-g.add_node(PayloadNode::new(2, "child".to_string()));
-g.link_weighted(1, 2, 3.0)?;
-// g.get(2)?.payload() == "child" ; adjacence lisible via .parents()/.children()
 ```
 
 Avec la fonctionnalité `petgraph-compat`, `&Graph` implémente les traits

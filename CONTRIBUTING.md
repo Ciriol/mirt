@@ -33,6 +33,17 @@ langue ; le README et le wiki sont bilingues.)
 5. Open a PR against `master` — the PR template has a checklist / Ouvrez une PR
    vers `master`.
 
+## Batch workflow (AI agents) / Workflow batch (agents IA)
+
+The multi-agent batch kit (`.vibe/batch/`) is a personal maintainer workflow,
+not part of the public API. To replay it on a new machine — prerequisites,
+offline `doctor.sh`, paid smoke test — see
+[docs/rejouer-batch.md](docs/rejouer-batch.md) (French).
+/ Le kit batch multi-agents (`.vibe/batch/`) est un workflow personnel du
+mainteneur, pas une partie de l'API publique. Pour le rejouer sur une nouvelle
+machine — prérequis, `doctor.sh` hors ligne, smoke réel payant — voir
+[docs/rejouer-batch.md](docs/rejouer-batch.md).
+
 ## Code style / Style de code
 
 - Public items documented (`missing_docs = warn`); doc-comments cite their
