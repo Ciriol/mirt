@@ -189,4 +189,114 @@ mod tests {
         assert!(!idom.contains_key(&2));
         assert_eq!(g.dominator_chain(1, 2), None);
     }
+
+    /// C4 (lot 2, note 119): root absent from the graph → empty map,
+    /// no panic; absent node → `None` chain.
+    #[test]
+    fn absent_root_yields_empty_map() {
+        let mut g: Graph<Dag> = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        let idom = g.immediate_dominators(99);
+        assert!(idom.is_empty());
+        assert_eq!(g.dominator_chain(99, 1), None);
+        assert!(!g.dominates(99, 1, 1));
+        // node absent entirely (early `self.get(node)?` return)
+        assert_eq!(g.dominator_chain(1, 99), None);
+        assert!(!g.dominates(1, 1, 99));
+    }
+
+    /// C4 (lot 2): isolated root (no links at all) maps only itself.
+    #[test]
+    fn isolated_root_maps_only_itself() {
+        let mut g: Graph<Dag> = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        let idom = g.immediate_dominators(1);
+        assert_eq!(idom.len(), 1);
+        assert_eq!(idom[&1], 1);
+        assert_eq!(g.dominator_chain(1, 1), Some(vec![1]));
+        assert!(g.dominates(1, 1, 1));
+    }
+
+    /// C4 (lot 2): a whole isolated component (with internal links) is
+    /// absent from the result, not just isolated single nodes; each root
+    /// sees only its own component.
+    #[test]
+    fn isolated_component_fully_absent() {
+        let mut g: Graph<Dag> = Graph::new();
+        for id in 1..=5 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(2, 3).unwrap();
+        g.link(4, 5).unwrap(); // separate component
+        let idom = g.immediate_dominators(1);
+        assert_eq!(idom.len(), 3); // 1, 2, 3 only
+        assert!(!idom.contains_key(&4));
+        assert!(!idom.contains_key(&5));
+        assert_eq!(g.dominator_chain(1, 4), None);
+        assert_eq!(g.dominator_chain(1, 5), None);
+        assert!(!g.dominates(1, 1, 4));
+        assert!(!g.dominates(1, 4, 5)); // 4 unreachable from root 1
+        // from root 4 the other component is the unreachable one
+        let idom4 = g.immediate_dominators(4);
+        assert_eq!(idom4.len(), 2);
+        assert_eq!(idom4[&4], 4);
+        assert_eq!(idom4[&5], 4);
+        assert!(!idom4.contains_key(&1));
+    }
+
+    /// C4 (lot 2): multiple roots sharing a child — predecessors not
+    /// reachable from the chosen root are skipped, and each root gets its
+    /// own dominator tree.
+    #[test]
+    fn multiple_roots_shared_child() {
+        // 1 -> 3 <- 2 : two roots, one shared child (no pair has two
+        // distinct paths, so no diamond — Dag used to keep the test focused
+        // on dominators rather than constraint validation).
+        let mut g: Graph<Dag> = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 3).unwrap();
+        g.link(2, 3).unwrap();
+        let idom = g.immediate_dominators(1);
+        assert_eq!(idom.len(), 2); // 1 and 3; node 2 unreachable from 1
+        assert_eq!(idom[&1], 1);
+        assert_eq!(idom[&3], 1); // pred 2 skipped (not reachable from root 1)
+        assert!(!idom.contains_key(&2));
+        assert_eq!(g.dominator_chain(1, 3), Some(vec![1, 3]));
+        assert!(g.dominates(1, 1, 3));
+        assert!(!g.dominates(1, 2, 3)); // 2 is on no path from 1
+        // symmetric from root 2
+        let idom2 = g.immediate_dominators(2);
+        assert_eq!(idom2[&3], 2);
+        assert!(!idom2.contains_key(&1));
+        assert_eq!(g.dominator_chain(2, 3), Some(vec![2, 3]));
+    }
+
+    /// C4 (lot 2): deep intersect — a shortcut edge from the root forces
+    /// `intersect_dom` to walk up several dominator levels.
+    #[test]
+    fn deep_intersect_with_root_shortcut() {
+        // 1 -> 2 -> 3 -> 4 and 1 -> 4 (a diamond → rejected by Multitree,
+        // hence Dag here)
+        let mut g: Graph<Dag> = Graph::new();
+        for id in 1..=4 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(2, 3).unwrap();
+        g.link(3, 4).unwrap();
+        g.link(1, 4).unwrap();
+        let idom = g.immediate_dominators(1);
+        assert_eq!(idom[&1], 1);
+        assert_eq!(idom[&2], 1);
+        assert_eq!(idom[&3], 2);
+        assert_eq!(idom[&4], 1); // direct edge 1->4 avoids 2 and 3
+        assert_eq!(g.dominator_chain(1, 4), Some(vec![1, 4]));
+        assert_eq!(g.dominator_chain(1, 3), Some(vec![1, 2, 3]));
+        assert!(g.dominates(1, 2, 3));
+        assert!(!g.dominates(1, 2, 4)); // path 1->4 avoids 2
+        assert!(!g.dominates(1, 3, 4));
+    }
 }

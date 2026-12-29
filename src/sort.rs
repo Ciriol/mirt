@@ -132,4 +132,67 @@ mod tests {
         assert_eq!(natural_cmp("", "a"), Ordering::Less);
         assert_eq!(natural_cmp("a1", "a1"), Ordering::Equal);
     }
+
+    /// C3 (lot 2, note 119): digit runs compare by trimmed length first,
+    /// then lexicographically — purely string-based, so arbitrarily long
+    /// numbers never overflow (no integer parsing in `natural_cmp`).
+    #[test]
+    fn natural_cmp_long_digit_runs_never_overflow() {
+        // 20 digits vs 21 digits: length decides before lexicographic order
+        assert_eq!(
+            natural_cmp("a99999999999999999999", "a100000000000000000000"),
+            Ordering::Less
+        );
+        // same length: lexicographic on the trimmed runs
+        assert_eq!(natural_cmp("a12", "a13"), Ordering::Less);
+        assert_eq!(natural_cmp("a99", "a100"), Ordering::Less); // 2 vs 3 digits
+        // beyond u64::MAX: still compared as strings, no overflow
+        assert_eq!(
+            natural_cmp("a18446744073709551616", "a18446744073709551615"),
+            Ordering::Greater
+        );
+        assert_eq!(
+            natural_cmp("a18446744073709551615", "a18446744073709551616"),
+            Ordering::Less
+        );
+    }
+
+    /// C3 (lot 2): numbers sort before text at ANY chunk position, not just
+    /// the first one.
+    #[test]
+    fn natural_cmp_numbers_before_text_at_any_position() {
+        assert_eq!(natural_cmp("a1", "ab"), Ordering::Less);
+        assert_eq!(natural_cmp("ab", "a1"), Ordering::Greater);
+        assert_eq!(natural_cmp("x9y", "xay"), Ordering::Less);
+        assert_eq!(natural_cmp("xay", "x9y"), Ordering::Greater);
+    }
+
+    /// C3 (lot 2): only ASCII digits are numeric; unicode digits (e.g.
+    /// fullwidth １２) are text chunks, so numbers still sort first.
+    #[test]
+    fn natural_cmp_unicode_digits_are_text() {
+        assert_eq!(natural_cmp("１２", "2"), Ordering::Greater);
+        assert_eq!(natural_cmp("2", "１２"), Ordering::Less);
+        assert_eq!(natural_cmp("a１２", "a2"), Ordering::Greater);
+        // two unicode-digit strings compare lexicographically as text
+        assert_eq!(natural_cmp("１２", "１３"), Ordering::Less);
+    }
+
+    /// C3 (lot 2): text runs compare bytewise (case-sensitive).
+    #[test]
+    fn natural_cmp_case_sensitive_text_runs() {
+        assert_eq!(natural_cmp("A", "a"), Ordering::Less); // 'A' (65) < 'a' (97)
+        assert_eq!(natural_cmp("aB", "ab"), Ordering::Less);
+        assert_eq!(natural_cmp("ab", "aB"), Ordering::Greater);
+    }
+
+    /// C3 (lot 2): leading zeros are ignored, including all-zero runs
+    /// (which trim to an empty run and compare equal to each other).
+    #[test]
+    fn natural_cmp_leading_zeros_variants() {
+        assert_eq!(natural_cmp("a000", "a0"), Ordering::Equal);
+        assert_eq!(natural_cmp("007", "7"), Ordering::Equal);
+        assert_eq!(natural_cmp("a0b", "a00b"), Ordering::Equal);
+        assert_eq!(natural_cmp("a0", "a1"), Ordering::Less); // 0 < 1 numerically
+    }
 }

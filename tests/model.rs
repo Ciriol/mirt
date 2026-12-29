@@ -1644,3 +1644,59 @@ fn classify_random_dags_agrees_with_validation() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// C3 (lot 2, note 119): SortMode coverage through the public `sort_children`
+// API — modes Id, Name (natural order) and Status (rank order).
+// ---------------------------------------------------------------------------
+
+/// Children are stored in link order; `SortMode::Id` re-sorts them ascending.
+#[test]
+fn sort_children_mode_id() {
+    let mut g = graph_with(&[(1, 3), (1, 2)], &[(1, "root"), (2, "b"), (3, "a")]);
+    assert_eq!(g.get(1).unwrap().children(), vec![3, 2]); // link order
+    g.sort_children(mirt_core::sort::SortMode::Id);
+    assert_eq!(g.get(1).unwrap().children(), vec![2, 3]);
+}
+
+/// `SortMode::Name` orders children by natural name order — integration of
+/// `natural_cmp` through the public API (digit runs compare numerically).
+#[test]
+fn sort_children_mode_name_natural_order() {
+    let mut g = graph_with(
+        &[(1, 2), (1, 3), (1, 4)],
+        &[(1, "root"), (2, "n10"), (3, "n2"), (4, "n1")],
+    );
+    assert_eq!(g.get(1).unwrap().children(), vec![2, 3, 4]); // link order
+    g.sort_children_by_name();
+    // natural order: n1 < n2 < n10
+    assert_eq!(g.get(1).unwrap().children(), vec![4, 3, 2]);
+}
+
+/// `SortMode::Status` orders children by rank: inactive (0) < in progress (1)
+/// < completed (2), per `Graph::status` (completed node, or node with a
+/// completed descendant).
+#[test]
+fn sort_children_mode_status() {
+    let mut g: Graph = Graph::new();
+    g.add_node(node(1, "root"));
+    let mut done = node(4, "a-completed");
+    done.completed = Some(100);
+    g.add_node(done);
+    g.add_node(node(3, "b-progress"));
+    let mut leaf = node(5, "b2-done");
+    leaf.completed = Some(200);
+    g.add_node(leaf);
+    g.add_node(node(2, "c-inactive"));
+    // link order deliberately reverse of the expected sorted order
+    g.link(1, 4).unwrap();
+    g.link(1, 3).unwrap();
+    g.link(1, 2).unwrap();
+    g.link(3, 5).unwrap();
+    assert_eq!(g.status(2), Status::Inactive);
+    assert_eq!(g.status(3), Status::InProgress); // descendant 5 completed
+    assert_eq!(g.status(4), Status::Completed);
+    assert_eq!(g.get(1).unwrap().children(), vec![4, 3, 2]);
+    g.sort_children(mirt_core::sort::SortMode::Status);
+    assert_eq!(g.get(1).unwrap().children(), vec![2, 3, 4]);
+}

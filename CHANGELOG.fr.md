@@ -70,6 +70,16 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   de succès, délègue à `add_node` (invalidation de closure incluse). Nouveaux
   getters en lecture `Node::parents()` / `Node::children()` (les champs sont
   désormais privés — voir Modifié).
+- *(tests)* **Lot 2 testgen (C3+C4, note 119)** — 13 nouveaux tests : cas
+  limites de `natural_cmp` dans `src/sort.rs` (runs de chiffres longs comparés
+  comme chaînes — pas de débordement au-delà de `u64::MAX`, nombres avant
+  texte à toute position de chunk, chiffres non ASCII traités comme texte,
+  runs de texte sensibles à la casse, variantes de zéros initiaux),
+  couverture des dominateurs dans `src/dominators.rs` (racine absente, racine
+  isolée, composante isolée complète, racines multiples partageant un enfant,
+  remontée profonde d'`intersect_dom` avec arête raccourcie depuis la racine),
+  et tests d'intégration du `sort_children` public dans `tests/model.rs`
+  (`SortMode::Id` / `Name` / `Status`).
 
 ### Modifié
 - *(ci)* **Matrice de tests à features cochées** — nouveau job
