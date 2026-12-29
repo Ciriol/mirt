@@ -791,6 +791,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`check_invariants().is_empty()`, `!has_diamond()`) in
   `tests/lca_multi_root.rs`. Note: the incomparable case now pays the plural
   API's cost (common ancestors + minimality filter) for correctness.
+- *(entropy)* **`in_degree_entropy` computed the OUT-degree entropy (MAJOR)** —
+  the loop accumulated a map `parent → number of nodes listing it as parent`,
+  which is the parent's out-degree, not the node's in-degree. On the valid
+  asymmetric graph `1→2, 1→3, 2→4` it returned 1.5 bit (out-degree histogram
+  {0:2, 1:1, 2:1}) instead of the true in-degree entropy 0.811278 bit
+  (in-degrees [0,1,1,1], histogram {0:1, 1:3}); the normalized variant gave
+  0.75 instead of 0.405639. The histogram is now built directly from each
+  node's count of **existing** parents (dangling parents still ignored,
+  fail-closed; the old `nodes().len() - indeg.len()` subtraction is gone).
+  The probe that locked the buggy value (`probe_in_degree_entropy_coherent_
+  graph_preserved`, expecting 1.5) is replaced by an independent oracle
+  (`probe_in_degree_entropy_asymmetric_oracle`) that pins 0.8112781244591328
+  from a hand-written in-degree list. Star/path unit tests are symmetric and
+  could not distinguish in- from out-degree — they still pass.
 
 ### Documentation
 - *(model)* **Corrected the "unique path ⇒ unique LCA" claims** (plan note

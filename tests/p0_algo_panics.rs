@@ -49,11 +49,19 @@ fn probe_in_degree_entropy_dangling_parents_never_panics() {
     }
 }
 
-/// Préservation F3 — graphe cohérent (aucun parent pendant) : l'entropie est
-/// inchangée par le fix. Graphe 1→2, 1→3, 2→4 : indeg={1:2, 2:1}, zeros=2 →
-/// histogramme {0:2, 1:1, 2:1}, n=4 → H = 1.5 bit.
+/// MAJOR (revue maintainer 2026-12-29) — l'ancienne implémentation calculait
+/// l'entropie des degrés **sortants** (map parent → nombre d'enfants) et non
+/// entrants. Sur cette fixture asymétrique les deux diffèrent :
+/// degrés entrants [0,1,1,1] → H = 0.811278 bit ; degrés sortants [2,1,0,0]
+/// → H = 1.5 bit (l'ancienne valeur, verrouillée par ce probe).
+///
+/// Oracle indépendant : les degrés entrants sont écrits à la main depuis la
+/// sémantique de la fixture (nœud 1 sans parent, nœuds 2/3/4 avec exactement
+/// un parent existant), et l'entropie de Shannon est recalculée ici — la
+/// valeur littérale 0.8112781244591328 est épinglée pour que l'oracle lui-même
+/// soit vérifiable hors de la bibliothèque.
 #[test]
-fn probe_in_degree_entropy_coherent_graph_preserved() {
+fn probe_in_degree_entropy_asymmetric_oracle() {
     let mut g: Graph = Graph::new();
     for id in 1..=4 {
         g.add_node(Node::new(id, format!("n{id}")));
@@ -61,10 +69,43 @@ fn probe_in_degree_entropy_coherent_graph_preserved() {
     g.link(1, 2).unwrap();
     g.link(1, 3).unwrap();
     g.link(2, 4).unwrap();
+
+    // Oracle : histogramme des degrés entrants {0: 1, 1: 3} (n = 4).
+    let indegrees = [0usize, 1, 1, 1];
+    let n = indegrees.len() as f64;
+    let mut counts: HashMap<usize, usize> = HashMap::new();
+    for d in indegrees {
+        *counts.entry(d).or_insert(0) += 1;
+    }
+    let expected: f64 = -counts
+        .values()
+        .map(|&c| {
+            let p = c as f64 / n;
+            p * p.log2()
+        })
+        .sum::<f64>();
+    // Épingle la valeur de l'oracle (calculée hors bibliothèque) :
+    // H = 0.5 + 0.75·log2(4/3) = 0.8112781244591328.
+    assert!(
+        (expected - 0.8112781244591328).abs() < 1e-12,
+        "oracle lui-même faux: {expected}"
+    );
+
     let h = g.in_degree_entropy();
     assert!(
-        (h - 1.5).abs() < 1e-12,
-        "PROBE preservation F3: entropie modifiée par le fix: {h} (attendu 1.5)"
+        (h - expected).abs() < 1e-12,
+        "PROBE oracle: entropie entrante fausse: {h} (attendu {expected} ; l'ancien bug renvoyait 1.5)"
+    );
+    let hn = g.normalized_in_degree_entropy();
+    assert!(
+        (hn - expected / 2.0).abs() < 1e-12,
+        "PROBE oracle: entropie normalisée fausse: {hn} (attendu {})",
+        expected / 2.0
+    );
+    // L'ancienne valeur boguée (entropie sortante) ne doit plus être renvoyée.
+    assert!(
+        (h - 1.5).abs() > 1e-6,
+        "PROBE oracle: la valeur sortante 1.5 est encore renvoyée"
     );
 }
 
