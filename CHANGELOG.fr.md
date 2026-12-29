@@ -10,6 +10,26 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Ajouté
+- *(tests)* **Sonde anti-dérive : accord des deux détecteurs de diamants
+  délibérément distincts (note vault 125)** — nouveau module de tests
+  `lot_diamond_agree_tests` (`src/model.rs`, ajouts de tests purs) qui
+  épingle l'accord entre `link_creates_diamond` (par lien, intersection
+  d'ensembles anc×desc, utilisé par `Multitree::check_link`) et
+  `find_diamond` (global, DFS 3 couleurs ancré racines, utilisé par
+  `check_global` / `check_invariants`), qu'aucun test ne pinait
+  auparavant : une correction appliquée à l'un sans l'autre (dérive)
+  passerait inaperçue. `diamond_detectors_agree_on_seeded_multitrees`
+  sonde 2760 paires candidates sur 24 graphes `random_multitree` seedés
+  (sans diamant par construction, précondition assertée ; ajouts
+  acycliques uniquement — domaine de contrat de `check_link`, cycle
+  checké avant le diamant), et
+  `diamond_detectors_agree_on_classic_fixtures` épingle des fixtures
+  construites à la main (chaîne/arbre/chaînes disjointes + exclusion
+  documentée des candidats cycliques). Changement test-only ; produit par
+  un pipeline batch 2 agents (écriture + vérification readonly). Limite
+  documentée par l'agent : la sonde exerce le chemin on-the-fly
+  (closure dormante) de `link_creates_diamond`, pas le chemin closure
+  fraîche.
 - *(tests)* **Sondes anti-dérive Axe 2 (note vault 124)** —
   `try_transitive_reduction_first_witness_deterministic`
   (`tests/p1_fallible_variants.rs`) épingle le déterminisme du premier
