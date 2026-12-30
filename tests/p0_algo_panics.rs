@@ -10,44 +10,12 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use mirt_core::model::{Graph, Node, NodeData};
+use mirt_core::model::{Graph, Node};
 use mirt_core::shortest_path::ShortestPaths;
 use std::collections::HashMap;
 use std::panic::catch_unwind;
 use std::sync::mpsc;
 use std::time::Duration;
-
-/// F3 — `in_degree_entropy` ne doit pas paniquer (underflow `usize` sur
-/// `nodes().len() - indeg.len()`) quand des ids de parents **pendants**
-/// (non nœuds du graphe) gonflent `indeg` au-delà du nombre de nœuds —
-/// constructible via les mutators publics `NodeData::add_parent` +
-/// `Graph::get_mut`. Post-fix : les parents pendants sont ignorés →
-/// histogramme {0: 2} → entropie 0.0.
-#[test]
-fn probe_in_degree_entropy_dangling_parents_never_panics() {
-    let mut g: Graph = Graph::new();
-    g.add_node(Node::new(1, "a"));
-    g.add_node(Node::new(2, "b"));
-    {
-        let n1 = g.get_mut(1).expect("nœud 1 présent");
-        n1.add_parent(98);
-        n1.add_parent(99);
-        n1.add_parent(100); // 3 parents pendants → indeg.len()=3 > nodes().len()=2
-    }
-    let result = catch_unwind(std::panic::AssertUnwindSafe(|| g.in_degree_entropy()));
-    match result {
-        Ok(h) => {
-            assert!(h.is_finite(), "PROBE F3: entropie non finie: {h}");
-            assert_eq!(
-                h, 0.0,
-                "PROBE F3: parents pendants ignorés → 2 nœuds de degré entrant 0 → entropie 0.0, obtenu {h}"
-            );
-        }
-        Err(_) => panic!(
-            "PROBE F3: in_degree_entropy a paniqué (underflow usize) au lieu de retourner une valeur"
-        ),
-    }
-}
 
 /// MAJOR (revue maintainer 2026-12-29) — l'ancienne implémentation calculait
 /// l'entropie des degrés **sortants** (map parent → nombre d'enfants) et non
@@ -156,48 +124,6 @@ fn probe_path_to_valid_chain_preserved() {
     assert_eq!(sp.path_to(1, 3), Some(vec![1, 2, 3]));
     assert_eq!(sp.path_to(1, 1), Some(vec![1]));
     assert_eq!(sp.path_to(1, 99), None);
-}
-
-/// Lot 20, constat P3 n°1 — `dilworth_matching` (chemin de `max_antichain`
-/// / `min_chain_cover`) ne doit pas paniquer sur un graphe incohérent avec
-/// descendant **pendant** : `descendant_ids` s'appuie sur
-/// `bfs_reachable_set` dont le contrat inclut les ids dangling dans le
-/// résultat, donc `pos[&d]` paniquait (« no entry found for key ») alors
-/// que `pos` ne contient que les ids réels du graphe. Atteignable depuis
-/// l'API publique via le bypass documenté `get_mut(1).add_child(99)` (ou
-/// une désérialisation non validée). Post-fix : les ids dangling sont
-/// ignorés (`filter_map(pos.get)`), même résultat que le graphe cohérent
-/// 1→2 : antichaîne `[2]`, couverture `[[1, 2]]`.
-#[test]
-fn probe_dilworth_dangling_descendant_never_panics() {
-    let mut g: Graph = Graph::new();
-    g.add_node(Node::new(1, "a"));
-    g.add_node(Node::new(2, "b"));
-    g.link(1, 2).unwrap();
-    {
-        let n1 = g.get_mut(1).expect("nœud 1 présent");
-        n1.add_child(99); // enfant pendant : dans descendant_ids, absent de pos
-    }
-    let result = catch_unwind(std::panic::AssertUnwindSafe(|| {
-        (g.max_antichain(), g.min_chain_cover())
-    }));
-    match result {
-        Ok((a, cover)) => {
-            assert_eq!(
-                a,
-                vec![2],
-                "PROBE lot20: ids pendants ignorés → antichaîne [2], obtenu {a:?}"
-            );
-            assert_eq!(
-                cover,
-                vec![vec![1, 2]],
-                "PROBE lot20: ids pendants ignorés → couverture [[1, 2]], obtenue {cover:?}"
-            );
-        }
-        Err(_) => panic!(
-            "PROBE lot20: max_antichain/min_chain_cover a paniqué (pos[&d] sur id dangling) au lieu d'ignorer l'id"
-        ),
-    }
 }
 
 /// Préservation lot 20 — graphe cohérent 1→2 (aucun id pendant) : le

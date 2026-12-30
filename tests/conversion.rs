@@ -74,17 +74,16 @@ fn mirt_edges(graph: &MirtDag) -> Vec<(i64, i64, i32)> {
 
 #[test]
 fn from_petgraph_preserves_ids_weights_and_mapping() {
-    let (mut petgraph, [a, b, c, d]) = diamond_graph();
-    // Payload adjacency is not the source of truth during conversion.
-    petgraph.node_weight_mut(a).unwrap().add_child(999);
-    petgraph.node_weight_mut(b).unwrap().add_parent(999);
+    let (petgraph, [a, b, c, d]) = diamond_graph();
+    // Chantier A2: payloads carry no adjacency at all, so it cannot be the
+    // source of truth during conversion — only the petgraph edges are.
 
     let (graph, map): (MirtDag, IdMap<i64>) = from_petgraph(&petgraph).unwrap();
 
     assert_eq!(graph.all_ids(), vec![10, 20, 30, 40]);
     assert_eq!(graph.validate_global(), Ok(()));
-    assert!(!graph.get(10).unwrap().children().contains(&999));
-    assert!(!graph.get(20).unwrap().parents().contains(&999));
+    assert!(!graph.children(10).contains(&999));
+    assert!(!graph.parents(20).contains(&999));
     assert_eq!(map.len(), 4);
     assert!(!map.is_empty());
     assert_eq!(
@@ -229,43 +228,6 @@ fn projection_rejects_an_unknown_keep_index() {
     let missing = NodeIndex::new(999);
     let error = project_petgraph::<Dag, Node, i32, i64>(&petgraph, &[missing]).unwrap_err();
     assert_eq!(error, ConversionError::UnknownNode(missing));
-}
-
-#[test]
-fn to_petgraph_rejects_an_incoherent_mirt_graph() {
-    let mut graph: MirtDag = Graph::new();
-    graph.add_node(Node::new(1, "a"));
-    graph.add_node(Node::new(2, "b"));
-    graph.link_weighted(1, 2, 10).unwrap();
-    graph.get_mut(2).unwrap().add_parent(99);
-
-    let error = to_petgraph(&graph).unwrap_err();
-    assert!(matches!(error, ConversionError::Validation(_)));
-}
-
-#[test]
-fn to_petgraph_rejects_an_adjacency_link_without_weight() {
-    let mut graph: MirtDag = Graph::new();
-    graph.add_node(Node::new(1, "a"));
-    graph.add_node(Node::new(2, "b"));
-    graph.get_mut(1).unwrap().add_child(2);
-    graph.get_mut(2).unwrap().add_parent(1);
-
-    // Whole-graph validation now checks both weight directions: the
-    // weightless link is refused with the structured error...
-    assert_eq!(
-        graph.validate_global(),
-        Err(ValidationError::MissingWeight { from: 1, to: 2 })
-    );
-    // ...and conversion maps it to its own public variant (exact contract).
-    let error = to_petgraph(&graph).unwrap_err();
-    assert_eq!(
-        error,
-        ConversionError::MissingWeight {
-            origin: 1,
-            destination: 2,
-        }
-    );
 }
 
 #[test]

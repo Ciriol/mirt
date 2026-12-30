@@ -537,8 +537,10 @@ mod tests {
         let mut adj: HashSet<(i64, i64)> = HashSet::new();
         let mut deg: HashMap<i64, u64> = ids.iter().map(|&id| (id, 0)).collect();
         for &v in &ids {
-            let Some(node) = g.get(v) else { continue };
-            for &w in node.children() {
+            if g.get(v).is_none() {
+                continue;
+            };
+            for &w in g.children(v) {
                 if !ids.contains(&w) {
                     continue;
                 }

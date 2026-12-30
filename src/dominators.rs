@@ -40,11 +40,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             starts,
             false,
             |cur| {
-                Some(
-                    self.get(cur)
-                        .map(|n| n.children().to_vec())
-                        .unwrap_or_default(),
-                )
+                // Chantier A2 (note 126): adjacency read from `Graph::adj`
+                // (empty slice for an unknown id, like the historical
+                // `get(cur).map(...).unwrap_or_default()`).
+                Some(self.children(cur).to_vec())
             },
             |_| None,
             |_, _, _| None,
@@ -65,10 +64,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             changed = false;
             for &b in rpo.iter().skip(1) {
                 // first processed predecessor
-                let preds: Vec<Ix> = self
-                    .get(b)
-                    .map(|n| n.parents().to_vec())
-                    .unwrap_or_default();
+                let preds: Vec<Ix> = self.parents(b).to_vec();
                 let mut new_idom: Option<Ix> = None;
                 for &p in &preds {
                     if !rpo_index.contains_key(&p) {

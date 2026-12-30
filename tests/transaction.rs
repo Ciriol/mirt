@@ -2,11 +2,14 @@
 //! (public API only): atomicity, rollback, commit validators,
 //! `try_compact_ids`, and the `duplicate_subtree` mid-write failure
 //! regression. Tests that rely on `link()` validation are gated on
-//! `not(unchecked)`, like the other integration tests of the crate.
+//! `not(unchecked)`, like the other integration tests of the crate. Since
+//! chantier A2 (note 126) the probes that need an incoherent fixture (dangling
+//! adjacency) live in `src/model.rs` unit tests (`p0_weight_integrity_tests`
+//! / `try_compact_ids_tests`, built through `adj_mut_raw`).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use mirt_core::{Dag, Graph, GraphBuilder, Node, NodeData, TxError, ValidationError};
+use mirt_core::{Dag, Graph, GraphBuilder, Node, TxError, ValidationError};
 #[cfg(not(feature = "unchecked"))]
 use mirt_core::{DateRooted, LinkError, Multitree};
 
@@ -206,58 +209,6 @@ fn duplicate_subtree_success_still_works() {
     assert!(g.get(copy_root).is_some());
     assert_eq!(g.validate_global(), Ok(()));
     assert!(g.check_invariants().is_empty());
-}
-
-#[test]
-fn try_compact_ids_refuses_incoherent_input_and_matches_compact_ids_otherwise() {
-    // Coherent graph: identical behaviour to compact_ids.
-    let mut g = chain(3);
-    g.remove_node(2).unwrap(); // holes: ids 1, 3
-    let mut h = g.clone();
-    let map_strict = g.try_compact_ids().unwrap();
-    let map_plain = h.compact_ids();
-    assert_eq!(map_strict, map_plain);
-    assert_eq!(g.nodes(), h.nodes());
-    assert_eq!(g.all_ids(), vec![0, 1]);
-
-    // Dangling reference (get_mut bypass): strict refuses with a structured
-    // error; the plain variant still drops silently (documented behavior).
-    let mut g = chain(2);
-    g.get_mut(1).unwrap().add_child(99);
-    assert!(matches!(
-        g.try_compact_ids(),
-        Err(ValidationError::DanglingLink { from: 1, to: 99 })
-    ));
-    let mut h = chain(2);
-    h.get_mut(1).unwrap().add_child(99);
-    let _ = h.compact_ids();
-    assert!(!h.has_child(0, 99));
-    // The strict refusal left the graph untouched.
-    assert!(g.has_child(1, 99));
-}
-
-#[cfg(not(feature = "unchecked"))]
-#[test]
-fn meld_remains_atomic_through_the_transaction() {
-    // `other` with a dangling child (incoherent import via bypass): meld must
-    // error and leave self unchanged.
-    let mut g: Graph<Multitree> = Graph::new();
-    for id in 1..=3 {
-        g.add_node(Node::new(id, format!("n{id}")));
-    }
-    g.link(1, 2).unwrap();
-    let before = g.nodes().clone();
-
-    let mut other: Graph<Multitree> = Graph::new();
-    for id in 10..=11 {
-        other.add_node(Node::new(id, format!("n{id}")));
-    }
-    other.link(10, 11).unwrap();
-    other.get_mut(11).unwrap().add_child(99); // dangling
-
-    assert!(g.meld(&other).is_err());
-    assert_eq!(g.nodes(), &before, "meld leaked partial writes");
-    assert!(g.get(10).is_none());
 }
 
 #[cfg(not(feature = "unchecked"))]

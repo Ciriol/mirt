@@ -1,0 +1,620 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/centrality.rs",
+      "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/conversion.rs",
+      "evidence": "#![allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/model.rs",
+      "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/model.rs",
+      "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/petgraph_compat.rs",
+      "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.get(0).unwrap().children(), &[1]) + assert!(!out.has_child(1, 3))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.get(1).unwrap().children(), &[2, 3]) + assert!( !g.has_child(3, 1), \"refused link leaves the graph unchanged\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.get(1).unwrap().children(), &[2]) + assert!(matches!( g.try_compact_ids(), Err(ValidationError::DanglingLink { from: 1, to: 99 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.get(1).unwrap().parents(), &[0]) + assert!( out.has_child(1, 3), \"weightless link is KEPT infallible-side\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.get(2).unwrap().parents(), &[1]) + assert!(g.has_child(1, 99))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.get(3).unwrap().parents(), &[1]) + assert!(out.has_child(1, 2))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.get(3).unwrap().parents(), &[] as &[i64]) + assert!(!h.has_child(0, 99))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.nodes()[&0].children, vec![1]) + assert!(h.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.nodes()[&1].parents, vec![0]) + assert!( h.state_eq(&g), \"full-state roundtrip: closure maps and flag included\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.nodes()[&2].parents().to_vec(), vec![3]) + assert!(h.desc.values().all(|s| s.is_empty()))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(g.nodes()[&3].children().to_vec(), vec![2]) + assert!(h.anc.values().all(|s| s.is_empty()))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(n.children(), &[4, 4]) + assert!(g.is_ancestor(1, 2))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(n.parents(), &[2, 3]) + assert!(!g.has_back_edge())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model.rs",
+      "evidence": "- assert_eq!(n.parents(), &[3]) + assert!(g.is_ancestor(1, 2))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/validation.rs",
+      "evidence": "- assert_eq!( check_fresh_payload(1, &smuggled), Err(ValidationError::UnexpectedAdjacency { id: 1 }) ) + assert!(g.validate_global().is_err())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/validation.rs",
+      "evidence": "- assert_eq!( check_fresh_payload(1, &smuggled_parent), Err(ValidationError::UnexpectedAdjacency { id: 1 }) ) + assert!(!g.check_invariants().is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/builder.rs",
+      "evidence": "- assert_eq!(g.validate_global(), Ok(())) + assert!( matches!(err, BuildError::DuplicateNodeId { id: 1, .. }), \"erreur attendue DuplicateNodeId{{id:1}}, obtenu {err:?}\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/builder.rs",
+      "evidence": "assert_eq!(b.len(), 1, \"une seule opération journalisée\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!( (after_b[&id] - v).abs() < 1e-12, \"seed {seed} nœud {id} : betweenness {} → {}\", v, after_b[&id] )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!( (after_bn[&id] - v).abs() < 1e-12, \"seed {seed} nœud {id} : betweenness_normalized {} → {}\", v, after_bn[&id] )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!( (after_c[&id] - v).abs() < 1e-12, \"seed {seed} nœud {id} : closeness {} → {}\", v, after_c[&id] )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!( (after_d[&id] - v).abs() < 1e-12, \"seed {seed} nœud {id} : degree {} → {}\", v, after_d[&id] )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!( (after_din[&id] - v).abs() < 1e-12, \"seed {seed} nœud {id} : in_degree {} → {}\", v, after_din[&id] )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!( (after_dout[&id] - v).abs() < 1e-12, \"seed {seed} nœud {id} : out_degree {} → {}\", v, after_dout[&id] )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!( (after_h[&id] - v).abs() < 1e-12, \"seed {seed} nœud {id} : harmonic {} → {} (le pendant a changé la mesure)\", v, after_h[&id] )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!( (bc[&2] - 1.0).abs() < 1e-12, \"betweenness(2) = {} au lieu de 1.0 (enfant pendant 99 compté)\", bc[&2] )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!( (bcn[&2] - 0.5).abs() < 1e-12, \"betweenness_normalized(2) = {} au lieu de 0.5\", bcn[&2] )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!( (c[&2] - 1.0).abs() < 1e-12, \"closeness(2) = {} au lieu de 1.0 (parent pendant 99 compté)\", c[&2] )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!( (dout[&1] - 1.0).abs() < 1e-12, \"out_degree(1) = {}\", dout[&1] )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!( (h[&2] - 1.0).abs() < 1e-12, \"harmonic(2) = {} au lieu de 1.0 (parent pendant 99 compté)\", h[&2] )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!(!bc.contains_key(&99))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!(!c.contains_key(&99))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!(!h.contains_key(&99))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!((d[&2] - 1.0).abs() < 1e-12, \"degree(2) = {}\", d[&2])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/centrality_dangling.rs",
+      "evidence": "assert!((din[&2] - 1.0).abs() < 1e-12, \"in_degree(2) = {}\", din[&2])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/conversion.rs",
+      "evidence": "- assert_eq!( error, ConversionError::MissingWeight { origin: 1, destination: 2, } ) + assert!(!graph.parents(20).contains(&999))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/conversion.rs",
+      "evidence": "- assert_eq!( graph.validate_global(), Err(ValidationError::MissingWeight { from: 1, to: 2 }) ) + assert!(!graph.children(10).contains(&999))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/conversion.rs",
+      "evidence": "assert!(matches!(error, ConversionError::Validation(_)))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/generic_payload.rs",
+      "evidence": "assert_eq!(back.children(), &[4])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/generic_payload.rs",
+      "evidence": "assert_eq!(back.parents(), &[1])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/generic_payload.rs",
+      "evidence": "assert_eq!(g.get(0).unwrap().children(), &[1, 2])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/generic_payload.rs",
+      "evidence": "assert_eq!(g.get(1).unwrap().children(), &[2, 3])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/generic_payload.rs",
+      "evidence": "assert_eq!(g.get(3).unwrap().parents(), &[1])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/generic_payload.rs",
+      "evidence": "assert_eq!(g.get(4).unwrap().parents(), &[2])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "- assert_eq!(a.nodes()[&10].children().to_vec(), vec![11]) + assert!(g.parents(3).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "- assert_eq!(g.get(4).unwrap().parents(), vec![2, 5]) + assert!(odd.get(5).is_some_and(|_| odd.parents(5) == vec![3]))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_eq!( mirt_core::classify_raw_structure(&[1, 2, 3, 4, 5, 6], &links), ConstraintClass::Multitree )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_eq!(c.nodes()[root_copy].children().to_vec(), vec![*d_copy])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_eq!(g.get(0).unwrap().children(), &[1])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_eq!(g.get(1).unwrap().children(), &[10])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_eq!(g.get(1).unwrap().children(), vec![2, 3, 4])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_eq!(g.get(1).unwrap().children(), vec![2, 3, 4])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_eq!(g.get(1).unwrap().children(), vec![2, 3])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_eq!(g.get(1).unwrap().children(), vec![3, 2])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_eq!(g.get(1).unwrap().children(), vec![4, 3, 2])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_eq!(g.get(1).unwrap().children(), vec![4, 3, 2])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_eq!(g.get(1).unwrap().parents(), &[0])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_algo_panics.rs",
+      "evidence": "assert!(h.is_finite(), \"PROBE F3: entropie non finie: {h}\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_closure_integrity.rs",
+      "evidence": "assert!( !g.has_child(3, 1), \"refused link leaves the graph unchanged\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_closure_integrity.rs",
+      "evidence": "assert!(!g.has_back_edge())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_closure_integrity.rs",
+      "evidence": "assert!(g.is_ancestor(1, 2))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_closure_integrity.rs",
+      "evidence": "assert!(g.is_ancestor(1, 2))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_meld_fresh_ids.rs",
+      "evidence": "- assert_eq!( g.get(3).unwrap().children().to_vec(), vec![4], \"PROBE F8f: lien interne de la copie préservé\" ) + assert!(g.children(-1).contains(&3), \"PROBE F8f: graft -1→3\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_meld_fresh_ids.rs",
+      "evidence": "assert_eq!( this.get(-2).unwrap().children().to_vec(), vec![-1], \"PROBE F8i: lien self -2→-1 conservé\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_meld_fresh_ids.rs",
+      "evidence": "assert_eq!( this.get(0).unwrap().children().to_vec(), vec![1], \"PROBE F8i: lien de other remappé 0→1\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_weight_integrity.rs",
+      "evidence": "assert!(matches!( err, NodeLinkError::InvalidPayload(ValidationError::UnexpectedAdjacency { id: 1 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_weight_integrity.rs",
+      "evidence": "assert!(matches!( err, mirt_core::GraphMlError::InvalidPayload(ValidationError::UnexpectedAdjacency { id: 0 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_weight_integrity.rs",
+      "evidence": "assert_eq!( a.union(&b).unwrap_err(), mirt_core::UnionError::InvalidLink(LinkError::MissingWeight { origin: 1, destination: 2, }) )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_weight_integrity.rs",
+      "evidence": "assert_eq!( b.add_node(smuggled).unwrap_err(), BuildError::Validation { index: Some(0), source: ValidationError::UnexpectedAdjacency { id: 1 }, } )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_weight_integrity.rs",
+      "evidence": "assert_eq!( g.contract_nodes(1, 2).unwrap_err(), mirt_core::ContractError::InvalidLink(LinkError::MissingWeight { origin: 4, destination: 2, }) )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_weight_integrity.rs",
+      "evidence": "assert_eq!( tx.add_node(smuggled).unwrap_err(), TxError::InvalidNode(ValidationError::UnexpectedAdjacency { id: 2 }) )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_weight_integrity.rs",
+      "evidence": "assert_eq!(g, before, \"rollback leaves the original unchanged\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1_fallible_variants.rs",
+      "evidence": "assert!( out.has_child(1, 3), \"weightless link is KEPT infallible-side\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1_fallible_variants.rs",
+      "evidence": "assert!(!out.has_child(1, 3))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1_fallible_variants.rs",
+      "evidence": "assert!(out.has_child(1, 2))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1_fallible_variants.rs",
+      "evidence": "assert!(out.has_child(1, 3), \"non-redundant weightless edge is KEPT\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1a_node_hardening.rs",
+      "evidence": "assert!(g.get(1).is_none())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1a_node_hardening.rs",
+      "evidence": "assert!(g.get(3).is_none())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1a_node_hardening.rs",
+      "evidence": "assert!(n.children().is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1a_node_hardening.rs",
+      "evidence": "assert!(n.parents().is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1a_node_hardening.rs",
+      "evidence": "assert_eq!(g.canonical_hash(), before)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1a_node_hardening.rs",
+      "evidence": "assert_eq!(id, 1)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1a_node_hardening.rs",
+      "evidence": "assert_eq!(id, 3)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1a_node_hardening.rs",
+      "evidence": "assert_eq!(n.children(), &[2])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1a_node_hardening.rs",
+      "evidence": "assert_eq!(n.parents(), &[0])"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/transaction.rs",
+      "evidence": "assert!(!h.has_child(0, 99))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/transaction.rs",
+      "evidence": "assert!(g.get(10).is_none())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/transaction.rs",
+      "evidence": "assert!(g.has_child(1, 99))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/transaction.rs",
+      "evidence": "assert!(g.meld(&other).is_err())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/transaction.rs",
+      "evidence": "assert!(matches!( g.try_compact_ids(), Err(ValidationError::DanglingLink { from: 1, to: 99 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/undirected.rs",
+      "evidence": "assert!(matches!( asymmetric.try_undirected(), Err(UndirectedError::Validation( ValidationError::AsymmetricLink { from: 0, to: 1 } )) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/undirected.rs",
+      "evidence": "assert!(matches!( dangling.try_undirected(), Err(UndirectedError::Validation(ValidationError::DanglingLink { from: 0, to: 99 })) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/undirected.rs",
+      "evidence": "assert!(matches!( dangling.try_undirected_compacted(), Err(UndirectedError::Validation(ValidationError::DanglingLink { from: 1, to: 99 })) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/undirected.rs",
+      "evidence": "assert!(matches!( duplicate.try_undirected(), Err(UndirectedError::Validation( ValidationError::DuplicateLink { from: 0, to: 1 } )) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/undirected.rs",
+      "evidence": "assert!(matches!( mismatched.try_undirected(), Err(UndirectedError::Validation( ValidationError::NodeIdMismatch { key: 0, id: 4 } )) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/undirected.rs",
+      "evidence": "assert!(matches!( missing_weight.try_undirected(), Err(UndirectedError::MissingWeight { origin: 0, destination: 1 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/undirected.rs",
+      "evidence": "assert!(matches!( missing_weight.try_undirected_compacted(), Err(UndirectedError::MissingWeight { origin: 1, destination: 3 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/undirected.rs",
+      "evidence": "assert!(matches!( orphan_weight.try_undirected(), Err(UndirectedError::Validation(ValidationError::OrphanWeight { from: 0, to: 1 })) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/undirected.rs",
+      "evidence": "assert!(matches!( orphan_weight.try_undirected_compacted(), Err(UndirectedError::Validation(ValidationError::OrphanWeight { from: 0, to: 1 })) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/undirected.rs",
+      "evidence": "assert!(matches!( reciprocal.try_undirected(), Err(UndirectedError::ReciprocalEdges { a: 0, b: 1 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/undirected.rs",
+      "evidence": "assert!(matches!( reciprocal.try_undirected_compacted(), Err(UndirectedError::ReciprocalEdges { a: 1, b: 3 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/undirected.rs",
+      "evidence": "assert!(matches!( self_loop.try_undirected(), Err(UndirectedError::Validation(ValidationError::SelfLoop(0))) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/validation.rs",
+      "evidence": "assert!(!g.check_invariants().is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/validation.rs",
+      "evidence": "assert!(g.validate_global().is_err())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/validation.rs",
+      "evidence": "assert!(matches!( g.validate_global(), Err(ValidationError::AsymmetricLink { from: 1, to: 2 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/validation.rs",
+      "evidence": "assert!(matches!( g.validate_global(), Err(ValidationError::AsymmetricLink { from: 1, to: 2 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/validation.rs",
+      "evidence": "assert!(matches!( g.validate_global(), Err(ValidationError::DanglingLink { from: 1, to: 99 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/validation.rs",
+      "evidence": "assert!(matches!( g.validate_global(), Err(ValidationError::DuplicateLink { from: 1, to: 2 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/validation.rs",
+      "evidence": "assert!(matches!( g.validate_global(), Err(ValidationError::MissingWeight { .. }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/validation.rs",
+      "evidence": "assert!(matches!( g.validate_global(), Err(ValidationError::MissingWeight { from: 1, to: 2 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/validation.rs",
+      "evidence": "assert!(matches!( g.validate_global(), Err(ValidationError::NodeIdMismatch { key: 1, id: 99 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/validation.rs",
+      "evidence": "assert!(matches!( g.validate_global(), Err(ValidationError::OrphanWeight { from: 1, to: 2 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/validation.rs",
+      "evidence": "assert!(matches!( g.validate_global(), Err(ValidationError::SelfLoop(1)) ))"
+    },
+    {
+      "rule_id": "rust/deleted-test",
+      "file": "tests/undirected.rs",
+      "evidence": "#[test]"
+    },
+    {
+      "rule_id": "rust/deleted-test",
+      "file": "tests/undirected.rs",
+      "evidence": "#[test]"
+    },
+    {
+      "rule_id": "rust/deleted-test",
+      "file": "tests/validation.rs",
+      "evidence": "#[test]"
+    },
+    {
+      "rule_id": "rust/deleted-test",
+      "file": "tests/validation.rs",
+      "evidence": "#[test]"
+    },
+    {
+      "rule_id": "rust/deleted-test",
+      "file": "tests/validation.rs",
+      "evidence": "#[test]"
+    }
+  ]
+}

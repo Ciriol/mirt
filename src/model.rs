@@ -9,6 +9,7 @@ use crate::constraints::{Constraints, GlobalConstraints, Multitree, UniquePath};
 #[cfg(feature = "dates")]
 use crate::date::{self, parse_date};
 use crate::index::IndexType;
+use crate::traversal::Dir;
 use crate::validation::ValidationError;
 
 /// Node identifier (database primary key).
@@ -22,6 +23,11 @@ pub const DAY_START_OFFSET_HOURS: i64 = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 /// A task node of the multitree.
+///
+/// The payload carries **no adjacency** since chantier A2 (note 126): the
+/// `parents`/`children` lists live in [`Graph`] (field `adj`), mutated only
+/// through the validated link operations ([`Graph::link`], [`Graph::unlink`]).
+/// Read them with [`Graph::parents`] / [`Graph::children`].
 pub struct Node<Ix: IndexType = i64> {
     /// Unique node identifier.
     pub id: Ix,
@@ -33,14 +39,6 @@ pub struct Node<Ix: IndexType = i64> {
     pub created: i64,
     /// Completion time (Unix seconds), `None` if not completed.
     pub completed: Option<i64>,
-    /// Parent ids (incoming links). **Private** since P1 chantier A1
-    /// (note 116): adjacency is modified only through the validated link
-    /// operations ([`Graph::link`], [`Graph::unlink`]); read it with
-    /// [`Node::parents`].
-    parents: Vec<Ix>,
-    /// Child ids (outgoing links). **Private** since P1 chantier A1
-    /// (note 116): read it with [`Node::children`].
-    children: Vec<Ix>,
 }
 
 impl<Ix: IndexType> Node<Ix> {
@@ -52,45 +50,12 @@ impl<Ix: IndexType> Node<Ix> {
             alias: None,
             created: 0,
             completed: None,
-            parents: Vec::new(),
-            children: Vec::new(),
         }
     }
 
     /// Whether the node is completed.
     pub fn is_completed(&self) -> bool {
         self.completed.is_some()
-    }
-
-    /// Parent ids (incoming links), read-only.
-    ///
-    /// The field is private since P1 chantier A1 (note 116): adjacency is
-    /// modified only through the validated link operations
-    /// ([`Graph::link`], [`Graph::unlink`]).
-    pub fn parents(&self) -> &[Ix] {
-        &self.parents
-    }
-
-    /// Child ids (outgoing links), read-only. See [`Node::parents`].
-    pub fn children(&self) -> &[Ix] {
-        &self.children
-    }
-
-    /// Whether the node has no parent.
-    pub fn is_root(&self) -> bool {
-        self.parents.is_empty()
-    }
-
-    /// Whether the node has no child.
-    pub fn is_leaf(&self) -> bool {
-        self.children.is_empty()
-    }
-
-    /// Whether the node is a date node (root whose name is a date-scale name,
-    /// see [`is_date_name`]: `YYYY-MM-DD`, `YYYY`, `YYYY-Www`, instants, deep
-    /// time).
-    pub fn is_date_node(&self) -> bool {
-        self.is_root() && is_date_name(&self.name)
     }
 
     /// True if the node was completed on the given `YYYY-MM-DD` date, where
@@ -136,29 +101,17 @@ impl<Ix: IndexType> fmt::Display for Node<Ix> {
 /// general-purpose user can plug its own type (e.g. `Graph<Multitree, MyData>`)
 /// by implementing this trait.
 ///
-/// The graph owns the adjacency lists *through* the payload: `link`/`unlink`
-/// only mutate them via the `add_*`/`remove_*` methods, which keeps the
-/// constraint validation (`Constraints`) in control of every structural change.
+/// Since chantier A2 (note 126) the graph owns the adjacency lists itself
+/// (field `Graph::adj`): the payload only carries the id and the domain
+/// hooks. `link`/`unlink` mutate `Graph::adj` directly, which keeps the
+/// constraint validation (`Constraints`) in control of every structural
+/// change.
 pub trait NodeData<Ix: IndexType = i64> {
     /// Unique node identifier.
     fn id(&self) -> Ix;
     /// Overwrite the node identifier (called by `Graph::compact_ids`, which
     /// renumbers ids densely; the storage key and `id()` must stay in sync).
     fn set_id(&mut self, id: Ix);
-    /// Parent ids (incoming links).
-    fn parents(&self) -> &[Ix];
-    /// Child ids (outgoing links).
-    fn children(&self) -> &[Ix];
-    /// Append a parent id (called by `Graph::link` after validation).
-    fn add_parent(&mut self, id: Ix);
-    /// Append a child id (called by `Graph::link` after validation).
-    fn add_child(&mut self, id: Ix);
-    /// Remove a parent id (called by `Graph::unlink`).
-    fn remove_parent(&mut self, id: Ix);
-    /// Remove a child id (called by `Graph::unlink`).
-    fn remove_child(&mut self, id: Ix);
-    /// Reset all adjacency lists (used when re-inserting a cloned node).
-    fn clear_links(&mut self);
     /// Domain hook: `true` for nodes that must never receive a parent
     /// (date nodes). Only consulted by the opt-in
     /// [`crate::constraints::DateRooted`] constraint combinator.
@@ -178,28 +131,6 @@ impl<Ix: IndexType> NodeData<Ix> for Node<Ix> {
     fn set_id(&mut self, id: Ix) {
         self.id = id;
     }
-    fn parents(&self) -> &[Ix] {
-        &self.parents
-    }
-    fn children(&self) -> &[Ix] {
-        &self.children
-    }
-    fn add_parent(&mut self, id: Ix) {
-        self.parents.push(id);
-    }
-    fn add_child(&mut self, id: Ix) {
-        self.children.push(id);
-    }
-    fn remove_parent(&mut self, id: Ix) {
-        self.parents.retain(|&p| p != id);
-    }
-    fn remove_child(&mut self, id: Ix) {
-        self.children.retain(|&c| c != id);
-    }
-    fn clear_links(&mut self) {
-        self.parents.clear();
-        self.children.clear();
-    }
     fn is_date_node(&self) -> bool {
         is_date_name(&self.name)
     }
@@ -211,13 +142,11 @@ impl<Ix: IndexType> NodeData<Ix> for Node<Ix> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-/// Generic node wrapper: a user payload `T` stored together with the
-/// adjacency lists (`parents`/`children`) that [`NodeData`] requires, so a
-/// custom payload does not have to own and manage those vectors itself
+/// Generic node wrapper: a user payload `T` stored together with its id, so
+/// a custom payload does not have to implement [`NodeData`] by hand
 /// (issue #82). Instead of
-/// `struct Task { id: NodeId, parents: Vec<NodeId>, children: Vec<NodeId> }`
-/// plus a hand-written `NodeData` impl, write
-/// `PayloadNode<Task>` and only define `Task` itself.
+/// `struct Task { id: NodeId, /* domain fields */ }` plus a hand-written
+/// `NodeData` impl, write `PayloadNode<Task>` and only define `Task` itself.
 ///
 /// # Example
 ///
@@ -233,14 +162,16 @@ impl<Ix: IndexType> NodeData<Ix> for Node<Ix> {
 /// let child = g.get(2).unwrap();
 /// assert_eq!(child.payload(), "child");
 /// assert_eq!(child.len(), 5); // `Deref` to the payload: `String::len`
-/// assert_eq!(child.parents(), &[1]);
+/// assert_eq!(g.parents(2), &[1]);
 /// ```
 ///
 /// `PayloadNode` implements [`NodeData<Ix>`], so it plugs directly into
 /// [`Graph<C, N, E, Ix>`](Graph) as the node payload `N`, with any constraint
-/// set and any edge weight type. Adjacency stays private (same rule as
-/// [`Node`] since P1 chantier A1, note 116): the graph mutates it only
-/// through the validated [`Graph::link`] / [`Graph::unlink`] operations.
+/// set and any edge weight type. The payload carries no adjacency since
+/// chantier A2 (note 126): the graph owns the adjacency lists (field
+/// `Graph::adj`) and mutates them only through the validated
+/// [`Graph::link`] / [`Graph::unlink`] operations — read them with
+/// [`Graph::parents`] / [`Graph::children`].
 ///
 /// Two `NodeData` hooks keep their default behaviour, on purpose:
 ///
@@ -258,25 +189,12 @@ pub struct PayloadNode<T, Ix: IndexType = i64> {
     /// [`PayloadNode::payload`], [`PayloadNode::payload_mut`],
     /// [`PayloadNode::into_payload`], or the `Deref`/`DerefMut` impls.
     payload: T,
-    /// Parent ids (incoming links). **Private** (same rule as [`Node`] since
-    /// P1 chantier A1, note 116): adjacency is modified only through the
-    /// validated link operations ([`Graph::link`], [`Graph::unlink`]); read
-    /// it with [`PayloadNode::parents`].
-    parents: Vec<Ix>,
-    /// Child ids (outgoing links). **Private**, see [`PayloadNode::parents`];
-    /// read it with [`PayloadNode::children`].
-    children: Vec<Ix>,
 }
 
 impl<T, Ix: IndexType> PayloadNode<T, Ix> {
     /// Create a node with the given id and payload (no links yet).
     pub fn new(id: Ix, payload: T) -> Self {
-        PayloadNode {
-            id,
-            payload,
-            parents: Vec::new(),
-            children: Vec::new(),
-        }
+        PayloadNode { id, payload }
     }
 
     /// User payload, read-only.
@@ -284,7 +202,7 @@ impl<T, Ix: IndexType> PayloadNode<T, Ix> {
         &self.payload
     }
 
-    /// Mutable access to the user payload (id and adjacency are untouched).
+    /// Mutable access to the user payload (the id is untouched).
     pub fn payload_mut(&mut self) -> &mut T {
         &mut self.payload
     }
@@ -293,30 +211,6 @@ impl<T, Ix: IndexType> PayloadNode<T, Ix> {
     pub fn into_payload(self) -> T {
         self.payload
     }
-
-    /// Parent ids (incoming links), read-only.
-    ///
-    /// The field is private (same rule as [`Node::parents`]): adjacency is
-    /// modified only through the validated link operations
-    /// ([`Graph::link`], [`Graph::unlink`]).
-    pub fn parents(&self) -> &[Ix] {
-        &self.parents
-    }
-
-    /// Child ids (outgoing links), read-only. See [`PayloadNode::parents`].
-    pub fn children(&self) -> &[Ix] {
-        &self.children
-    }
-
-    /// Whether the node has no parent.
-    pub fn is_root(&self) -> bool {
-        self.parents.is_empty()
-    }
-
-    /// Whether the node has no child.
-    pub fn is_leaf(&self) -> bool {
-        self.children.is_empty()
-    }
 }
 
 impl<T, Ix: IndexType> std::ops::Deref for PayloadNode<T, Ix> {
@@ -324,8 +218,8 @@ impl<T, Ix: IndexType> std::ops::Deref for PayloadNode<T, Ix> {
 
     /// Dereferences to the payload: fields and methods of `T` are reachable
     /// directly on the node (`node.len()` for a `String` payload). Inherent
-    /// items of `PayloadNode` (`id`, `parents`, `children`, …) take
-    /// precedence over same-named items of `T`.
+    /// items of `PayloadNode` (`id`, `payload`, …) take precedence over
+    /// same-named items of `T`.
     fn deref(&self) -> &T {
         &self.payload
     }
@@ -346,28 +240,6 @@ impl<T, Ix: IndexType> NodeData<Ix> for PayloadNode<T, Ix> {
     }
     fn set_id(&mut self, id: Ix) {
         self.id = id;
-    }
-    fn parents(&self) -> &[Ix] {
-        &self.parents
-    }
-    fn children(&self) -> &[Ix] {
-        &self.children
-    }
-    fn add_parent(&mut self, id: Ix) {
-        self.parents.push(id);
-    }
-    fn add_child(&mut self, id: Ix) {
-        self.children.push(id);
-    }
-    fn remove_parent(&mut self, id: Ix) {
-        self.parents.retain(|&p| p != id);
-    }
-    fn remove_child(&mut self, id: Ix) {
-        self.children.retain(|&c| c != id);
-    }
-    fn clear_links(&mut self) {
-        self.parents.clear();
-        self.children.clear();
     }
     // `is_date_node` and `label_hash` intentionally keep their trait defaults
     // (see the struct-level doc): a generic payload is never a date node and
@@ -534,6 +406,19 @@ pub enum UnionError<Ix: IndexType = i64> {
     InvalidLink(#[from] LinkError<Ix>),
 }
 
+/// Adjacency lists of a single node, owned by [`Graph`] (field `adj`) since
+/// chantier A2 (note 126): the node payload no longer carries `parents`/
+/// `children`. Crate-visible so that unit tests of any `src/` module can
+/// build incoherent fixtures through [`Graph::adj_mut_raw`] or direct field
+/// access (same-module tests).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Adj<Ix: IndexType = i64> {
+    /// Parent ids (incoming links).
+    pub parents: Vec<Ix>,
+    /// Child ids (outgoing links).
+    pub children: Vec<Ix>,
+}
+
 /// A constrained DAG of nodes with directed parent -> child links.
 ///
 /// The type parameter `C` selects the link constraints (see
@@ -546,27 +431,37 @@ pub enum UnionError<Ix: IndexType = i64> {
 /// use can plug its own payload and weights:
 /// `Graph<Multitree, MyPayload, f64>`.
 ///
-/// **Security note (deserialization)**: `Deserialize` is derived without
-/// validation — nodes, links and weights are rebuilt as-is. When importing
-/// **untrusted** input, call [`Graph::validate_global`] after deserializing
-/// (it checks structure, weights in both directions, acyclicity and the
-/// constraint set), and [`Graph::try_rebuild_closure`] only on a validated
-/// graph — it refuses invalid input fail-closed. Algorithms are hardened
-/// against incoherent graphs (no panic on the audited paths — security audit
-/// lots A+B, P0 MR 1 `unlink`; **not** a blanket guarantee: the audit is
-/// path-by-path, and `get_mut` remains a documented low-level bypass), so a
-/// non-validated import cannot crash the process on those paths; it can only
-/// yield meaningless results.
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(bound(
-    serialize = "N: serde::Serialize, E: serde::Serialize, Ix: serde::Serialize",
-    deserialize = "N: serde::Deserialize<'de>, E: serde::Deserialize<'de>, Ix: serde::Deserialize<'de>"
-))]
+/// **Security note (deserialization)**: since chantier A2 (note 126) the
+/// format is serde v2 (`nodes` + explicit `links`) and `Deserialize` is
+/// **fail-closed**: it rebuilds through the validated paths
+/// (`try_add_node` + `link_weighted`), so any incoherent input (duplicate id,
+/// link to an unknown id, cycle, diamond under `Multitree`, missing weight)
+/// is refused with a structured error instead of being accepted as-is.
+/// The incremental closure stays dormant after deserialization — call
+/// [`Graph::try_rebuild_closure`] explicitly. `Serialize` is fail-closed
+/// too: a link without a weight entry (incoherent graph) fails the
+/// serialization instead of being silently dropped. Algorithms remain hardened
+/// against incoherent graphs built through the documented low-level bypasses
+/// (no panic on the audited paths; **not** a blanket guarantee — the audit is
+/// path-by-path, and `get_mut` remains a documented low-level bypass).
 pub struct Graph<C: Constraints = Multitree, N = Node, E = (), Ix: IndexType = i64> {
     /// Node storage. Private on purpose: mutating it directly would bypass link
     /// validation and could break the constraint invariants. Use `nodes()` to
     /// read, and `link`/`unlink`/`add_node` to modify.
     nodes: HashMap<Ix, N>,
+    /// Adjacency lists, keyed by node id (chantier A2, note 126): the payload
+    /// `N` no longer carries `parents`/`children`. Private; read through
+    /// [`Graph::parents`] / [`Graph::children`], mutate through the validated
+    /// link operations (`link_weighted`/`unlink`/`remove_node`/…) or, from
+    /// unit tests only, [`Graph::adj_mut_raw`].
+    ///
+    /// **Dense invariant**: every id present in `nodes` has an entry here
+    /// (possibly empty) — created by `add_node`/`try_add_node`, removed by
+    /// `remove_node`, remapped by `compact_ids`. The `Vec` entries may still
+    /// reference dangling ids on incoherent graphs built through the
+    /// low-level bypasses: that is what [`crate::validation`] detects, not the
+    /// type.
+    adj: HashMap<Ix, Adj<Ix>>,
     /// Edge weights, keyed by `(origin, dest)`. Private for the same reason as
     /// `nodes`; use `edge_weight`/`link_weighted`/`unlink`.
     weights: HashMap<(Ix, Ix), E>,
@@ -576,24 +471,22 @@ pub struct Graph<C: Constraints = Multitree, N = Node, E = (), Ix: IndexType = i
     /// closure stale without rebuilding it. Skipped by serde — after
     /// deserializing, call [`Graph::try_rebuild_closure`] (until then, constraint
     /// checks fall back to on-the-fly reachability).
-    #[serde(skip)]
     desc: HashMap<Ix, HashSet<Ix>>,
     /// Incremental transitive closure, backward: `anc[x]` = nodes that reach
     /// `x`. Same maintenance rules as `desc`.
-    #[serde(skip)]
     anc: HashMap<Ix, HashSet<Ix>>,
     /// Whether `desc`/`anc` are in sync with `nodes`. `false` by default
     /// (`Graph::new()` starts dormant: links alone never activate the
     /// incremental path); set to `true` by [`Graph::try_rebuild_closure`], and by
     /// `link_weighted` only when the closure was already fresh; set to `false`
     /// by `unlink`/`remove_node`/`compact_ids` (constraint checks then fall
-    /// back to on-the-fly reachability) and by serde deserialization (the maps
-    /// come back empty). Never rebuilt automatically — call
+    /// back to on-the-fly reachability) and by serde deserialization (the
+    /// flag comes back false; the maps carry only the empty per-node entries
+    /// `add_node` inserts during the validated rebuild). Never rebuilt
+    /// automatically — call
     /// [`Graph::try_rebuild_closure`] to restore the O(1) checks.
-    #[serde(skip)]
     closure_valid: bool,
     /// Constraint-set marker (zero-sized).
-    #[serde(skip)]
     _constraints: PhantomData<C>,
 }
 
@@ -604,6 +497,7 @@ impl<C: Constraints, N: NodeData<Ix> + Clone, E: Clone, Ix: IndexType> Clone
     fn clone(&self) -> Self {
         Graph {
             nodes: self.nodes.clone(),
+            adj: self.adj.clone(),
             weights: self.weights.clone(),
             desc: self.desc.clone(),
             anc: self.anc.clone(),
@@ -628,7 +522,9 @@ impl<C: Constraints, N: NodeData<Ix> + PartialEq, E: PartialEq, Ix: IndexType> P
     for Graph<C, N, E, Ix>
 {
     fn eq(&self, other: &Self) -> bool {
-        self.nodes == other.nodes && self.weights == other.weights
+        // `adj` is compared too: before chantier A2 the adjacency lived inside
+        // the payloads, so `nodes == nodes` implicitly compared it.
+        self.nodes == other.nodes && self.adj == other.adj && self.weights == other.weights
     }
 }
 impl<C: Constraints, N: NodeData<Ix> + PartialEq, E: PartialEq, Ix: IndexType> Eq
@@ -640,12 +536,134 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Default for Graph<C, N, 
     fn default() -> Self {
         Graph {
             nodes: HashMap::new(),
+            adj: HashMap::new(),
             weights: HashMap::new(),
             desc: HashMap::new(),
             anc: HashMap::new(),
             closure_valid: false,
             _constraints: PhantomData,
         }
+    }
+}
+
+/// One link record of the serde v2 wire format: `{ "origin", "dest",
+/// "weight" }`.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "E: serde::Serialize, Ix: serde::Serialize",
+    deserialize = "E: serde::Deserialize<'de>, Ix: serde::Deserialize<'de>"
+))]
+struct LinkRecord<E, Ix> {
+    /// Link origin.
+    origin: Ix,
+    /// Link destination.
+    dest: Ix,
+    /// Edge weight (carried by the link, so no separate weight table).
+    weight: E,
+}
+
+/// Serde v2 wire format of [`Graph`] (chantier A2, note 126): `nodes` is a
+/// map id -> payload (no adjacency in the payload) sorted by id, and `links`
+/// is a sequence of `{ origin, dest, weight }` records sorted by
+/// `(origin, dest)` — deterministic output (note 126 #5). The incremental
+/// closure (`desc`/`anc`/`closure_valid`) is not serialized — it stays
+/// dormant after an import until an explicit [`Graph::try_rebuild_closure`].
+/// `Serialize` is fail-closed too: a link without a weight entry (incoherent
+/// graph) fails the serialization instead of being silently dropped.
+#[derive(serde::Deserialize)]
+#[serde(bound(
+    deserialize = "N: serde::Deserialize<'de>, E: serde::Deserialize<'de>, Ix: crate::index::IndexType + serde::Deserialize<'de>"
+))]
+struct GraphWire<N, E, Ix> {
+    /// Node payloads keyed by id (adjacency excluded).
+    nodes: HashMap<Ix, N>,
+    /// Link records with their weights.
+    links: Vec<LinkRecord<E, Ix>>,
+}
+
+/// Borrowed view serialized in place of [`GraphWire`] (no clone of payloads
+/// or weights).
+#[derive(serde::Serialize)]
+#[serde(bound(
+    serialize = "N: serde::Serialize, E: serde::Serialize, Ix: crate::index::IndexType + serde::Serialize"
+))]
+struct GraphWireRef<'a, N, E, Ix> {
+    /// Node payloads keyed by id (adjacency excluded), sorted by id.
+    nodes: std::collections::BTreeMap<Ix, &'a N>,
+    /// Link records with borrowed weights, sorted by `(origin, dest)`.
+    links: Vec<LinkRecord<&'a E, Ix>>,
+}
+
+/// Manual `Serialize` (serde v2, chantier A2): nodes map sorted by id +
+/// links sorted by `(origin, dest)` — deterministic output (note 126 #5).
+/// **Fail-closed**: a link without a weight entry (incoherent graph, only
+/// constructible through the low-level bypasses) fails the whole
+/// serialization with [`ValidationError::MissingWeight`] instead of silently
+/// dropping the link.
+impl<
+    C: Constraints,
+    N: NodeData<Ix> + serde::Serialize,
+    E: serde::Serialize,
+    Ix: IndexType + serde::Serialize,
+> serde::Serialize for Graph<C, N, E, Ix>
+{
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // Links come from the adjacency (the link source of truth), each with
+        // its weight entry.
+        let mut links: Vec<LinkRecord<&E, Ix>> = Vec::new();
+        for &id in self.nodes.keys() {
+            for &c in self.children(id) {
+                let Some(w) = self.weights.get(&(id, c)) else {
+                    return Err(serde::ser::Error::custom(
+                        ValidationError::<Ix>::MissingWeight { from: id, to: c },
+                    ));
+                };
+                links.push(LinkRecord {
+                    origin: id,
+                    dest: c,
+                    weight: w,
+                });
+            }
+        }
+        links.sort_unstable_by_key(|l| (l.origin, l.dest));
+        // Nodes sorted by id (BTreeMap): a plain HashMap iterates in random
+        // order, which would make the output non-deterministic.
+        let nodes: std::collections::BTreeMap<Ix, &N> =
+            self.nodes.iter().map(|(id, n)| (*id, n)).collect();
+        GraphWireRef { nodes, links }.serialize(serializer)
+    }
+}
+
+/// Manual `Deserialize` (serde v2, chantier A2) — **fail-closed**: the graph is
+/// rebuilt through the validated paths (`try_add_node` + `link_weighted`),
+/// and the `parents` lists are derived from the `children` by `link_weighted`.
+/// Any incoherent input (payload id ≠ map key, duplicate id, link to an
+/// unknown id, duplicate link, cycle, diamond under `Multitree`, …) is
+/// refused with a structured error; the closure stays dormant.
+impl<'de, C, N, E, Ix> serde::Deserialize<'de> for Graph<C, N, E, Ix>
+where
+    C: Constraints,
+    N: NodeData<Ix> + Clone + serde::Deserialize<'de>,
+    E: Clone + serde::Deserialize<'de>,
+    Ix: IndexType + serde::Deserialize<'de>,
+{
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = GraphWire::<N, E, Ix>::deserialize(deserializer)?;
+        let mut g = Graph::<C, N, E, Ix>::new();
+        for (key, payload) in wire.nodes {
+            if payload.id() != key {
+                return Err(serde::de::Error::custom(ValidationError::NodeIdMismatch {
+                    key,
+                    id: payload.id(),
+                }));
+            }
+            g.try_add_node(payload).map_err(serde::de::Error::custom)?;
+        }
+        for link in wire.links {
+            g.link_weighted(link.origin, link.dest, link.weight)
+                .map_err(serde::de::Error::custom)?;
+        }
+        Ok(g)
     }
 }
 
@@ -716,6 +734,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         self.closure_valid = false;
         let id = node.id();
         self.nodes.insert(id, node);
+        // Dense adjacency invariant (chantier A2, note 126): every id in
+        // `nodes` gets an `adj` entry (empty for a fresh node; a replaced id
+        // keeps no stale links — documented low-level behavior, same as the
+        // payload replacement above).
+        self.adj.insert(id, Adj::default());
         // keep the incremental closure aligned (a fresh node reaches nothing
         // and is reached by nothing yet)
         self.desc.insert(id, HashSet::new());
@@ -724,11 +747,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
 
     /// Validated node insertion (P1 chantier A1, note 116).
     ///
-    /// Refuses, leaving the graph **strictly unchanged**:
-    /// - a **duplicate id** → [`ValidationError::DuplicateId`];
-    /// - a payload with **pre-filled adjacency** (non-empty `parents()` or
-    ///   `children()`) → [`ValidationError::UnexpectedAdjacency`]
-    ///   (adjacency is built through the validated link operations only).
+    /// Refuses a **duplicate id**, leaving the graph **strictly unchanged** →
+    /// [`ValidationError::DuplicateId`]. (Since chantier A2 the payload no
+    /// longer carries adjacency, so the former `UnexpectedAdjacency` check is
+    /// vacuous: adjacency is built through the validated link operations
+    /// only.)
     ///
     /// On success, delegates to [`Graph::add_node`] (conservative closure
     /// invalidation included). [`Graph::add_node`] remains available as the
@@ -737,9 +760,6 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let id = node.id();
         if self.nodes.contains_key(&id) {
             return Err(ValidationError::DuplicateId(id));
-        }
-        if !node.parents().is_empty() || !node.children().is_empty() {
-            return Err(ValidationError::UnexpectedAdjacency { id });
         }
         self.add_node(node);
         Ok(())
@@ -784,8 +804,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let mut desc: HashMap<Ix, HashSet<Ix>> = HashMap::with_capacity(self.nodes.len());
         let mut anc: HashMap<Ix, HashSet<Ix>> = HashMap::with_capacity(self.nodes.len());
         for &id in self.nodes.keys() {
-            // forward BFS from id — MR-6a (note 119 G2): shared helper
-            let out = self.bfs_reachable_set(id, |n: &N| n.children());
+            // forward BFS from id — MR-6a (note 119 G2): shared helper, now
+            // reading the adjacency from `Graph::adj` (chantier A2)
+            let out = self.bfs_reachable_set(id, Dir::Out);
             desc.insert(id, out);
             anc.insert(id, HashSet::new());
         }
@@ -870,22 +891,20 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Get a mutable node by id.
     ///
     /// **Deprecated** (P1 chantier A1, note 116 — doc-level deprecation,
-    /// transition douce) : low-level structural bypass. The returned payload
-    /// exposes the structural mutators (`add_child`, `add_parent`, …), so
-    /// this can create an incoherent graph bypassing link validation. It
-    /// will be removed or restricted at chantier A2 (adjacency moves into
-    /// `Graph`, note 116). Use the validated operations ([`Graph::link`],
+    /// transition douce) : low-level **payload-only** bypass. Since chantier
+    /// A2 (note 126) the adjacency lives in the graph (field `adj`), so the
+    /// returned payload no longer exposes any structural mutator — it can only
+    /// edit the payload. Use the validated operations ([`Graph::link`],
     /// [`Graph::unlink`], [`Graph::try_add_node`]) for structure, and the
-    /// dedicated payload-mutation API (chantier A3) for payload-only edits.
+    /// dedicated payload-mutation API (chantier A3, `update_payload`, which
+    /// preserves the closure) for payload-only edits.
     ///
-    /// **Low-level access** (P1 debt): the returned payload exposes the
-    /// structural mutators (`add_child`, `add_parent`, …), so this can create
-    /// an incoherent graph bypassing link validation. **The incremental
-    /// closure is invalidated conservatively before returning the reference**,
-    /// even for a payload-only mutation: the flag can no longer be trusted,
-    /// and queries fall back to on-the-fly reachability until an explicit
-    /// [`Graph::try_rebuild_closure`]. A dedicated payload-only mutation API
-    /// (keeping the closure fresh) is tracked as P1.
+    /// **Low-level access** (kept until A3, arbitrage note 126 #4): **the
+    /// incremental closure is still invalidated conservatively before
+    /// returning the reference**, even though the mutation is now
+    /// payload-only: the flag can no longer be trusted, and queries fall back
+    /// to on-the-fly reachability until an explicit
+    /// [`Graph::try_rebuild_closure`].
     pub fn get_mut(&mut self, id: Ix) -> Option<&mut N> {
         // Conservative invalidation (plan P0 MR 2): the caller may mutate
         // structure through the returned reference, so the closure maps can
@@ -894,12 +913,44 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         self.nodes.get_mut(&id)
     }
 
+    /// Child ids (outgoing links) of `id`, in insertion order. Read-only;
+    /// returns an empty slice for an unknown id (never panics). This is the
+    /// chantier A2 (note 126) replacement for `g.get(id).children()`: the
+    /// adjacency now lives in the graph, not in the payload.
+    #[must_use]
+    pub fn children(&self, id: Ix) -> &[Ix] {
+        self.adj.get(&id).map_or(&[], |a| a.children.as_slice())
+    }
+
+    /// Parent ids (incoming links) of `id`, in insertion order. Read-only;
+    /// returns an empty slice for an unknown id (never panics). See
+    /// [`Graph::children`].
+    #[must_use]
+    pub fn parents(&self, id: Ix) -> &[Ix] {
+        self.adj.get(&id).map_or(&[], |a| a.parents.as_slice())
+    }
+
+    /// Crate-internal raw mutable access to the adjacency entry of `id`
+    /// (**low-level, test/fixture use only** — same role as the `get_mut`
+    /// bypass had for adjacency before chantier A2): bypasses link
+    /// validation, so it can build an incoherent graph. Returns `None` for
+    /// an unknown id.
+    ///
+    /// **The incremental closure is invalidated conservatively before
+    /// returning the reference** (same rule as [`Graph::get_mut`], P0 MR 2):
+    /// queries fall back to on-the-fly reachability until an explicit
+    /// [`Graph::try_rebuild_closure`]. Only compiled in test builds — the
+    /// non-test raw path is [`Graph::apply_link_raw`].
+    #[cfg(test)]
+    pub(crate) fn adj_mut_raw(&mut self, id: Ix) -> Option<&mut Adj<Ix>> {
+        self.closure_valid = false;
+        self.adj.get_mut(&id)
+    }
+
     /// Whether `origin -> child` link exists.
     #[must_use]
     pub fn has_child(&self, origin: Ix, dest: Ix) -> bool {
-        self.get(origin)
-            .map(|n| n.children().contains(&dest))
-            .unwrap_or(false)
+        self.children(origin).contains(&dest)
     }
 
     /// All node ids, sorted by id ascending.
@@ -915,9 +966,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     pub fn root_ids(&self) -> Vec<Ix> {
         let mut roots: Vec<Ix> = self
             .nodes
-            .values()
-            .filter(|n| n.parents().is_empty())
-            .map(|n| n.id())
+            .keys()
+            .filter(|&id| self.parents(*id).is_empty())
+            .copied()
             .collect();
         roots.sort_unstable();
         roots
@@ -928,11 +979,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     #[must_use]
     pub fn descendant_ids(&self, id: Ix) -> Vec<Ix> {
         // MR-6a (note 119 G2): inline BFS mutualized into the shared helper
-        // (src/traversal.rs); sorted output unchanged.
-        let mut out: Vec<Ix> = self
-            .bfs_reachable_set(id, |n: &N| n.children())
-            .into_iter()
-            .collect();
+        // (src/traversal.rs); sorted output unchanged. Chantier A2: the
+        // helper reads `Graph::adj`.
+        let mut out: Vec<Ix> = self.bfs_reachable_set(id, Dir::Out).into_iter().collect();
         out.sort_unstable();
         out
     }
@@ -942,11 +991,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     #[must_use]
     pub fn ancestor_ids(&self, id: Ix) -> Vec<Ix> {
         // MR-6a (note 119 G2): inline BFS mutualized into the shared helper
-        // (src/traversal.rs); sorted output unchanged.
-        let mut out: Vec<Ix> = self
-            .bfs_reachable_set(id, |n: &N| n.parents())
-            .into_iter()
-            .collect();
+        // (src/traversal.rs); sorted output unchanged. Chantier A2: the
+        // helper reads `Graph::adj`.
+        let mut out: Vec<Ix> = self.bfs_reachable_set(id, Dir::In).into_iter().collect();
         out.sort_unstable();
         out
     }
@@ -956,11 +1003,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     pub fn leaf_ids(&self, id: Ix) -> Vec<Ix> {
         self.descendant_ids(id)
             .into_iter()
-            .filter(|&d| {
-                self.get(d)
-                    .map(|n| n.children().is_empty())
-                    .unwrap_or(false)
-            })
+            // same contract as before chantier A2: a dangling descendant id
+            // (incoherent graph) is NOT a leaf
+            .filter(|&d| self.nodes.contains_key(&d) && self.children(d).is_empty())
             .collect()
     }
 
@@ -976,14 +1021,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let mut seen = HashSet::from([a]);
         let mut queue = VecDeque::from([a]);
         while let Some(cur) = queue.pop_front() {
-            if let Some(n) = self.get(cur) {
-                for &c in n.children() {
-                    if c == b {
-                        return true;
-                    }
-                    if seen.insert(c) {
-                        queue.push_back(c);
-                    }
+            for &c in self.children(cur) {
+                if c == b {
+                    return true;
+                }
+                if seen.insert(c) {
+                    queue.push_back(c);
                 }
             }
         }
@@ -1225,15 +1268,14 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// `O(Σ k_x² · |anc|)` over multi-parent nodes `x`).
     #[must_use]
     pub fn classify_constraints(&self) -> ConstraintClass<Ix> {
-        // Links are read from the payload adjacency (NodeData::children),
-        // the structure actually carried by the nodes — consistent with
-        // to_graphml / has_child, and meaningful on incoherent graphs
-        // (e.g. hand-mutated or unvalidated imports) where the weights
-        // table may diverge from the adjacency.
+        // Links are read from the graph adjacency (`adj`, chantier A2) —
+        // consistent with to_graphml / has_child, and meaningful on incoherent
+        // graphs (e.g. hand-mutated fixtures) where the weights table may
+        // diverge from the adjacency.
         let nodes: Vec<Ix> = self.nodes().keys().copied().collect();
         let mut links: Vec<(Ix, Ix)> = Vec::new();
-        for (&id, n) in self.nodes() {
-            for &c in n.children() {
+        for &id in self.nodes().keys() {
+            for &c in self.children(id) {
                 links.push((id, c));
             }
         }
@@ -1283,10 +1325,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 continue; // paths start here; do not accumulate into `from`
             }
             let mut total: u64 = 0;
-            if let Some(node) = self.get(v) {
-                for &p in node.parents() {
-                    total = total.saturating_add(c.get(&p).copied().unwrap_or(0));
-                }
+            for &p in self.parents(v) {
+                total = total.saturating_add(c.get(&p).copied().unwrap_or(0));
             }
             if total > 0 {
                 c.insert(v, total);
@@ -1307,17 +1347,15 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             paths.push(path.clone());
             return;
         }
-        if let Some(n) = self.get(cur) {
-            for &c in n.children() {
-                if on_path.contains(&c) {
-                    continue; // cycle guard (multitrees are acyclic)
-                }
-                on_path.insert(c);
-                path.push(c);
-                self.dfs_paths(c, b, path, on_path, paths);
-                path.pop();
-                on_path.remove(&c);
+        for &c in self.children(cur) {
+            if on_path.contains(&c) {
+                continue; // cycle guard (multitrees are acyclic)
             }
+            on_path.insert(c);
+            path.push(c);
+            self.dfs_paths(c, b, path, on_path, paths);
+            path.pop();
+            on_path.remove(&c);
         }
     }
 
@@ -1446,10 +1484,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 on_stack.remove(&cur);
                 continue;
             }
-            let children: Vec<Ix> = self
-                .get(cur)
-                .map(|n| n.children().to_vec())
-                .unwrap_or_default();
+            let children: Vec<Ix> = self.children(cur).to_vec();
             if idx < children.len() {
                 stack.push((cur, idx + 1));
                 let c = children[idx];
@@ -1519,9 +1554,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     {
         for n in self.nodes.values() {
             if pred(n) {
-                let mut copy = n.clone();
-                copy.clear_links();
-                out.add_node(copy);
+                // chantier A2: the payload carries no adjacency, and
+                // `add_node` creates a fresh empty `adj` entry — the old
+                // `clear_links()` call is vacuous now.
+                out.add_node(n.clone());
             }
         }
     }
@@ -1546,10 +1582,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// existing nodes); returning false keeps the edge so the fail-closed
     /// variant reports the incoherence instead of panicking here.
     fn edge_is_redundant(&self, origin: Ix, child: Ix) -> bool {
-        let Some(n) = self.get(origin) else {
+        if !self.nodes.contains_key(&origin) {
             return false;
         };
-        n.children()
+        self.children(origin)
             .iter()
             .any(|&w| w != child && self.reachable(w, child))
     }
@@ -1576,7 +1612,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
                 continue; // unreachable: id comes from self's own keys
             };
             let mut n2 = n.clone();
-            n2.clear_links(); // adjacency is rebuilt by link_weighted below
+            // chantier A2: no adjacency in the payload to clear — `add_node`
+            // inserts a fresh empty `adj` entry, rebuilt by link_weighted below
             n2.set_id(id);
             g.add_node(n2);
         }
@@ -1645,11 +1682,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // infallible contract — `try_filter` re-links in sorted order and
         // fails closed with `MissingWeight`.
         self.copy_nodes_into(&mut out, pred);
-        for (&id, n) in &self.nodes {
+        for &id in self.nodes.keys() {
             if !out.nodes.contains_key(&id) {
                 continue;
             }
-            for &c in n.children() {
+            for &c in self.children(id) {
                 if out.nodes.contains_key(&c) {
                     if let Some(w) = self.weights.get(&(id, c)) {
                         let _ = out.link_weighted(id, c, w.clone());
@@ -1692,7 +1729,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             if !out.nodes.contains_key(&id) {
                 continue;
             }
-            let mut children: Vec<Ix> = self.nodes[&id].children().to_vec();
+            let mut children: Vec<Ix> = self.children(id).to_vec();
             children.sort_unstable();
             for c in children {
                 if !out.nodes.contains_key(&c) {
@@ -1726,21 +1763,21 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let nb: HashSet<Ix> = sb.nodes.keys().copied().collect();
         let ea: HashSet<(Ix, Ix)> = sa
             .nodes
-            .values()
-            .flat_map(|n| {
-                n.children()
+            .keys()
+            .flat_map(|&id| {
+                sa.children(id)
                     .iter()
-                    .map(|&c| (n.id(), c))
+                    .map(move |&c| (id, c))
                     .collect::<Vec<_>>()
             })
             .collect();
         let eb: HashSet<(Ix, Ix)> = sb
             .nodes
-            .values()
-            .flat_map(|n| {
-                n.children()
+            .keys()
+            .flat_map(|&id| {
+                sb.children(id)
                     .iter()
-                    .map(|&c| (n.id(), c))
+                    .map(move |&c| (id, c))
                     .collect::<Vec<_>>()
             })
             .collect();
@@ -1806,14 +1843,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let mut available: std::collections::BTreeSet<Ix> = std::collections::BTreeSet::new();
         for &v in self.nodes.keys() {
             let d = self
-                .get(v)
-                .map(|n| {
-                    n.parents()
-                        .iter()
-                        .filter(|&&p| self.nodes.contains_key(&p))
-                        .count()
-                })
-                .unwrap_or(0);
+                .parents(v)
+                .iter()
+                .filter(|&&p| self.nodes.contains_key(&p))
+                .count();
             indeg.insert(v, d);
             if d == 0 {
                 available.insert(v);
@@ -1848,20 +1881,18 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             current.push(v);
             let mut decremented: Vec<Ix> = Vec::new();
             let mut newly: Vec<Ix> = Vec::new();
-            if let Some(node) = self.get(v) {
-                for &c in node.children() {
-                    if c == v {
-                        continue; // self-loop guard (incoherent graphs)
-                    }
-                    if let Some(e) = indeg.get_mut(&c)
-                        && *e > 0
-                    {
-                        *e -= 1;
-                        decremented.push(c);
-                        if *e == 0 {
-                            available.insert(c);
-                            newly.push(c);
-                        }
+            for &c in self.children(v) {
+                if c == v {
+                    continue; // self-loop guard (incoherent graphs)
+                }
+                if let Some(e) = indeg.get_mut(&c)
+                    && *e > 0
+                {
+                    *e -= 1;
+                    decremented.push(c);
+                    if *e == 0 {
+                        available.insert(c);
+                        newly.push(c);
                     }
                 }
             }
@@ -1968,7 +1999,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // HashMap lookup per node per pass.
         let mut nodes: Vec<(&Ix, &N)> = self.nodes.iter().collect();
         nodes.sort_unstable_by_key(|entry| entry.0);
-        let edge_count: usize = self.nodes.values().map(|n| n.children().len()).sum();
+        let edge_count: usize = self.nodes.keys().map(|&id| self.children(id).len()).sum();
         let mut out = String::with_capacity(64 + nodes.len() * 48 + edge_count * 40);
         out.push_str("digraph {\n  rankdir=TB;\n  node [shape=box];\n");
         // Nodes
@@ -1980,8 +2011,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             out.push_str("\"];\n");
         }
         // Edges
-        for (id, node) in nodes.iter() {
-            for &child in node.children() {
+        for (id, _node) in nodes.iter() {
+            for &child in self.children(**id) {
                 out.push_str("  \"");
                 write!(out, "{}", id).ok();
                 out.push_str("\" -> \"");
@@ -2019,7 +2050,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // sorted (id, node) pairs are reused for both passes.
         let mut nodes: Vec<(&Ix, &N)> = self.nodes.iter().collect();
         nodes.sort_unstable_by_key(|entry| entry.0);
-        let edge_count: usize = self.nodes.values().map(|n| n.children().len()).sum();
+        let edge_count: usize = self.nodes.keys().map(|&id| self.children(id).len()).sum();
         let mut out = String::with_capacity(128 + nodes.len() * 72 + edge_count * 40);
         out.push_str(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
@@ -2033,8 +2064,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             write!(XmlContentEsc(&mut out), "{:?}", node).ok();
             out.push_str("</data>\n    </node>\n");
         }
-        for (id, node) in nodes.iter() {
-            for &child in node.children() {
+        for (id, _node) in nodes.iter() {
+            for &child in self.children(**id) {
                 out.push_str("    <edge source=\"");
                 write!(XmlAttrEsc(&mut out), "{}", id).ok();
                 out.push_str("\" target=\"");
@@ -2067,7 +2098,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // sorted (id, node) pairs are reused for both passes.
         let mut nodes: Vec<(&Ix, &N)> = self.nodes.iter().collect();
         nodes.sort_unstable_by_key(|entry| entry.0);
-        let edge_count: usize = self.nodes.values().map(|n| n.children().len()).sum();
+        let edge_count: usize = self.nodes.keys().map(|&id| self.children(id).len()).sum();
         let mut out = String::with_capacity(32 + nodes.len() * 56 + edge_count * 28);
 
         out.push_str("{\"nodes\":[");
@@ -2083,8 +2114,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         }
         out.push_str("],\"links\":[");
         let mut first = true;
-        for (id, node) in nodes.iter() {
-            for &child in node.children() {
+        for (id, _node) in nodes.iter() {
+            for &child in self.children(**id) {
                 if !first {
                     out.push(',');
                 }
@@ -2135,8 +2166,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // `try_transitive_reduction` re-links in sorted order and fails
         // closed with `MissingWeight`.
         self.copy_all_nodes_into(&mut out);
-        for (&id, n) in &self.nodes {
-            for &c in n.children() {
+        for &id in self.nodes.keys() {
+            for &c in self.children(id) {
                 // keep edge id->c only if no other path id->...->c exists,
                 // i.e. no other child w of id reaches c
                 if !self.edge_is_redundant(id, c) {
@@ -2179,8 +2210,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let mut ids: Vec<Ix> = self.nodes.keys().copied().collect();
         ids.sort_unstable();
         for id in ids {
-            let n = &self.nodes[&id];
-            let mut children: Vec<Ix> = n.children().to_vec();
+            let mut children: Vec<Ix> = self.children(id).to_vec();
             children.sort_unstable();
             for c in children {
                 // keep edge id->c only if no other path id->...->c exists,
@@ -2213,13 +2243,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         C: UniquePath,
     {
         let mut problems = Vec::new();
-        for (&id, n) in &self.nodes {
-            for &c in n.children() {
+        for &id in self.nodes.keys() {
+            for &c in self.children(id) {
                 if !self.nodes.contains_key(&c) {
                     problems.push(format!("node {id} has missing child {c}"));
                 }
             }
-            for &p in n.parents() {
+            for &p in self.parents(id) {
                 if !self.nodes.contains_key(&p) {
                     problems.push(format!("node {id} has missing parent {p}"));
                 }
@@ -2284,8 +2314,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             n.label_hash(&mut h);
             // get(), not indexing: dangling child ids are ignored rather
             // than panicking (they are reported by check_invariants)
-            let mut child_labels: Vec<u64> = n
-                .children()
+            let mut child_labels: Vec<u64> = self
+                .children(id)
                 .iter()
                 .filter_map(|c| label.get(c).copied())
                 .collect();
@@ -2304,8 +2334,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// colouring reaches a fixpoint (defensive break — a fixpoint is stable
     /// under further rounds, so this only saves work).
     ///
-    /// Adjacency is read with `get()`, not indexing: dangling parent/child
-    /// ids are ignored rather than panicking (they are reported by
+    /// Adjacency is read via `Graph::parents`/`Graph::children` (chantier A2:
+    /// empty slice for unknown ids, never panics); dangling parent/child ids
+    /// are ignored by the `color.get` filter (they are reported by
     /// [`Graph::check_invariants`]).
     fn wl_bidir_colors(&self, max_rounds: usize) -> HashMap<Ix, u64> {
         use std::collections::hash_map::DefaultHasher;
@@ -2323,17 +2354,18 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         for _ in 0..max_rounds.max(1) {
             let mut next: HashMap<Ix, u64> = HashMap::with_capacity(ids.len());
             for &id in &ids {
-                let n = &self.nodes[&id];
-                // get(), not indexing: dangling parent/child ids are ignored
-                // rather than panicking (they are reported by check_invariants)
-                let mut parent_colors: Vec<u64> = n
-                    .parents()
+                // Chantier A2: adjacency via Graph::parents/children (empty
+                // slice for unknown ids, never panics); dangling ids are
+                // ignored by the color.get filter (reported by
+                // check_invariants)
+                let mut parent_colors: Vec<u64> = self
+                    .parents(id)
                     .iter()
                     .filter_map(|p| color.get(p).copied())
                     .collect();
                 parent_colors.sort_unstable();
-                let mut child_colors: Vec<u64> = n
-                    .children()
+                let mut child_colors: Vec<u64> = self
+                    .children(id)
                     .iter()
                     .filter_map(|c| color.get(c).copied())
                     .collect();
@@ -2394,15 +2426,16 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             if !visited.insert(id) {
                 continue; // cross-link: already encoded once via its label
             }
-            // get(), not indexing: never panic on an incoherent graph
-            let Some(n) = self.nodes.get(&id) else {
+            // never panic on an incoherent graph: an id without a payload
+            // contributes nothing beyond its (absent) label
+            if !self.nodes.contains_key(&id) {
                 continue;
-            };
+            }
             let mut h = DefaultHasher::new();
             label.get(&id).copied().unwrap_or(0).hash(&mut h);
-            n.children().len().hash(&mut h);
+            self.children(id).len().hash(&mut h);
             seq.push(h.finish());
-            let mut kids = n.children().to_vec();
+            let mut kids = self.children(id).to_vec();
             kids.sort_by_key(|c| label.get(c).copied().unwrap_or(0));
             for c in kids.into_iter().rev() {
                 stack.push(c);
@@ -2512,19 +2545,19 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
 
         // Node existence is guaranteed by the NodeNotFound check above
         // (always performed, even with `unchecked`) and `check_link` takes
-        // `&self`, so these `get_mut` calls cannot fail. Written with
+        // `&self`, so these adjacency updates cannot fail. Written with
         // let-else instead of `expect()` so the crate-wide
         // `expect_used = "deny"` lint holds (F7, MR-4): the else branches
         // are unreachable defense-in-depth and return the error instead of
-        // panicking.
-        let Some(origin_node) = self.nodes.get_mut(&origin) else {
+        // panicking. Chantier A2 (note 126): adjacency lives in `self.adj`.
+        let Some(origin_adj) = self.adj.get_mut(&origin) else {
             return Err(LinkError::NodeNotFound(origin));
         };
-        origin_node.add_child(dest);
-        let Some(dest_node) = self.nodes.get_mut(&dest) else {
+        origin_adj.children.push(dest);
+        let Some(dest_adj) = self.adj.get_mut(&dest) else {
             return Err(LinkError::NodeNotFound(dest));
         };
-        dest_node.add_parent(origin);
+        dest_adj.parents.push(origin);
         self.weights.insert((origin, dest), weight);
         // Closure update is also skipped with `unchecked` — it's the dominant
         // cost during build. The closure is NOT rebuilt lazily on first query:
@@ -2576,11 +2609,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// The closure is left untouched (phase-0 decision: dormant by default;
     /// the builder rebuilds it explicitly on opt-in). Never pub.
     pub(crate) fn apply_link_raw(&mut self, origin: Ix, dest: Ix, weight: E) {
-        if let Some(o) = self.nodes.get_mut(&origin) {
-            o.add_child(dest);
+        // Chantier A2 (note 126): raw adjacency mutation on `self.adj`.
+        if let Some(o) = self.adj.get_mut(&origin) {
+            o.children.push(dest);
         }
-        if let Some(d) = self.nodes.get_mut(&dest) {
-            d.add_parent(origin);
+        if let Some(d) = self.adj.get_mut(&dest) {
+            d.parents.push(origin);
         }
         self.weights.insert((origin, dest), weight);
     }
@@ -2603,12 +2637,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         }
         // Endpoints exist and the link is present: the removals below
         // cannot fail. A one-sided (asymmetric) adjacency is still cleaned
-        // on both sides when present.
-        if let Some(o) = self.nodes.get_mut(&origin) {
-            o.remove_child(dest);
+        // on both sides when present. Chantier A2: adjacency lives in `self.adj`.
+        if let Some(o) = self.adj.get_mut(&origin) {
+            o.children.retain(|&c| c != dest);
         }
-        if let Some(d) = self.nodes.get_mut(&dest) {
-            d.remove_parent(origin);
+        if let Some(d) = self.adj.get_mut(&dest) {
+            d.parents.retain(|&p| p != origin);
         }
         self.weights.remove(&(origin, dest));
         self.closure_valid = false; // closure now stale; checks fall back
@@ -2631,15 +2665,19 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// `LinkError::NodeNotFound` if `id` is not in the graph.
     pub fn remove_node(&mut self, id: Ix) -> Result<N, LinkError<Ix>> {
         let node = self.nodes.remove(&id).ok_or(LinkError::NodeNotFound(id))?;
-        for &p in node.parents() {
-            if let Some(parent) = self.nodes.get_mut(&p) {
-                parent.remove_child(id);
+        // Chantier A2: the removed node's adjacency is taken from `self.adj`
+        // (dense invariant); `unwrap_or_default` keeps the old never-panic
+        // contract on an incoherent graph missing the entry.
+        let adj = self.adj.remove(&id).unwrap_or_default();
+        for &p in &adj.parents {
+            if let Some(parent_adj) = self.adj.get_mut(&p) {
+                parent_adj.children.retain(|&c| c != id);
             }
             self.weights.remove(&(p, id));
         }
-        for &c in node.children() {
-            if let Some(child) = self.nodes.get_mut(&c) {
-                child.remove_parent(id);
+        for &c in &adj.children {
+            if let Some(child_adj) = self.adj.get_mut(&c) {
+                child_adj.parents.retain(|&p| p != id);
             }
             self.weights.remove(&(id, c));
         }
@@ -2688,11 +2726,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // a weight entry (incoherent input) is refused instead of being
         // silently skipped. Edges between `keep` and `merge` are dropped by
         // semantics (self-loops) and need no weight lookup.
-        let Some(mnode) = self.get(merge) else {
-            return Err(ContractError::NodeNotFound(merge));
-        };
-        let mut parents: Vec<Ix> = mnode.parents().to_vec();
-        let mut children: Vec<Ix> = mnode.children().to_vec();
+        let mut parents: Vec<Ix> = self.parents(merge).to_vec();
+        let mut children: Vec<Ix> = self.children(merge).to_vec();
         parents.sort_unstable();
         children.sort_unstable();
         let mut parent_weights: Vec<(Ix, E)> = Vec::with_capacity(parents.len());
@@ -2781,7 +2816,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // `intersection`/`difference`).
         for (&id, n) in other.nodes() {
             let mut n2 = n.clone();
-            n2.clear_links(); // adjacency is rebuilt by link_weighted below
+            // chantier A2: no adjacency in the payload to clear — `add_node`
+            // inserts a fresh empty `adj` entry, rebuilt by link_weighted below
             n2.set_id(id);
             g.add_node(n2);
         }
@@ -2791,8 +2827,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // LinkError::MissingWeight instead of being silently dropped. Edges
         // are sorted before any check so the first error is deterministic.
         let mut edge_list: Vec<(Ix, Ix)> = Vec::new();
-        for (&a, n) in other.nodes() {
-            for &b in n.children() {
+        for &a in other.nodes().keys() {
+            for &b in other.children(a) {
                 edge_list.push((a, b));
             }
         }
@@ -2845,8 +2881,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // instead of being silently dropped. Edges are sorted before any
         // check so the first error is deterministic.
         let mut edge_list: Vec<(Ix, Ix)> = Vec::new();
-        for (&a, n) in self.nodes() {
-            for &b in n.children() {
+        for &a in self.nodes().keys() {
+            for &b in self.children(a) {
                 if other.has_child(a, b) {
                     edge_list.push((a, b));
                 }
@@ -2912,11 +2948,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // silently dropped. Edges are sorted before any check so the first
         // error is deterministic.
         let mut edge_list: Vec<(Ix, Ix)> = Vec::new();
-        for (&a, n) in self.nodes() {
+        for &a in self.nodes().keys() {
             if other.nodes().contains_key(&a) {
                 continue;
             }
-            for &b in n.children() {
+            for &b in self.children(a) {
                 if !other.nodes().contains_key(&b) {
                     edge_list.push((a, b));
                 }
@@ -2953,31 +2989,40 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             .map(|(i, &old)| (old, Ix::from_usize(i)))
             .collect();
         let old_nodes = std::mem::take(&mut self.nodes);
+        let old_adj = std::mem::take(&mut self.adj);
         let old_weights = std::mem::take(&mut self.weights);
         // Built locally, swapped into self only at the end (see doc above).
         let mut new_nodes: HashMap<Ix, N> = HashMap::with_capacity(old_nodes.len());
+        let mut new_adj: HashMap<Ix, Adj<Ix>> = HashMap::with_capacity(old_adj.len());
         let mut new_weights: HashMap<(Ix, Ix), E> = HashMap::with_capacity(old_weights.len());
         for (old, mut node) in old_nodes {
             let Some(&new) = map.get(&old) else {
                 continue; // unreachable: old comes from the map's own keys
             };
             node.set_id(new);
-            let parents: Vec<Ix> = node.parents().to_vec();
-            let children: Vec<Ix> = node.children().to_vec();
-            node.clear_links();
-            for p in parents {
+            new_nodes.insert(new, node);
+        }
+        // Chantier A2: adjacency is remapped here (it lives in `self.adj`).
+        // Vec insertion order is preserved; dangling ids are dropped exactly
+        // as the historical payload-based code did.
+        for (old, a) in old_adj {
+            let Some(&new) = map.get(&old) else {
+                continue; // unreachable: same dense-invariant keys as `nodes`
+            };
+            let mut na = Adj::default();
+            for p in a.parents {
                 // get(), not indexing: a dangling parent id is dropped
                 if let Some(&np) = map.get(&p) {
-                    node.add_parent(np);
+                    na.parents.push(np);
                 }
             }
-            for c in children {
+            for c in a.children {
                 // get(), not indexing: a dangling child id is dropped
                 if let Some(&nc) = map.get(&c) {
-                    node.add_child(nc);
+                    na.children.push(nc);
                 }
             }
-            new_nodes.insert(new, node);
+            new_adj.insert(new, na);
         }
         for ((o, d), w) in old_weights {
             // get(), not indexing: an orphan weight is dropped
@@ -2986,6 +3031,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             }
         }
         self.nodes = new_nodes;
+        self.adj = new_adj;
         self.weights = new_weights;
         self.closure_valid = false; // ids changed: closure stale
         map
@@ -3042,7 +3088,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             false,
             // get(), not indexing: an imported/incoherent graph may have
             // dangling child ids (reported by check_invariants); never panic
-            |cur| self.nodes.get(&cur).map(|n| n.children().to_vec()),
+            |cur| self.nodes.get(&cur).map(|_| self.children(cur).to_vec()),
             |_| Some(2),
             |_, _, nxt| Some(nxt),
             |_, _, _| None,
@@ -3075,7 +3121,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             true,
             // get(), not indexing: an imported/incoherent graph may have
             // dangling child ids (reported by check_invariants); never panic
-            |cur| self.nodes.get(&cur).map(|n| n.children().to_vec()),
+            |cur| self.nodes.get(&cur).map(|_| self.children(cur).to_vec()),
             |_| None,
             |_, _, _| None,
             |r, _, nxt| Some((r, nxt)),
@@ -3202,8 +3248,10 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
         // behaviour.
         let mut links: Vec<(Ix, Ix, E)> = Vec::new();
         for &old in &member_ids {
-            let Some(n) = self.get(old) else { continue };
-            let mut children: Vec<Ix> = n.children().to_vec();
+            if !self.nodes.contains_key(&old) {
+                continue;
+            }
+            let mut children: Vec<Ix> = self.children(old).to_vec();
             children.sort_unstable();
             for c in children {
                 if !member_set.contains(&c) {
@@ -3263,8 +3311,6 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
                 alias,
                 created,
                 completed: None,
-                parents: Vec::new(),
-                children: Vec::new(),
             });
         }
         for (a, b, w) in links {
@@ -3316,8 +3362,8 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
         // NodeNotFound (existing contract), an existing link without a
         // weight entry is MissingWeight.
         let mut edge_list: Vec<(Ix, Ix)> = Vec::new();
-        for (&id, n) in other.nodes() {
-            for &c in n.children() {
+        for &id in other.nodes().keys() {
+            for &c in other.children(id) {
                 edge_list.push((id, c));
             }
         }
@@ -3395,8 +3441,6 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
                 alias: n.alias.clone(),
                 created: n.created,
                 completed: n.completed,
-                parents: Vec::new(),
-                children: Vec::new(),
             });
         }
         for (a, b, w) in links {
@@ -3455,14 +3499,17 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
         // `indeg_map`/`depth_map`.
         let mut child_count: HashMap<Ix, usize> = HashMap::new();
         for &a in &ancestors {
-            // get(), not indexing: ancestor_ids can return dangling parent
-            // ids on an incoherent graph — skip them, never panic.
-            let Some(n) = self.nodes.get(&a) else {
+            // ancestor_ids can return dangling parent ids on an incoherent
+            // graph — skip them (no entry), never panic.
+            if !self.nodes.contains_key(&a) {
                 continue;
-            };
+            }
             child_count.insert(
                 a,
-                n.children.iter().filter(|c| ancestors.contains(c)).count(),
+                self.children(a)
+                    .iter()
+                    .filter(|c| ancestors.contains(c))
+                    .count(),
             );
         }
         let mut queue: VecDeque<Ix> = child_count
@@ -3480,15 +3527,13 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
                 continue;
             }
             order.push(n);
-            if let Some(node) = self.get(n) {
-                for &p in &node.parents {
-                    if let Some(c) = child_count.get_mut(&p) {
-                        // saturating: duplicate parent backlinks on an
-                        // incoherent graph must not underflow
-                        *c = c.saturating_sub(1);
-                        if *c == 0 {
-                            queue.push_back(p);
-                        }
+            for &p in self.parents(n) {
+                if let Some(c) = child_count.get_mut(&p) {
+                    // saturating: duplicate parent backlinks on an
+                    // incoherent graph must not underflow
+                    *c = c.saturating_sub(1);
+                    if *c == 0 {
+                        queue.push_back(p);
                     }
                 }
             }
@@ -3499,11 +3544,12 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
             let Some(node) = self.nodes.get(&n) else {
                 continue;
             };
-            if node.children.is_empty() {
+            let children = self.children(n);
+            if children.is_empty() {
                 continue; // leaves keep their own completion value
             }
             // get(): a dangling child id counts as not completed
-            let all_done = node.children.iter().all(|c| {
+            let all_done = children.iter().all(|c| {
                 self.nodes
                     .get(c)
                     .map(|n| n.completed.is_some())
@@ -3512,7 +3558,7 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
             if node.completed.is_some() != all_done {
                 let new_val = if all_done {
                     // first child's completion time; dangling child -> None
-                    node.children
+                    children
                         .first()
                         .and_then(|c| self.nodes.get(c))
                         .and_then(|n| n.completed)
@@ -3554,17 +3600,18 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
                 (id, r)
             })
             .collect();
-        for n in self.nodes.values_mut() {
+        // Chantier A2: the children lists live in `self.adj`, not in the payloads.
+        for a in self.adj.values_mut() {
             match mode {
-                SortMode::Name => n.children.sort_by(|a, b| {
+                SortMode::Name => a.children.sort_by(|a_id, b| {
                     // get(): a dangling child id sorts as an empty name
                     // rather than panicking in the comparator
-                    let na = names.get(a).map(String::as_str).unwrap_or("");
+                    let na = names.get(a_id).map(String::as_str).unwrap_or("");
                     let nb = names.get(b).map(String::as_str).unwrap_or("");
                     crate::sort::natural_cmp(na, nb)
                 }),
-                SortMode::Id => n.children.sort_unstable(),
-                SortMode::Status => n.children.sort_by_key(|c| {
+                SortMode::Id => a.children.sort_unstable(),
+                SortMode::Status => a.children.sort_by_key(|c| {
                     // get(): a dangling child id sorts as rank 0
                     ranks.get(c).copied().unwrap_or(0)
                 }),
@@ -4141,6 +4188,7 @@ impl<C: Constraints, N: NodeData<Ix> + PartialEq, E: PartialEq, Ix: IndexType> G
     /// closure desynchronization. Used by the transaction atomicity tests.
     pub(crate) fn state_eq(&self, other: &Self) -> bool {
         self.nodes == other.nodes
+            && self.adj == other.adj // chantier A2 (note 126): adjacency compared too
             && self.weights == other.weights
             && self.desc == other.desc
             && self.anc == other.anc
@@ -4153,15 +4201,35 @@ impl<C: Constraints, N: NodeData<Ix> + PartialEq, E: PartialEq, Ix: IndexType> G
 mod hardening_tests {
     use super::*;
 
-    fn node(id: i64, children: Vec<i64>) -> Node {
-        Node {
-            id,
-            name: format!("n{id}"),
-            alias: None,
-            created: 0,
-            completed: None,
-            parents: Vec::new(),
-            children,
+    /// Chantier A2 (note 126): adjacency lives in `Graph::adj`, so the fixture
+    /// helper returns the payload and its adjacency entry separately.
+    fn node(id: i64, children: Vec<i64>) -> (Node, Adj<i64>) {
+        (
+            Node::new(id, format!("n{id}")),
+            Adj {
+                parents: Vec::new(),
+                children,
+            },
+        )
+    }
+
+    /// Build a graph literal from `(payload, adjacency)` pairs (same-module
+    /// test: direct access to the private `nodes`/`adj` fields).
+    fn graph_from(parts: Vec<(i64, Node, Adj<i64>)>) -> Graph {
+        let mut nodes = HashMap::new();
+        let mut adj = HashMap::new();
+        for (id, n, a) in parts {
+            nodes.insert(id, n);
+            adj.insert(id, a);
+        }
+        Graph {
+            nodes,
+            adj,
+            weights: HashMap::new(),
+            desc: HashMap::new(),
+            anc: HashMap::new(),
+            closure_valid: false,
+            _constraints: PhantomData,
         }
     }
 
@@ -4169,17 +4237,9 @@ mod hardening_tests {
     /// node 1 lists child 2 which does not exist. Algorithms must not panic.
     #[test]
     fn dangling_child_never_panics() {
-        let mut nodes = HashMap::new();
-        nodes.insert(1, node(1, vec![2, 3]));
-        nodes.insert(3, node(3, vec![]));
-        let g: Graph = Graph {
-            nodes,
-            weights: HashMap::new(),
-            desc: HashMap::new(),
-            anc: HashMap::new(),
-            closure_valid: false,
-            _constraints: PhantomData,
-        };
+        let (n1, a1) = node(1, vec![2, 3]);
+        let (n3, a3) = node(3, vec![]);
+        let g: Graph = graph_from(vec![(1, n1, a1), (3, n3, a3)]);
         assert!(!g.has_back_edge());
         assert!(!g.has_diamond());
         let problems = g.check_invariants();
@@ -4195,43 +4255,21 @@ mod hardening_tests {
     /// component has a root — check_invariants must not pass a cyclic graph.
     #[test]
     fn back_edge_in_disconnected_component_is_detected() {
-        let mut nodes = HashMap::new();
         // Isolated root: no parents, no children.
-        nodes.insert(1, node(1, vec![]));
+        let (n1, a1) = node(1, vec![]);
         // Disconnected 2-cycle 2 <-> 3 with consistent parent backlinks:
         // no dangling id, and no root in this component.
-        nodes.insert(
-            2,
-            Node {
-                id: 2,
-                name: "n2".to_string(),
-                alias: None,
-                created: 0,
-                completed: None,
-                parents: vec![3],
-                children: vec![3],
-            },
-        );
-        nodes.insert(
-            3,
-            Node {
-                id: 3,
-                name: "n3".to_string(),
-                alias: None,
-                created: 0,
-                completed: None,
-                parents: vec![2],
-                children: vec![2],
-            },
-        );
-        let g: Graph = Graph {
-            nodes,
-            weights: HashMap::new(),
-            desc: HashMap::new(),
-            anc: HashMap::new(),
-            closure_valid: false,
-            _constraints: PhantomData,
+        let n2 = Node::new(2, "n2");
+        let a2 = Adj {
+            parents: vec![3],
+            children: vec![3],
         };
+        let n3 = Node::new(3, "n3");
+        let a3 = Adj {
+            parents: vec![2],
+            children: vec![2],
+        };
+        let g: Graph = graph_from(vec![(1, n1, a1), (2, n2, a2), (3, n3, a3)]);
         assert!(g.has_back_edge());
         let problems = g.check_invariants();
         assert!(problems.iter().any(|p| p.contains("cycle")));
@@ -4243,52 +4281,23 @@ mod hardening_tests {
     #[test]
     fn back_edge_absent_on_valid_multitree() {
         // 1 -> {2, 3}, 2 -> 4 : a valid multitree (no cycle, no diamond).
-        let mut nodes = HashMap::new();
-        nodes.insert(1, node(1, vec![2, 3]));
-        nodes.insert(
-            2,
-            Node {
-                id: 2,
-                name: "n2".to_string(),
-                alias: None,
-                created: 0,
-                completed: None,
-                parents: vec![1],
-                children: vec![4],
-            },
-        );
-        nodes.insert(
-            3,
-            Node {
-                id: 3,
-                name: "n3".to_string(),
-                alias: None,
-                created: 0,
-                completed: None,
-                parents: vec![1],
-                children: vec![],
-            },
-        );
-        nodes.insert(
-            4,
-            Node {
-                id: 4,
-                name: "n4".to_string(),
-                alias: None,
-                created: 0,
-                completed: None,
-                parents: vec![2],
-                children: vec![],
-            },
-        );
-        let g: Graph = Graph {
-            nodes,
-            weights: HashMap::new(),
-            desc: HashMap::new(),
-            anc: HashMap::new(),
-            closure_valid: false,
-            _constraints: PhantomData,
+        let (n1, a1) = node(1, vec![2, 3]);
+        let n2 = Node::new(2, "n2");
+        let a2 = Adj {
+            parents: vec![1],
+            children: vec![4],
         };
+        let n3 = Node::new(3, "n3");
+        let a3 = Adj {
+            parents: vec![1],
+            children: vec![],
+        };
+        let n4 = Node::new(4, "n4");
+        let a4 = Adj {
+            parents: vec![2],
+            children: vec![],
+        };
+        let g: Graph = graph_from(vec![(1, n1, a1), (2, n2, a2), (3, n3, a3), (4, n4, a4)]);
         assert!(!g.has_back_edge());
         assert!(g.check_invariants().is_empty());
     }
@@ -4538,8 +4547,8 @@ mod meld_tests {
         // Non-conflicting node keeps its id.
         assert_eq!(g.nodes()[&2].name, "other-two");
         // The link of `other` is applied through the id mapping: 3 -> 2.
-        assert_eq!(g.nodes()[&3].children().to_vec(), vec![2]);
-        assert_eq!(g.nodes()[&2].parents().to_vec(), vec![3]);
+        assert_eq!(g.children(3).to_vec(), vec![2]);
+        assert_eq!(g.parents(2).to_vec(), vec![3]);
     }
 
     /// Regression (alert #13, second vector): a dangling child id in `other`
@@ -4549,21 +4558,19 @@ mod meld_tests {
         let mut g: Graph = Graph::new();
         g.add_node(Node::new(1, "self-one"));
 
+        // Chantier A2: adjacency in `adj`, payload via `Node::new`.
         let mut nodes = HashMap::new();
-        nodes.insert(
+        nodes.insert(1, Node::new(1, "other-one"));
+        let adj = HashMap::from([(
             1,
-            Node {
-                id: 1,
-                name: "other-one".to_string(),
-                alias: None,
-                created: 0,
-                completed: None,
+            Adj {
                 parents: vec![],
                 children: vec![99],
             },
-        );
+        )]);
         let other: Graph = Graph {
             nodes,
+            adj,
             weights: HashMap::new(),
             desc: HashMap::new(),
             anc: HashMap::new(),
@@ -4639,21 +4646,32 @@ mod lot_b_regression_tests {
     use super::*;
     use crate::constraints::Dag;
 
-    fn node(id: i64, parents: Vec<i64>, children: Vec<i64>) -> Node {
-        Node {
-            id,
-            name: format!("n{id}"),
-            alias: None,
-            created: 0,
-            completed: None,
-            parents,
-            children,
-        }
+    /// Chantier A2 (note 126): the fixture helper returns the payload and its
+    /// adjacency entry together; `graph`/`weighted_graph` split the map into
+    /// the private `nodes`/`adj` fields (same-module tests).
+    fn node(id: i64, parents: Vec<i64>, children: Vec<i64>) -> (Node, Adj<i64>) {
+        (Node::new(id, format!("n{id}")), Adj { parents, children })
     }
 
-    fn graph(nodes: HashMap<i64, Node>) -> Graph {
+    fn split_nodes(
+        nodes: HashMap<i64, (Node, Adj<i64>)>,
+    ) -> (HashMap<i64, Node>, HashMap<i64, Adj<i64>>) {
+        let mut adj = HashMap::new();
+        let nodes = nodes
+            .into_iter()
+            .map(|(k, (n, a))| {
+                adj.insert(k, a);
+                (k, n)
+            })
+            .collect();
+        (nodes, adj)
+    }
+
+    fn graph(nodes: HashMap<i64, (Node, Adj<i64>)>) -> Graph {
+        let (nodes, adj) = split_nodes(nodes);
         Graph {
             nodes,
+            adj,
             weights: HashMap::new(),
             desc: HashMap::new(),
             anc: HashMap::new(),
@@ -4663,11 +4681,13 @@ mod lot_b_regression_tests {
     }
 
     fn weighted_graph(
-        nodes: HashMap<i64, Node>,
+        nodes: HashMap<i64, (Node, Adj<i64>)>,
         weights: HashMap<(i64, i64), f64>,
     ) -> Graph<Dag, Node, f64> {
+        let (nodes, adj) = split_nodes(nodes);
         Graph {
             nodes,
+            adj,
             weights,
             desc: HashMap::new(),
             anc: HashMap::new(),
@@ -4897,8 +4917,8 @@ mod lot_b_regression_tests {
         assert_eq!(map.get(&2), Some(&1));
         assert_eq!(g.nodes().len(), 2);
         // dangling links dropped, real links remapped
-        assert_eq!(g.nodes()[&0].children, vec![1]);
-        assert_eq!(g.nodes()[&1].parents, vec![0]);
+        assert_eq!(g.children(0), &[1]);
+        assert_eq!(g.parents(1), &[0]);
         // orphan weights dropped, real weight remapped
         assert_eq!(g.weights().len(), 1);
         assert_eq!(g.edge_weight(0, 1), Some(&1.5));
@@ -4920,12 +4940,12 @@ mod lot_b_regression_tests {
     #[test]
     fn backprop_no_panic_on_dangling_child() {
         let mut nodes = HashMap::new();
-        let mut n1 = node(1, vec![], vec![2, 99]); // 99 dangling
+        let (mut n1, a1) = node(1, vec![], vec![2, 99]); // 99 dangling
         n1.completed = Some(50);
-        nodes.insert(1, n1);
-        let mut n2 = node(2, vec![1], vec![]);
+        nodes.insert(1, (n1, a1));
+        let (mut n2, a2) = node(2, vec![1], vec![]);
         n2.completed = Some(100);
-        nodes.insert(2, n2);
+        nodes.insert(2, (n2, a2));
         let mut g = graph(nodes);
         let updates = g.backprop(2);
         assert_eq!(updates, vec![(1, None)]);
@@ -4938,9 +4958,9 @@ mod lot_b_regression_tests {
     fn backprop_no_underflow_on_duplicate_backlinks() {
         let mut nodes = HashMap::new();
         nodes.insert(1, node(1, vec![], vec![2]));
-        let mut n2 = node(2, vec![1, 1], vec![]); // duplicate backlink
+        let (mut n2, a2) = node(2, vec![1, 1], vec![]); // duplicate backlink
         n2.completed = Some(100);
-        nodes.insert(2, n2);
+        nodes.insert(2, (n2, a2));
         let mut g = graph(nodes);
         let updates = g.backprop(2);
         assert_eq!(updates, vec![(1, Some(100))]);
@@ -4957,7 +4977,7 @@ mod lot_b_regression_tests {
         g.sort_children_by_name();
         g.sort_children(crate::sort::SortMode::Status);
         // structure preserved (only the order may change)
-        let mut children = g.nodes()[&1].children.clone();
+        let mut children = g.children(1).to_vec();
         children.sort_unstable();
         assert_eq!(children, vec![2, 99]);
     }
@@ -4974,12 +4994,12 @@ mod lot_b_regression_tests {
         nodes.insert(2, node(2, vec![1], vec![3]));
         nodes.insert(3, node(3, vec![2], vec![99])); // 99 dangling again
         let g = graph(nodes);
-        let set = g.bfs_reachable_set(1, |n: &Node| n.children());
+        let set = g.bfs_reachable_set(1, Dir::Out);
         assert_eq!(set, HashSet::from([2, 3, 99])); // 99 included...
-        let dist = g.bfs_distances(1, |n: &Node| n.children());
+        let dist = g.bfs_distances(1, Dir::Out);
         assert_eq!(dist.get(&99), Some(&1)); // ...with its distance...
         assert_eq!(dist.len(), 4); // 1, 2, 3, 99 — 99 never expanded
-        let anc = g.bfs_reachable_set(3, |n: &Node| n.parents());
+        let anc = g.bfs_reachable_set(3, Dir::In);
         assert_eq!(anc, HashSet::from([1, 2]));
     }
 
@@ -5213,6 +5233,8 @@ mod closure_characterization_tests {
     //! authoritative on a desynchronized graph.
 
     use super::*;
+    #[cfg(not(feature = "unchecked"))]
+    use crate::constraints::Dag;
 
     /// Chain 1 -> 2 -> ... -> n built through the public API.
     fn chain(n: i64) -> Graph {
@@ -5362,11 +5384,26 @@ mod closure_characterization_tests {
         let mut nodes = HashMap::new();
         nodes.insert(1, Node::new(1, "n1"));
         nodes.insert(2, Node::new(2, "n2"));
-        // Real link 1 -> 2 exists in the adjacency...
-        nodes.get_mut(&1).unwrap().add_child(2);
-        nodes.get_mut(&2).unwrap().add_parent(1);
+        // Real link 1 -> 2 exists in the adjacency (chantier A2: in `adj`)...
+        let adj = HashMap::from([
+            (
+                1,
+                Adj {
+                    parents: vec![],
+                    children: vec![2],
+                },
+            ),
+            (
+                2,
+                Adj {
+                    parents: vec![1],
+                    children: vec![],
+                },
+            ),
+        ]);
         let g: Graph = Graph {
             nodes,
+            adj,
             weights: HashMap::new(),
             // ...but the closure maps claim the opposite.
             desc: HashMap::from([(1, HashSet::from([99])), (2, HashSet::new())]),
@@ -5383,40 +5420,110 @@ mod closure_characterization_tests {
 
     #[test]
     fn deserialized_graph_has_dormant_closure_and_bfs_fallback() {
-        // Characterization: serde_json cannot *serialize* a populated graph
-        // (integer map keys are rejected: "key must be a string"), but it can
-        // *deserialize* one handed string keys.
+        // Serde v2 (chantier A2, note 126): nodes map (payloads only) +
+        // explicit link records with weights. Roundtrip through JSON now
+        // works — the old format's tuple-keyed weight map was rejected by
+        // serde_json ("key must be a string").
         let g = chain(3);
-        assert!(serde_json::to_string(&g).is_err());
+        let json = serde_json::to_string(&g).unwrap();
+        let mut h: Graph = serde_json::from_str(&json).unwrap();
 
-        let json = r#"{"nodes":{
-            "1":{"id":1,"name":"n1","alias":null,"created":0,"completed":null,"parents":[],"children":[2]},
-            "2":{"id":2,"name":"n2","alias":null,"created":0,"completed":null,"parents":[1],"children":[3]},
-            "3":{"id":3,"name":"n3","alias":null,"created":0,"completed":null,"parents":[2],"children":[]}
-        },"weights":{}}"#;
-        let mut h: Graph = serde_json::from_str(json).unwrap();
-
-        // serde skips the closure fields: maps come back empty, flag false.
+        // The closure fields are not serialized: the flag comes back false
+        // (dormant). The maps carry only the empty per-node entries that
+        // `add_node` inserts during the validated rebuild — exactly the state
+        // of the same graph built through the public API (see the state_eq
+        // assertion below): no reachability data is exposed.
         assert!(!h.closure_valid);
-        assert!(h.desc.is_empty());
-        assert!(h.anc.is_empty());
+        assert_eq!(h.desc.len(), g.desc.len());
+        assert!(h.desc.values().all(|s| s.is_empty()));
+        assert_eq!(h.anc.len(), g.anc.len());
+        assert!(h.anc.values().all(|s| s.is_empty()));
+        // Adjacency is rebuilt by the validated path; parents are derived from
+        // the children.
+        assert_eq!(h.children(1), &[2]);
+        assert_eq!(h.parents(2), &[1]);
+        assert_eq!(h, g);
+        assert!(
+            h.state_eq(&g),
+            "full-state roundtrip: closure maps and flag included"
+        );
         // Queries still answer correctly via the BFS fallback...
         assert!(h.reaches(1, 3));
         assert!(h.is_ancestor(1, 2));
-        // ...but P0 MR 1+2: this JSON import carries links without weights
-        // (JSON cannot carry tuple-keyed weight maps), so the fail-closed
-        // rebuild REFUSES it — no fresh closure on an unvalidated import.
-        assert!(matches!(
-            h.try_rebuild_closure(),
-            Err(ValidationError::MissingWeight { from: 1, to: 2 })
-        ));
-        assert!(!h.closure_valid);
+        // ...and the fail-closed rebuild now SUCCEEDS (links carry weights).
+        h.try_rebuild_closure().unwrap();
+        assert!(h.closure_valid);
         // On a COHERENT graph (public API), the rebuild restores the O(1) path.
         let mut k = chain(3);
         k.try_rebuild_closure().unwrap();
         assert!(k.closure_valid);
         assert_eq!(k.desc.get(&1).unwrap(), &HashSet::from([2, 3]));
         assert!(k.reaches(1, 3));
+    }
+
+    #[test]
+    fn serde_v2_deserialize_is_fail_closed() {
+        // Structural refusals — enforced even under the `unchecked` feature
+        // (node existence and payload/id consistency are always checked).
+        // Link to an unknown id -> refused.
+        let bad = r#"{"nodes":{"1":{"id":1,"name":"n1","alias":null,"created":0,"completed":null}},"links":[{"origin":1,"dest":99,"weight":null}]}"#;
+        assert!(serde_json::from_str::<Graph>(bad).is_err());
+        // Payload id != map key -> refused.
+        let bad = r#"{"nodes":{"1":{"id":2,"name":"n1","alias":null,"created":0,"completed":null}},"links":[]}"#;
+        assert!(serde_json::from_str::<Graph>(bad).is_err());
+        // Diamond under Dag -> accepted (Dag allows diamonds; under
+        // `unchecked` the constraint checks are skipped anyway).
+        let ok = r#"{"nodes":{"1":{"id":1,"name":"n1","alias":null,"created":0,"completed":null},"2":{"id":2,"name":"n2","alias":null,"created":0,"completed":null},"3":{"id":3,"name":"n3","alias":null,"created":0,"completed":null},"4":{"id":4,"name":"n4","alias":null,"created":0,"completed":null}},"links":[{"origin":1,"dest":2,"weight":null},{"origin":1,"dest":3,"weight":null},{"origin":2,"dest":4,"weight":null},{"origin":3,"dest":4,"weight":null}]}"#;
+        let g: Graph<crate::constraints::Dag> = serde_json::from_str(ok).unwrap();
+        assert_eq!(g.parents(4), &[2, 3]);
+    }
+
+    /// Constraint refusals at import — only meaningful without the
+    /// `unchecked` feature, which skips `Constraints::check_link`
+    /// (cycle/diamond) by design.
+    #[cfg(not(feature = "unchecked"))]
+    #[test]
+    fn serde_v2_deserialize_refuses_constraint_violations() {
+        // Cycle under Multitree -> refused.
+        let bad = r#"{"nodes":{"1":{"id":1,"name":"n1","alias":null,"created":0,"completed":null},"2":{"id":2,"name":"n2","alias":null,"created":0,"completed":null}},"links":[{"origin":1,"dest":2,"weight":null},{"origin":2,"dest":1,"weight":null}]}"#;
+        assert!(serde_json::from_str::<Graph>(bad).is_err());
+        // Diamond under Multitree -> refused.
+        let bad = r#"{"nodes":{"1":{"id":1,"name":"n1","alias":null,"created":0,"completed":null},"2":{"id":2,"name":"n2","alias":null,"created":0,"completed":null},"3":{"id":3,"name":"n3","alias":null,"created":0,"completed":null},"4":{"id":4,"name":"n4","alias":null,"created":0,"completed":null}},"links":[{"origin":1,"dest":2,"weight":null},{"origin":1,"dest":3,"weight":null},{"origin":2,"dest":4,"weight":null},{"origin":3,"dest":4,"weight":null}]}"#;
+        assert!(serde_json::from_str::<Graph>(bad).is_err());
+    }
+
+    #[test]
+    fn serde_v2_output_is_deterministic_and_link_sorted() {
+        // Dag (not Multitree): the fixture 1 -> {2, 3}, 2 -> 3 is a diamond,
+        // which Multitree refuses by construction.
+        let build = || {
+            let mut g: Graph<crate::constraints::Dag> = Graph::new();
+            for id in 1..=3 {
+                g.add_node(Node::new(id, format!("n{id}")));
+            }
+            g.link(2, 3).unwrap();
+            g.link(1, 3).unwrap();
+            g.link(1, 2).unwrap();
+            g
+        };
+        let json = serde_json::to_string(&build()).unwrap();
+        // Deterministic output (note 126 #5): two independently built,
+        // identical graphs serialize to the exact same string (nodes sorted
+        // by id, links sorted by (origin, dest)).
+        assert_eq!(json, serde_json::to_string(&build()).unwrap());
+        // links sorted by (origin, dest): 1->2, 1->3, 2->3
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let origins: Vec<i64> = v["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| (l["origin"].as_i64().unwrap(), l["dest"].as_i64().unwrap()))
+            .map(|(o, d)| o * 10 + d)
+            .collect();
+        assert_eq!(origins, vec![12, 13, 23]);
+        // no adjacency keys in the node payloads
+        assert!(v["nodes"]["1"].get("children").is_none());
+        assert!(v["nodes"]["1"].get("parents").is_none());
     }
 
     #[test]
@@ -5429,7 +5536,7 @@ mod closure_characterization_tests {
         // ...and the adjacency of the old node is lost: 1 no longer lists
         // child 2, while 2 still lists parent 1 (asymmetric, incoherent).
         assert!(!g.has_child(1, 2));
-        assert!(g.get(2).unwrap().parents().contains(&1));
+        assert!(g.parents(2).contains(&1));
     }
 
     #[test]
@@ -5482,8 +5589,8 @@ mod closure_characterization_tests {
         // the stale maps and answered wrongly — the note-105 defect).
         g.try_rebuild_closure().unwrap(); // fresh again on the coherent graph
         assert!(g.closure_valid);
-        g.get_mut(2).unwrap().add_child(1);
-        g.get_mut(1).unwrap().add_parent(2);
+        g.adj_mut_raw(2).unwrap().children.push(1);
+        g.adj_mut_raw(1).unwrap().parents.push(2);
         assert!(!g.closure_valid);
         assert!(g.reaches(2, 1), "BFS fallback sees the hand-edited link");
         // Structural audits still detect the incoherence.
@@ -5500,8 +5607,8 @@ mod closure_characterization_tests {
         g.add_node(Node::new(2, "n2"));
         // Incoherent (P0 MR 1): symmetric link without a weight entry,
         // built through the get_mut bypass.
-        g.get_mut(1).unwrap().add_child(2);
-        g.get_mut(2).unwrap().add_parent(1);
+        g.adj_mut_raw(1).unwrap().children.push(2);
+        g.adj_mut_raw(2).unwrap().parents.push(1);
         assert!(g.validate_global().is_err());
 
         let err = g.try_rebuild_closure().unwrap_err();
@@ -5519,12 +5626,97 @@ mod closure_characterization_tests {
 
         // After repairing the graph (real validated link), the rebuild
         // succeeds and restores the incremental path.
-        g.get_mut(1).unwrap().remove_child(2);
-        g.get_mut(2).unwrap().remove_parent(1);
+        g.adj_mut_raw(1).unwrap().children.retain(|&c| c != 2);
+        g.adj_mut_raw(2).unwrap().parents.retain(|&p| p != 1);
         g.link(1, 2).unwrap();
         g.try_rebuild_closure().unwrap();
         assert!(g.closure_valid);
         assert_eq!(g.desc.get(&1).unwrap(), &HashSet::from([2]));
+    }
+
+    // ── Moved from tests/p0_closure_integrity.rs (chantier A2, arbitrage #5):
+    // the hand-edited adjacency fixtures need the crate-internal raw bypass
+    // `adj_mut_raw`. Link-behavior probes are gated on `not(unchecked)`.
+
+    /// Defect (note 105): fresh closure + raw-adjacency bypass adding 2 -> 3
+    /// without invalidation → link(3, 1) ACCEPTED the cycle 1->2->3->1 in
+    /// Graph<Dag> (the stale maps claimed 1 does not reach 3).
+    /// Fixture: nodes 1, 2, 3 with initial link 1 -> 2, fresh closure, then
+    /// 2 -> 3 added via the raw bypass, then link(3, 1).
+    #[cfg(not(feature = "unchecked"))]
+    #[test]
+    fn stale_closure_after_raw_edit_no_longer_accepts_a_cycle() {
+        let mut g: Graph<Dag> = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.try_rebuild_closure().unwrap(); // fresh closure
+        // Bypass: add 2 -> 3 through the raw adjacency path — invalidates
+        // the closure.
+        g.adj_mut_raw(2).unwrap().children.push(3);
+        g.adj_mut_raw(3).unwrap().parents.push(2);
+        // link(3, 1) closes the cycle 1 -> 2 -> 3 -> 1: REFUSED with the exact
+        // variant, and the graph is left unchanged (validation runs first).
+        assert_eq!(g.link(3, 1), Err(LinkError::Cycle));
+        assert!(
+            !g.has_child(3, 1),
+            "refused link leaves the graph unchanged"
+        );
+        // The hand-edited graph is incoherent (asymmetric 2->3), but no cycle
+        // was introduced by the refused link.
+        assert!(!g.has_back_edge());
+    }
+
+    /// Plan MR 2 §1: get_mut invalidates conservatively BEFORE returning
+    /// &mut N, even for a payload-only mutation. The flag itself is asserted
+    /// in `get_mut_invalidates_the_closure_conservatively`; here the
+    /// behavioral consequence.
+    #[cfg(not(feature = "unchecked"))]
+    #[test]
+    fn get_mut_payload_only_mutation_also_invalidates() {
+        let mut g: Graph<Dag> = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.try_rebuild_closure().unwrap();
+        g.get_mut(1).unwrap().name = "renamed".to_string(); // payload-only
+        g.adj_mut_raw(2).unwrap().children.push(3);
+        g.adj_mut_raw(3).unwrap().parents.push(2);
+        assert_eq!(
+            g.link(3, 1),
+            Err(LinkError::Cycle),
+            "cycle must be refused even after a payload-only get_mut"
+        );
+    }
+
+    /// P0 MR 2 exit criterion: on an invalid graph the error is returned and
+    /// no fresh (or partial) closure state is exposed. Feature-independent
+    /// (validate_global checks weights under `unchecked` too), so the `Dag`
+    /// type is fully qualified: the module's `Dag` import is gated
+    /// `not(unchecked)`.
+    #[test]
+    fn try_rebuild_closure_refuses_an_incoherent_graph_fail_closed() {
+        let mut g: Graph<crate::constraints::Dag> = Graph::new();
+        g.add_node(Node::new(1, "n1"));
+        g.add_node(Node::new(2, "n2"));
+        // Incoherent (P0 MR 1): symmetric link without a weight entry.
+        g.adj_mut_raw(1).unwrap().children.push(2);
+        g.adj_mut_raw(2).unwrap().parents.push(1);
+        assert_eq!(
+            g.try_rebuild_closure(),
+            Err(ValidationError::MissingWeight { from: 1, to: 2 })
+        );
+        // BFS fallback still answers correctly after the refusal.
+        assert!(g.is_ancestor(1, 2));
+        // After repairing the graph, the rebuild succeeds (idempotent).
+        g.adj_mut_raw(1).unwrap().children.retain(|&c| c != 2);
+        g.adj_mut_raw(2).unwrap().parents.retain(|&p| p != 1);
+        g.link(1, 2).unwrap();
+        g.try_rebuild_closure().unwrap();
+        g.try_rebuild_closure().unwrap();
+        assert!(g.is_ancestor(1, 2));
     }
 }
 
@@ -5538,24 +5730,27 @@ mod try_compact_ids_tests {
     use super::*;
     use crate::constraints::Dag;
 
-    fn node(id: i64, parents: Vec<i64>, children: Vec<i64>) -> Node {
-        Node {
-            id,
-            name: format!("n{id}"),
-            alias: None,
-            created: 0,
-            completed: None,
-            parents,
-            children,
-        }
+    /// Chantier A2 (note 126): fixture helper returns `(payload, adjacency)`;
+    /// `graph` splits the map into the private `nodes`/`adj` fields.
+    fn node(id: i64, parents: Vec<i64>, children: Vec<i64>) -> (Node, Adj<i64>) {
+        (Node::new(id, format!("n{id}")), Adj { parents, children })
     }
 
     fn graph(
-        nodes: HashMap<i64, Node>,
+        nodes: HashMap<i64, (Node, Adj<i64>)>,
         weights: HashMap<(i64, i64), f64>,
     ) -> Graph<Dag, Node, f64> {
+        let mut adj = HashMap::new();
+        let nodes = nodes
+            .into_iter()
+            .map(|(k, (n, a))| {
+                adj.insert(k, a);
+                (k, n)
+            })
+            .collect();
         Graph {
             nodes,
+            adj,
             weights,
             desc: HashMap::new(),
             anc: HashMap::new(),
@@ -5617,6 +5812,50 @@ mod try_compact_ids_tests {
         assert_eq!(g.edge_weight(0, 1), Some(&1.5));
         assert_eq!(g.edge_weight(1, 2), Some(&2.5));
     }
+
+    /// Chain 1 -> 2 -> ... -> n built through the public API.
+    fn chain(n: i64) -> Graph<Dag> {
+        let mut g: Graph<Dag> = Graph::new();
+        for id in 1..=n {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        for id in 1..n {
+            g.link(id, id + 1).unwrap();
+        }
+        g
+    }
+
+    /// Moved from tests/transaction.rs (chantier A2, arbitrage #5): the
+    /// dangling-reference fixture needs the crate-internal raw adjacency
+    /// bypass `adj_mut_raw`.
+    #[test]
+    fn try_compact_ids_refuses_incoherent_input_and_matches_compact_ids_otherwise() {
+        // Coherent graph: identical behaviour to compact_ids.
+        let mut g = chain(3);
+        g.remove_node(2).unwrap(); // holes: ids 1, 3
+        let mut h = g.clone();
+        let map_strict = g.try_compact_ids().unwrap();
+        let map_plain = h.compact_ids();
+        assert_eq!(map_strict, map_plain);
+        assert_eq!(g.nodes(), h.nodes());
+        assert_eq!(g.all_ids(), vec![0, 1]);
+
+        // Dangling reference (raw adjacency bypass): strict refuses with a
+        // structured error; the plain variant still drops silently
+        // (documented behavior).
+        let mut g = chain(2);
+        g.adj_mut_raw(1).unwrap().children.push(99);
+        assert!(matches!(
+            g.try_compact_ids(),
+            Err(ValidationError::DanglingLink { from: 1, to: 99 })
+        ));
+        let mut h = chain(2);
+        h.adj_mut_raw(1).unwrap().children.push(99);
+        let _ = h.compact_ids();
+        assert!(!h.has_child(0, 99));
+        // The strict refusal left the graph untouched.
+        assert!(g.has_child(1, 99));
+    }
 }
 
 #[cfg(test)]
@@ -5670,8 +5909,8 @@ mod p1_fallible_variant_tests {
         }
         g.apply_link_raw(1, 2, 42);
         // dangling adjacency 1 -> 99 with a weight entry (99 does not exist)
-        if let Some(o) = g.nodes.get_mut(&1) {
-            o.add_child(99);
+        if let Some(o) = g.adj_mut_raw(1) {
+            o.children.push(99);
         }
         g.weights.insert((1, 99), 5);
         match g.try_transitive_reduction() {
@@ -5690,12 +5929,175 @@ mod p1_fallible_variant_tests {
         }
         g.apply_link_raw(1, 2, 42);
         // two weightless links: 1 -> 3 and 1 -> 4 (children sorted: 3 < 4)
-        if let Some(o) = g.nodes.get_mut(&1) {
-            o.add_child(4);
-            o.add_child(3);
+        if let Some(o) = g.adj_mut_raw(1) {
+            o.children.push(4);
+            o.children.push(3);
         }
         for _ in 0..8 {
             match g.try_filter(|_| true) {
+                Err(LinkError::MissingWeight {
+                    origin,
+                    destination,
+                }) => assert_eq!((origin, destination), (1, 3)),
+                other => {
+                    panic!("expected MissingWeight {{ origin: 1, destination: 3 }}, got {other:?}")
+                }
+            }
+        }
+    }
+
+    // ── Moved from tests/p1_fallible_variants.rs (chantier A2, arbitrage #5):
+    // incoherent fixtures (weightless link) need the crate-internal raw
+    // adjacency bypass `adj_mut_raw`. The MissingWeight probes are
+    // feature-independent: the weight lookup lives in the try_ variants
+    // themselves, not behind a cfg gate.
+
+    /// Incoherent graph: nodes 1..=3, valid link 1 -> 2 (w 42), plus a
+    /// weightless link 1 -> 3 (adjacency without weight entry and without
+    /// backlink).
+    fn weightless_link_graph() -> Graph<Dag, Node, i32> {
+        let mut g: Graph<Dag, Node, i32> = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link_weighted(1, 2, 42).unwrap();
+        g.adj_mut_raw(1).unwrap().children.push(3);
+        g
+    }
+
+    #[test]
+    fn try_filter_refuses_weightless_link_with_exact_witness() {
+        let g = weightless_link_graph();
+        match g.try_filter(|_| true) {
+            Err(LinkError::MissingWeight {
+                origin,
+                destination,
+            }) => {
+                assert_eq!((origin, destination), (1, 3));
+            }
+            other => {
+                panic!("expected MissingWeight {{ origin: 1, destination: 3 }}, got {other:?}")
+            }
+        }
+    }
+
+    #[test]
+    fn try_filter_predicate_can_exclude_the_incoherent_link() {
+        // keeping only nodes 1 and 2 drops the weightless 1 -> 3 link: Ok
+        let g = weightless_link_graph();
+        let out = g
+            .try_filter(|n| n.id <= 2)
+            .expect("incoherent link excluded by the predicate");
+        assert!(out.has_child(1, 2));
+        assert!(!out.has_child(1, 3));
+        assert_eq!(out.edge_weight(1, 2), Some(&42));
+    }
+
+    #[test]
+    fn try_transitive_reduction_refuses_weightless_link() {
+        let g = weightless_link_graph();
+        // 1 -> 3 is not redundant (no other child of 1 reaches 3), so the
+        // weight check fires with a deterministic witness
+        match g.try_transitive_reduction() {
+            Err(LinkError::MissingWeight {
+                origin,
+                destination,
+            }) => {
+                assert_eq!((origin, destination), (1, 3));
+            }
+            other => {
+                panic!("expected MissingWeight {{ origin: 1, destination: 3 }}, got {other:?}")
+            }
+        }
+    }
+
+    // Axe 1 anti-dérive (note vault 124) : côté infaillible des paires
+    // filter/TR — the same incoherent input, two deliberately distinct
+    // contracts.
+
+    #[test]
+    fn filter_defaults_weight_on_weightless_kept_link() {
+        // Pins the infallible side of the deliberately distinct contract
+        // (P1 debt, note 106): the infallible variant defaults, the
+        // fail-closed variant refuses.
+        let g = weightless_link_graph();
+        let out = g.filter(|_| true);
+        assert!(
+            out.has_child(1, 3),
+            "weightless link is KEPT infallible-side"
+        );
+        assert_eq!(
+            out.edge_weight(1, 3),
+            Some(&0),
+            "weight defaulted to i32::default()"
+        );
+        assert_eq!(
+            out.edge_weight(1, 2),
+            Some(&42),
+            "valid link keeps its weight"
+        );
+    }
+
+    #[test]
+    fn transitive_reduction_defaults_weight_on_weightless_kept_edge() {
+        // 1 -> 3 is not redundant on this fixture: no other child of 1
+        // reaches 3, so the edge is kept with the defaulted weight 0.
+        let g = weightless_link_graph();
+        let out = g.transitive_reduction();
+        assert!(out.has_child(1, 3), "non-redundant weightless edge is KEPT");
+        assert_eq!(
+            out.edge_weight(1, 3),
+            Some(&0),
+            "weight defaulted to i32::default()"
+        );
+        assert_eq!(
+            out.edge_weight(1, 2),
+            Some(&42),
+            "valid edge keeps its weight"
+        );
+    }
+
+    #[test]
+    fn infallible_defaults_vs_fallible_refuses_same_input() {
+        // Same incoherent input, two deliberately different contracts: this
+        // test fails if a future refactor unifies the behaviours.
+        let g = weightless_link_graph();
+        let infallible = g.filter(|_| true);
+        assert_eq!(infallible.edge_weight(1, 3), Some(&0));
+        match g.try_filter(|_| true) {
+            Err(LinkError::MissingWeight {
+                origin,
+                destination,
+            }) => {
+                assert_eq!((origin, destination), (1, 3));
+            }
+            other => {
+                panic!("expected MissingWeight {{ origin: 1, destination: 3 }}, got {other:?}")
+            }
+        }
+    }
+
+    /// Mirror of `try_filter_error_witness_is_deterministic` for
+    /// `try_transitive_reduction`: two weightless links 1 -> 4 and 1 -> 3
+    /// injected through the raw adjacency bypass in REVERSE sorted order
+    /// (children unsorted: [2, 4, 3]). On this fixture both weightless edges
+    /// are non-redundant (no other child of 1 reaches 3 nor 4), so they are
+    /// kept, and the weight check fires on the first one in the internally
+    /// sorted id/children order — the witness must be (1, 3) on every
+    /// repetition, regardless of insertion order.
+    #[test]
+    fn try_transitive_reduction_first_witness_deterministic() {
+        let mut g: Graph<Dag, Node, i32> = Graph::new();
+        for id in 1..=4 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link_weighted(1, 2, 42).unwrap(); // valid weighted link
+        // two weightless links via the raw adjacency bypass, in reverse
+        // sorted order
+        g.adj_mut_raw(1).unwrap().children.push(4);
+        g.adj_mut_raw(1).unwrap().children.push(3); // children unsorted: [2, 4, 3]
+        for _ in 0..8 {
+            match g.try_transitive_reduction() {
                 Err(LinkError::MissingWeight {
                     origin,
                     destination,
@@ -5721,10 +6123,13 @@ mod payload_node_tests {
         let mut n = PayloadNode::new(7, String::from("hello"));
         assert_eq!(n.id, 7);
         assert_eq!(n.payload(), "hello");
-        assert!(n.is_root());
-        assert!(n.is_leaf());
-        assert!(n.parents().is_empty());
-        assert!(n.children().is_empty());
+        // Chantier A2 (note 126): a payload carries no adjacency — root/leaf
+        // are graph-level notions now, read with `Graph::parents` /
+        // `Graph::children` (see `adjacency_lists_live_in_the_graph_not_the_payload`).
+        let mut g: Graph<Dag, PayloadNode<String>> = Graph::new();
+        g.add_node(PayloadNode::new(7, String::from("hello")));
+        assert!(g.parents(7).is_empty()); // root
+        assert!(g.children(7).is_empty()); // leaf
 
         n.payload_mut().push('!');
         assert_eq!(n.payload(), "hello!");
@@ -5737,29 +6142,40 @@ mod payload_node_tests {
     }
 
     #[test]
-    fn node_data_adjacency_mutation_matches_node_semantics() {
+    fn adjacency_lists_live_in_the_graph_not_the_payload() {
+        // Chantier A2 (note 126): the historical `NodeData` mutators
+        // (`add_parent`/`add_child`/`remove_*`/`clear_links`) are gone from
+        // the payload; the same push/retain/clear semantics now apply to the
+        // graph's `adj` entries, through the documented raw bypass
+        // `adj_mut_raw` (test builds only).
+        let mut g: Graph<Dag, PayloadNode<u32, u32>, (), u32> = Graph::new();
+        g.add_node(PayloadNode::new(1, 10u32));
+        let a = g.adj_mut_raw(1).unwrap();
+        a.parents.push(2);
+        a.parents.push(3);
+        a.children.push(4);
+        a.children.push(4);
+        assert_eq!(g.parents(1), &[2, 3]);
+        assert_eq!(g.children(1), &[4, 4]);
+        assert!(!g.parents(1).is_empty());
+        assert!(!g.children(1).is_empty());
+
+        // `remove_*` semantics = `retain`: every matching id is removed.
+        let a = g.adj_mut_raw(1).unwrap();
+        a.parents.retain(|&p| p != 2);
+        a.children.retain(|&c| c != 4);
+        assert_eq!(g.parents(1), &[3]);
+        assert!(g.children(1).is_empty());
+
+        g.adj_mut_raw(1).unwrap().children.push(5);
+        g.adj_mut_raw(1).unwrap().parents.clear();
+        g.adj_mut_raw(1).unwrap().children.clear();
+        assert!(g.parents(1).is_empty());
+        assert!(g.children(1).is_empty());
+
+        // `set_id` (the `compact_ids` renumbering hook) still rewrites the
+        // payload id — checked on a standalone payload, as before chantier A2.
         let mut n: PayloadNode<u32, u32> = PayloadNode::new(1, 10u32);
-        n.add_parent(2);
-        n.add_parent(3);
-        n.add_child(4);
-        n.add_child(4);
-        assert_eq!(n.parents(), &[2, 3]);
-        assert_eq!(n.children(), &[4, 4]);
-        assert!(!n.is_root());
-        assert!(!n.is_leaf());
-
-        n.remove_parent(2);
-        // `remove_*` uses `retain`, exactly like `Node`: every matching id
-        // is removed.
-        n.remove_child(4);
-        assert_eq!(n.parents(), &[3]);
-        assert!(n.children().is_empty());
-
-        n.add_child(5);
-        n.clear_links();
-        assert!(n.is_root());
-        assert!(n.is_leaf());
-
         n.set_id(9);
         assert_eq!(n.id(), 9);
         assert_eq!(n.id, 9);
@@ -5790,15 +6206,15 @@ mod payload_node_tests {
         g.link(1, 2).unwrap();
         g.link(1, 3).unwrap();
 
-        assert_eq!(g.get(1).unwrap().children(), &[2, 3]);
-        assert!(!g.get(1).unwrap().is_leaf());
-        assert_eq!(g.get(2).unwrap().parents(), &[1]);
-        assert!(!g.get(2).unwrap().is_root());
+        assert_eq!(g.children(1), &[2, 3]);
+        assert!(!g.children(1).is_empty()); // not a leaf
+        assert_eq!(g.parents(2), &[1]);
+        assert!(!g.parents(2).is_empty()); // not a root
 
         g.unlink(1, 3).unwrap();
-        assert_eq!(g.get(3).unwrap().parents(), &[] as &[i64]);
-        assert_eq!(g.get(1).unwrap().children(), &[2]);
-        assert!(g.get(3).unwrap().is_root());
+        assert_eq!(g.parents(3), &[] as &[i64]);
+        assert_eq!(g.children(1), &[2]);
+        assert!(g.parents(3).is_empty()); // root again
     }
 
     #[cfg(not(feature = "unchecked"))]
@@ -5812,7 +6228,7 @@ mod payload_node_tests {
         g.link(1, 3).unwrap();
         // 2 -> 3 would give two paths from 1 to 3: diamond, rejected
         assert!(matches!(g.link(2, 3), Err(LinkError::Diamond)));
-        assert_eq!(g.get(3).unwrap().parents(), &[1]);
+        assert_eq!(g.parents(3), &[1]);
     }
 
     #[test]
@@ -5827,8 +6243,8 @@ mod payload_node_tests {
         assert_eq!(map[&20], 1);
         assert_eq!(g.get(0).unwrap().id, 0);
         assert_eq!(g.get(0).unwrap().payload(), &100);
-        assert_eq!(g.get(1).unwrap().parents(), &[0]);
-        assert_eq!(g.get(0).unwrap().children(), &[1]);
+        assert_eq!(g.parents(1), &[0]);
+        assert_eq!(g.children(0), &[1]);
     }
 }
 
@@ -5868,11 +6284,12 @@ mod lot_diamond_agree_tests {
     use crate::random::random_multitree;
 
     /// Ajoute l'arête `u -> v` par bypass interne (même mécanique que les
-    /// fixtures existantes : `get_mut` + mutators `add_child`/`add_parent`
-    /// du trait `NodeData`), sans passer par la validation de `link`.
+    /// fixtures existantes : `adj_mut_raw`, l'équivalent chantier A2 de
+    /// l'ancien `get_mut` + mutators `add_child`/`add_parent`), sans passer
+    /// par la validation de `link`.
     fn bypass_link<Ix: IndexType>(g: &mut Graph<Multitree, Node<Ix>, (), Ix>, u: Ix, v: Ix) {
-        g.get_mut(u).unwrap().add_child(v);
-        g.get_mut(v).unwrap().add_parent(u);
+        g.adj_mut_raw(u).unwrap().children.push(v);
+        g.adj_mut_raw(v).unwrap().parents.push(u);
     }
 
     /// Sonde une paire de graphes : énumère les paires ordonnées candidates
@@ -6055,5 +6472,391 @@ mod lot_diamond_agree_tests {
             "3 -> 1 créerait un cycle : hors du domaine de contrat sondé"
         );
         assert!(matches!(g.link(3, 1), Err(LinkError::Cycle)));
+    }
+}
+
+/// Moved from tests/model.rs and tests/p0_algo_panics.rs (chantier A2,
+/// arbitrage #5): incoherent fixtures (dangling child / hand-edited cycle)
+/// need the crate-internal raw adjacency bypass `adj_mut_raw`. The tests
+/// still call the same public API they originally tested.
+#[cfg(all(test, not(feature = "unchecked")))]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod a2_migrated_fixture_tests {
+    use super::*;
+    use crate::constraints::Dag;
+
+    fn node(id: NodeId, name: &str) -> Node {
+        Node::new(id, name)
+    }
+
+    fn graph_with(links: &[(NodeId, NodeId)], names: &[(NodeId, &str)]) -> Graph {
+        let mut g = Graph::new();
+        for (id, name) in names {
+            g.add_node(node(*id, name));
+        }
+        for &(a, b) in links {
+            g.link(a, b).unwrap();
+        }
+        g
+    }
+
+    // Valid multitree: 1->{2,7}, 2->4, 6->3, 3->5, cross link 4->5.
+    fn p1_graph() -> Graph {
+        graph_with(
+            &[(1, 2), (1, 7), (2, 4), (6, 3), (3, 5), (4, 5)],
+            &[
+                (1, "root"),
+                (2, "a"),
+                (3, "b"),
+                (4, "c"),
+                (5, "d"),
+                (6, "root2"),
+                (7, "e"),
+            ],
+        )
+    }
+
+    fn dag_with(links: &[(NodeId, NodeId)], n: NodeId) -> Graph<Dag> {
+        let mut g: Graph<Dag> = Graph::new();
+        for id in 1..=n {
+            g.add_node(node(id, &format!("n{id}")));
+        }
+        for &(a, b) in links {
+            g.link(a, b).unwrap();
+        }
+        g
+    }
+
+    #[test]
+    fn check_invariants_healthy_and_broken() {
+        let g = p1_graph();
+        assert!(g.check_invariants().is_empty());
+        // break it: add a dangling child manually through the raw adjacency
+        // bypass (chantier A2: the payload mutators are gone)
+        let mut bad = g.clone();
+        bad.adj_mut_raw(1).unwrap().children.push(999);
+        assert!(bad.check_invariants().iter().any(|p| p.contains("999")));
+    }
+
+    #[test]
+    fn max_antichain_ignores_dangling_descendants() {
+        // Incoherent graph built through the raw adjacency bypass (same way
+        // as hand edits / unvalidated imports): node 1 has a dangling child
+        // 99. `descendant_ids` includes dangling ids; Dilworth must not panic
+        // and must ignore them — same result as the coherent graph 1 -> 2.
+        let mut g = dag_with(&[(1, 2)], 2);
+        g.adj_mut_raw(1).unwrap().children.push(99);
+        let coherent = dag_with(&[(1, 2)], 2);
+        assert_eq!(g.max_antichain(), coherent.max_antichain());
+        assert_eq!(g.min_chain_cover(), coherent.min_chain_cover());
+        assert_eq!(g.max_antichain(), vec![2]);
+        assert_eq!(g.min_chain_cover(), vec![vec![1, 2]]);
+    }
+
+    /// Lot 20, constat P3 n°1 — `dilworth_matching` (chemin de `max_antichain`
+    /// / `min_chain_cover`) ne doit pas paniquer sur un graphe incohérent
+    /// avec descendant **pendant** : `descendant_ids` s'appuie sur
+    /// `bfs_reachable_set` dont le contrat inclut les ids dangling dans le
+    /// résultat, donc `pos[&d]` paniquait (« no entry found for key ») alors
+    /// que `pos` ne contient que les ids réels du graphe. Post-fix : les ids
+    /// dangling sont ignorés (`filter_map(pos.get)`), même résultat que le
+    /// graphe cohérent 1→2 : antichaîne `[2]`, couverture `[[1, 2]]`.
+    #[test]
+    fn probe_dilworth_dangling_descendant_never_panics() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        g.add_node(Node::new(2, "b"));
+        g.link(1, 2).unwrap();
+        g.adj_mut_raw(1).unwrap().children.push(99); // enfant pendant
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            (g.max_antichain(), g.min_chain_cover())
+        }));
+        match result {
+            Ok((a, cover)) => {
+                assert_eq!(
+                    a,
+                    vec![2],
+                    "PROBE lot20: ids pendants ignorés → antichaîne [2], obtenu {a:?}"
+                );
+                assert_eq!(
+                    cover,
+                    vec![vec![1, 2]],
+                    "PROBE lot20: ids pendants ignorés → couverture [[1, 2]], obtenue {cover:?}"
+                );
+            }
+            Err(_) => panic!(
+                "PROBE lot20: max_antichain/min_chain_cover a paniqué (pos[&d] sur id dangling) au lieu d'ignorer l'id"
+            ),
+        }
+    }
+
+    #[test]
+    fn classify_forest_as_multitree() {
+        // forest: two disjoint chains (1 -> 2, 3 -> 4 -> 5) + one isolated node
+        let links = [(1, 2), (3, 4), (4, 5)];
+        let g = dag_with(&links, 6);
+        assert_eq!(g.classify_constraints(), ConstraintClass::Multitree);
+        // same raw node/link lists through the public raw-input classifier
+        assert_eq!(
+            crate::classify_raw_structure(&[1, 2, 3, 4, 5, 6], &links),
+            ConstraintClass::Multitree
+        );
+        // a forest containing a diamond still classifies as Dag …
+        let g = dag_with(&[(1, 2), (1, 3), (2, 4), (3, 4), (5, 6)], 6);
+        assert!(matches!(
+            g.classify_constraints(),
+            ConstraintClass::Dag { .. }
+        ));
+        // … and a forest containing a cycle classifies as Cyclic (cycle built
+        // by raw adjacency injection, the documented use case for
+        // classification)
+        let mut g = dag_with(&[(1, 2), (3, 4)], 4);
+        g.adj_mut_raw(2).unwrap().children.push(1); // 2 -> 1 closes the cycle 1->2->1
+        assert!(matches!(
+            g.classify_constraints(),
+            ConstraintClass::Cyclic { .. }
+        ));
+    }
+
+    /// Asserts a cycle witness is real: every consecutive pair (and
+    /// last->first) must be an actual link of the graph.
+    fn assert_valid_cycle_witness(g: &Graph<Dag>, cycle: &[NodeId]) {
+        assert!(!cycle.is_empty());
+        for w in cycle.windows(2) {
+            assert!(
+                g.has_child(w[0], w[1]),
+                "witness step {} -> {} must be a real link",
+                w[0],
+                w[1]
+            );
+        }
+        assert!(
+            g.has_child(*cycle.last().unwrap(), cycle[0]),
+            "witness must close the loop"
+        );
+    }
+
+    #[test]
+    fn classify_cycle_with_witness() {
+        // Incoherent (cyclic) graph built by raw adjacency injection — the
+        // documented use case for classification (unvalidated data).
+        let mut g = dag_with(&[(1, 2), (2, 3)], 3);
+        g.adj_mut_raw(3).unwrap().children.push(1); // 3 -> 1 closes the cycle 1->2->3->1
+        match g.classify_constraints() {
+            ConstraintClass::Cyclic { cycle } => {
+                assert_valid_cycle_witness(&g, &cycle);
+                assert_eq!(cycle.len(), 3);
+            }
+            other => panic!("expected Cyclic, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn classify_self_loop() {
+        let mut g = dag_with(&[], 1);
+        g.adj_mut_raw(1).unwrap().children.push(1); // 1 -> 1
+        match g.classify_constraints() {
+            ConstraintClass::Cyclic { cycle } => {
+                assert_eq!(cycle, vec![1]);
+            }
+            other => panic!("expected Cyclic, got {other:?}"),
+        }
+    }
+}
+
+/// Moved from tests/p0_weight_integrity.rs and tests/transaction.rs
+/// (chantier A2, arbitrage #5): the incoherent fixtures (weightless or
+/// dangling links) need the crate-internal raw adjacency bypass
+/// `adj_mut_raw` — the public API validates every link and always stores a
+/// weight. The tests still call the same public API they originally tested.
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod p0_weight_integrity_tests {
+    use super::*;
+    use crate::constraints::Multitree;
+
+    /// Builds a `Multitree` graph with `i32` weights from (id, name) nodes and
+    /// (origin, dest, weight) links.
+    fn weighted_graph(
+        nodes: &[(i64, &str)],
+        links: &[(i64, i64, i32)],
+    ) -> Graph<Multitree, Node, i32> {
+        let mut g: Graph<Multitree, Node, i32> = Graph::new();
+        for &(id, name) in nodes {
+            g.add_node(Node::new(id, name));
+        }
+        for &(o, d, w) in links {
+            g.link_weighted(o, d, w).expect("valid weighted link");
+        }
+        g
+    }
+
+    /// Incoherent graph: one symmetric weightless link `1 -> 2` through the
+    /// raw adjacency bypass (the way incoherent graphs arise in practice:
+    /// hand edits, unvalidated imports).
+    fn weightless_link_graph() -> Graph<Multitree, Node, i32> {
+        let mut g: Graph<Multitree, Node, i32> = Graph::new();
+        g.add_node(Node::new(1, "n1"));
+        g.add_node(Node::new(2, "n2"));
+        g.adj_mut_raw(1).unwrap().children.push(2);
+        g.adj_mut_raw(2).unwrap().parents.push(1);
+        g
+    }
+
+    #[test]
+    fn meld_refuses_a_weightless_link_atomically() {
+        // Fail-closed: a weightless link of `other` (incoherent input) is
+        // refused with a deterministic witness in `other`'s id space, and the
+        // original graph is strictly unchanged.
+        let mut a = weighted_graph(&[(1, "root")], &[]);
+        let before = a.clone();
+        let b = weightless_link_graph();
+        let err = a.meld(&b).unwrap_err();
+        assert_eq!(
+            err,
+            LinkError::MissingWeight {
+                origin: 1,
+                destination: 2,
+            }
+        );
+        assert_eq!(a, before, "meld must be atomic on error");
+        // Deterministic witness: same input, same error.
+        let mut a2 = weighted_graph(&[(1, "root")], &[]);
+        assert_eq!(a2.meld(&b).unwrap_err(), err);
+    }
+
+    #[test]
+    fn duplicate_subtree_refuses_a_weightless_internal_link_atomically() {
+        // Fail-closed: an internal link of the copied subtree without a weight
+        // entry is refused; the original graph is strictly unchanged.
+        let mut g = weighted_graph(&[(1, "r"), (2, "a"), (3, "b")], &[(1, 2, 10)]);
+        // Make the internal link 2 -> 3 weightless through the raw bypass.
+        g.add_node(Node::new(3, "b2"));
+        g.adj_mut_raw(2).unwrap().children.push(3);
+        g.adj_mut_raw(3).unwrap().parents.push(2);
+        let before = g.clone();
+        let err = g.duplicate_subtree(2, 1).unwrap_err();
+        assert_eq!(
+            err,
+            LinkError::MissingWeight {
+                origin: 2,
+                destination: 3,
+            }
+        );
+        assert_eq!(g, before, "duplicate_subtree must be atomic on error");
+    }
+
+    #[test]
+    fn validate_global_rejects_a_link_without_weight() {
+        // Defect (note 105): two symmetric payloads carrying 1 -> 2 with no
+        // entry in `weights` passed validate_global (only weight -> link was
+        // checked, not link -> weight).
+        let g = weightless_link_graph();
+        assert_eq!(
+            g.validate_global(),
+            Err(ValidationError::MissingWeight { from: 1, to: 2 })
+        );
+    }
+
+    #[test]
+    fn unlink_on_dangling_adjacency_returns_err_without_panicking() {
+        // Defect (note 105): unlink(1, 99) panicked on `.expect("dest in
+        // graph")` after a dangling adjacency was created through the bypass.
+        let mut g: Graph<Multitree, Node, i32> = Graph::new();
+        g.add_node(Node::new(1, "n1"));
+        g.adj_mut_raw(1).unwrap().children.push(99);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.unlink(1, 99)));
+        match result {
+            Ok(Err(LinkError::NodeNotFound(99))) => {} // structured error
+            Ok(other) => panic!("expected NodeNotFound(99), got {other:?}"),
+            Err(_) => panic!("unlink(1, 99) panicked on a dangling adjacency"),
+        }
+    }
+
+    // --- Bounded sweep (plan MR 1 §5): neighbouring transformations that
+    // --- enumerated the weight table now refuse weightless links fail-closed.
+
+    #[test]
+    fn union_refuses_a_weightless_link_of_the_other_graph() {
+        // Disjoint id sets (union requires them), weightless link in `other`.
+        let a = weighted_graph(&[(10, "a")], &[]);
+        let b = weightless_link_graph();
+        assert_eq!(
+            a.union(&b).unwrap_err(),
+            UnionError::InvalidLink(LinkError::MissingWeight {
+                origin: 1,
+                destination: 2,
+            })
+        );
+    }
+
+    #[test]
+    fn intersection_refuses_a_weightless_common_link() {
+        let a = weightless_link_graph();
+        let b = weightless_link_graph();
+        assert_eq!(
+            a.intersection(&b).unwrap_err(),
+            LinkError::MissingWeight {
+                origin: 1,
+                destination: 2,
+            }
+        );
+    }
+
+    #[test]
+    fn difference_refuses_a_weightless_surviving_link() {
+        let a = weightless_link_graph();
+        let b: Graph<Multitree, Node, i32> = Graph::new(); // nothing removed
+        assert_eq!(
+            a.difference(&b).unwrap_err(),
+            LinkError::MissingWeight {
+                origin: 1,
+                destination: 2,
+            }
+        );
+    }
+
+    #[test]
+    fn contract_nodes_refuses_a_weightless_incident_link() {
+        // keep=1, merge=2; the weightless incident link is 4 -> 2 (a parent
+        // of merge different from keep — edges between keep and merge are
+        // dropped by semantics and need no weight).
+        let mut g = weighted_graph(&[(1, "k"), (2, "m"), (3, "c"), (4, "p")], &[(2, 3, 7)]);
+        g.adj_mut_raw(4).unwrap().children.push(2);
+        g.adj_mut_raw(2).unwrap().parents.push(4);
+        let before = g.clone();
+        assert_eq!(
+            g.contract_nodes(1, 2).unwrap_err(),
+            ContractError::InvalidLink(LinkError::MissingWeight {
+                origin: 4,
+                destination: 2,
+            })
+        );
+        assert_eq!(g, before, "contract_nodes must be atomic on error");
+    }
+
+    /// Moved from tests/transaction.rs: `other` with a dangling child
+    /// (incoherent import via the raw bypass): meld must error and leave
+    /// self unchanged.
+    #[cfg(not(feature = "unchecked"))]
+    #[test]
+    fn meld_remains_atomic_through_the_transaction() {
+        let mut g: Graph<Multitree> = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        let before = g.nodes().clone();
+
+        let mut other: Graph<Multitree> = Graph::new();
+        for id in 10..=11 {
+            other.add_node(Node::new(id, format!("n{id}")));
+        }
+        other.link(10, 11).unwrap();
+        other.adj_mut_raw(11).unwrap().children.push(99); // dangling
+
+        assert!(g.meld(&other).is_err());
+        assert_eq!(g.nodes(), &before, "meld leaked partial writes");
+        assert!(g.get(10).is_none());
     }
 }

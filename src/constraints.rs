@@ -324,7 +324,7 @@ impl<C: GlobalConstraints> GlobalConstraints for DateRooted<C> {
         for &id in &g.all_ids() {
             if let Some(n) = g.get(id)
                 && n.is_date_node()
-                && !n.parents().is_empty()
+                && !g.parents(id).is_empty()
             {
                 return Err(ValidationError::DomainRule {
                     rule: "date node stays rooted (no parents)",

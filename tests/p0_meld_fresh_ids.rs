@@ -219,14 +219,11 @@ fn probe_f8f_duplicate_subtree_negative_id() {
     assert_eq!(g.get(3).unwrap().name, "a", "PROBE F8f: copie de a");
     assert_eq!(g.get(4).unwrap().name, "b", "PROBE F8f: copie de b");
     assert_eq!(
-        g.get(3).unwrap().children().to_vec(),
+        g.children(3).to_vec(),
         vec![4],
         "PROBE F8f: lien interne de la copie préservé"
     );
-    assert!(
-        g.get(-1).unwrap().children().contains(&3),
-        "PROBE F8f: graft -1→3"
-    );
+    assert!(g.children(-1).contains(&3), "PROBE F8f: graft -1→3");
     assert!(g.check_invariants().is_empty(), "PROBE F8f: invariants");
 }
 
@@ -277,12 +274,12 @@ fn probe_f8i_meld_negative_ids_with_links() {
 
     assert_eq!(this.all_ids().len(), 4, "PROBE F8i: 4 nœuds attendus");
     assert_eq!(
-        this.get(-2).unwrap().children().to_vec(),
+        this.children(-2).to_vec(),
         vec![-1],
         "PROBE F8i: lien self -2→-1 conservé"
     );
     assert_eq!(
-        this.get(0).unwrap().children().to_vec(),
+        this.children(0).to_vec(),
         vec![1],
         "PROBE F8i: lien de other remappé 0→1"
     );

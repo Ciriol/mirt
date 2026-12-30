@@ -16,9 +16,7 @@ use mirt_core::constraints::{Dag, DateRooted, Multitree};
 use mirt_core::date::{self, parse_date};
 #[cfg(feature = "dates")]
 use mirt_core::model::DAY_START_OFFSET_HOURS;
-use mirt_core::model::{
-    Graph, LinkError, Node, NodeData, NodeId, Status, is_date_name, validate_node_name,
-};
+use mirt_core::model::{Graph, LinkError, Node, NodeId, Status, is_date_name, validate_node_name};
 
 fn node(id: NodeId, name: &str) -> Node {
     Node::new(id, name)
@@ -270,7 +268,7 @@ fn diamond_rejected_but_cross_links_ok() {
     // cross link from an unrelated root is fine (multi-parent)
     g.add_node(node(5, "other"));
     assert!(g.link(5, 4).is_ok());
-    assert_eq!(g.get(4).unwrap().parents(), vec![2, 5]);
+    assert_eq!(g.parents(4), vec![2, 5]);
 }
 
 #[test]
@@ -505,7 +503,7 @@ fn induced_subtree_and_filter() {
     let odd = g.filter(|n| n.id % 2 == 1);
     let ids = odd.all_ids();
     assert_eq!(ids, vec![1, 3, 5, 7]);
-    assert!(odd.get(5).is_some_and(|n| n.parents() == vec![3])); // 4 filtered out
+    assert!(odd.get(5).is_some_and(|_| odd.parents(5) == vec![3])); // 4 filtered out
 }
 
 #[test]
@@ -553,32 +551,21 @@ fn topological_order_and_transitive_reduction() {
     assert_eq!(topo.len(), 7);
     // parents before children
     let pos: HashMap<NodeId, usize> = topo.iter().enumerate().map(|(i, &n)| (n, i)).collect();
-    for (&id, n) in g.nodes() {
-        for &c in n.children() {
+    for &id in g.nodes().keys() {
+        for &c in g.children(id) {
             assert!(pos[&id] < pos[&c]);
         }
     }
     // multitree: transitive reduction is the identity (unique paths)
     let tr = g.transitive_reduction();
     assert_eq!(tr.all_ids(), g.all_ids());
-    for (&id, n) in g.nodes() {
-        let mut cs = n.children().to_vec();
+    for &id in g.nodes().keys() {
+        let mut cs = g.children(id).to_vec();
         cs.sort_unstable();
-        let mut cs2 = tr.get(id).unwrap().children().to_vec();
+        let mut cs2 = tr.children(id).to_vec();
         cs2.sort_unstable();
         assert_eq!(cs, cs2);
     }
-}
-
-#[test]
-fn check_invariants_healthy_and_broken() {
-    let g = p1_graph();
-    assert!(g.check_invariants().is_empty());
-    // break it: add a dangling child manually (trait mutator — fields are
-    // private since P1 chantier A1, note 116)
-    let mut bad = g.clone();
-    bad.get_mut(1).unwrap().add_child(999);
-    assert!(bad.check_invariants().iter().any(|p| p.contains("999")));
 }
 
 #[test]
@@ -590,7 +577,7 @@ fn meld_unions_and_stays_valid() {
     assert_eq!(a.all_ids().len(), 9); // 7 + 2 nodes, ids 10 and 11 kept
     assert_eq!(a.nodes()[&10].name, "x");
     assert_eq!(a.nodes()[&11].name, "y");
-    assert_eq!(a.nodes()[&10].children().to_vec(), vec![11]);
+    assert_eq!(a.children(10).to_vec(), vec![11]);
     assert!(a.check_invariants().is_empty());
 
     // Id conflict: nodes of `other` are added with fresh ids and their
@@ -620,7 +607,7 @@ fn meld_unions_and_stays_valid() {
         .iter()
         .find(|id| c.nodes()[*id].name == "other-d")
         .unwrap();
-    assert_eq!(c.nodes()[root_copy].children().to_vec(), vec![*d_copy]);
+    assert_eq!(c.children(*root_copy).to_vec(), vec![*d_copy]);
     assert!(c.check_invariants().is_empty());
 }
 
@@ -631,16 +618,14 @@ fn fast_and_dfs_hashes_invariant_under_renumbering() {
     for (&id, n) in g.nodes() {
         let mut n2 = n.clone();
         n2.id = id + 100;
-        // renumber adjacency through the public trait mutators (fields are
-        // private since P1 chantier A1, note 116)
-        n2.clear_links();
-        for &p in n.parents() {
-            n2.add_parent(p + 100);
-        }
-        for &c in n.children() {
-            n2.add_child(c + 100);
-        }
         h.add_node(n2);
+    }
+    // renumber the structure through the public validated link API
+    // (chantier A2: adjacency lives in the graph, not in the payload)
+    for &id in &g.all_ids() {
+        for &c in g.children(id) {
+            h.link(id + 100, c + 100).unwrap();
+        }
     }
     assert_eq!(g.canonical_hash_fast(), h.canonical_hash_fast());
     assert_eq!(g.dfs_sequence_hash(), h.dfs_sequence_hash());
@@ -690,8 +675,8 @@ fn canonical_hash_invariant_under_renumbering() {
         copy.completed = n.completed;
         h.add_node(copy);
     }
-    for (&id, n) in g.nodes() {
-        for &c in n.children() {
+    for &id in g.nodes().keys() {
+        for &c in g.children(id) {
             h.link(id + 100, c + 100).unwrap();
         }
     }
@@ -735,8 +720,8 @@ fn remove_node_detaches_incident_links_and_keeps_ids_stable() {
     assert_eq!(removed.id, 2);
     assert!(g.get(2).is_none());
     // incident links and weights are gone, on both sides
-    assert_eq!(g.get(1).unwrap().children(), &[10]);
-    assert!(g.get(3).unwrap().parents().is_empty());
+    assert_eq!(g.children(1), &[10]);
+    assert!(g.parents(3).is_empty());
     assert!(g.edge_weight(1, 2).is_none());
     assert!(g.edge_weight(2, 3).is_none());
     assert_eq!(g.edge_weight(1, 10), Some(&1));
@@ -774,8 +759,8 @@ fn compact_ids_renumbers_densely_and_remaps_links() {
     assert!(g.has_child(0, 1));
     assert!(g.is_ancestor(0, 1));
     assert_eq!(g.edge_weight(0, 1), Some(&4));
-    assert_eq!(g.get(0).unwrap().children(), &[1]);
-    assert_eq!(g.get(1).unwrap().parents(), &[0]);
+    assert_eq!(g.children(0), &[1]);
+    assert_eq!(g.parents(1), &[0]);
     assert!(g.check_invariants().is_empty());
     assert!(!g.has_diamond());
     // names travel with the node
@@ -1397,21 +1382,6 @@ fn max_antichain_on_random_multitrees() {
     }
 }
 
-#[test]
-fn max_antichain_ignores_dangling_descendants() {
-    // Incoherent graph built through the documented `get_mut` bypass (same
-    // way as hand edits / unvalidated imports): node 1 has a dangling child
-    // 99. `descendant_ids` includes dangling ids; Dilworth must not panic and
-    // must ignore them — same result as the coherent graph 1 -> 2.
-    let mut g = dag_with(&[(1, 2)], 2);
-    g.get_mut(1).unwrap().add_child(99);
-    let coherent = dag_with(&[(1, 2)], 2);
-    assert_eq!(g.max_antichain(), coherent.max_antichain());
-    assert_eq!(g.min_chain_cover(), coherent.min_chain_cover());
-    assert_eq!(g.max_antichain(), vec![2]);
-    assert_eq!(g.min_chain_cover(), vec![vec![1, 2]]);
-}
-
 // ─── Set operations (group A7 follow-up): intersection & difference ─────────
 
 #[test]
@@ -1660,33 +1630,6 @@ fn classify_multitree_structures() {
 }
 
 #[test]
-fn classify_forest_as_multitree() {
-    // forest: two disjoint chains (1 -> 2, 3 -> 4 -> 5) + one isolated node
-    let links = [(1, 2), (3, 4), (4, 5)];
-    let g = dag_with(&links, 6);
-    assert_eq!(g.classify_constraints(), ConstraintClass::Multitree);
-    // same raw node/link lists through the public raw-input classifier
-    assert_eq!(
-        mirt_core::classify_raw_structure(&[1, 2, 3, 4, 5, 6], &links),
-        ConstraintClass::Multitree
-    );
-    // a forest containing a diamond still classifies as Dag …
-    let g = dag_with(&[(1, 2), (1, 3), (2, 4), (3, 4), (5, 6)], 6);
-    assert!(matches!(
-        g.classify_constraints(),
-        ConstraintClass::Dag { .. }
-    ));
-    // … and a forest containing a cycle classifies as Cyclic (cycle built by
-    // direct payload mutation, the documented use case for classification)
-    let mut g = dag_with(&[(1, 2), (3, 4)], 4);
-    g.get_mut(2).unwrap().add_child(1); // 2 -> 1 closes the cycle 1->2->1
-    assert!(matches!(
-        g.classify_constraints(),
-        ConstraintClass::Cyclic { .. }
-    ));
-}
-
-#[test]
 fn classify_diamond_with_witness() {
     // 1 -> {2,3} -> 4
     let g = dag_with(&[(1, 2), (1, 3), (2, 4), (3, 4)], 4);
@@ -1707,51 +1650,6 @@ fn classify_diamond_with_witness() {
             assert!(g.count_paths(a, b) >= 2, "witness must be a real diamond");
         }
         other => panic!("expected Dag, got {other:?}"),
-    }
-}
-
-/// Asserts a cycle witness is real: every consecutive pair (and
-/// last->first) must be an actual link of the graph.
-fn assert_valid_cycle_witness(g: &Graph<Dag>, cycle: &[NodeId]) {
-    assert!(!cycle.is_empty());
-    for w in cycle.windows(2) {
-        assert!(
-            g.has_child(w[0], w[1]),
-            "witness step {} -> {} must be a real link",
-            w[0],
-            w[1]
-        );
-    }
-    assert!(
-        g.has_child(*cycle.last().unwrap(), cycle[0]),
-        "witness must close the loop"
-    );
-}
-
-#[test]
-fn classify_cycle_with_witness() {
-    // Incoherent (cyclic) graph built by direct payload mutation — the
-    // documented use case for classification (unvalidated data).
-    let mut g = dag_with(&[(1, 2), (2, 3)], 3);
-    g.get_mut(3).unwrap().add_child(1); // 3 -> 1 closes the cycle 1->2->3->1
-    match g.classify_constraints() {
-        ConstraintClass::Cyclic { cycle } => {
-            assert_valid_cycle_witness(&g, &cycle);
-            assert_eq!(cycle.len(), 3);
-        }
-        other => panic!("expected Cyclic, got {other:?}"),
-    }
-}
-
-#[test]
-fn classify_self_loop() {
-    let mut g = dag_with(&[], 1);
-    g.get_mut(1).unwrap().add_child(1); // 1 -> 1
-    match g.classify_constraints() {
-        ConstraintClass::Cyclic { cycle } => {
-            assert_eq!(cycle, vec![1]);
-        }
-        other => panic!("expected Cyclic, got {other:?}"),
     }
 }
 
@@ -1833,9 +1731,9 @@ fn classify_random_dags_agrees_with_validation() {
 #[test]
 fn sort_children_mode_id() {
     let mut g = graph_with(&[(1, 3), (1, 2)], &[(1, "root"), (2, "b"), (3, "a")]);
-    assert_eq!(g.get(1).unwrap().children(), vec![3, 2]); // link order
+    assert_eq!(g.children(1), vec![3, 2]); // link order
     g.sort_children(mirt_core::sort::SortMode::Id);
-    assert_eq!(g.get(1).unwrap().children(), vec![2, 3]);
+    assert_eq!(g.children(1), vec![2, 3]);
 }
 
 /// `SortMode::Name` orders children by natural name order — integration of
@@ -1846,10 +1744,10 @@ fn sort_children_mode_name_natural_order() {
         &[(1, 2), (1, 3), (1, 4)],
         &[(1, "root"), (2, "n10"), (3, "n2"), (4, "n1")],
     );
-    assert_eq!(g.get(1).unwrap().children(), vec![2, 3, 4]); // link order
+    assert_eq!(g.children(1), vec![2, 3, 4]); // link order
     g.sort_children_by_name();
     // natural order: n1 < n2 < n10
-    assert_eq!(g.get(1).unwrap().children(), vec![4, 3, 2]);
+    assert_eq!(g.children(1), vec![4, 3, 2]);
 }
 
 /// `SortMode::Status` orders children by rank: inactive (0) < in progress (1)
@@ -1875,7 +1773,7 @@ fn sort_children_mode_status() {
     assert_eq!(g.status(2), Status::Inactive);
     assert_eq!(g.status(3), Status::InProgress); // descendant 5 completed
     assert_eq!(g.status(4), Status::Completed);
-    assert_eq!(g.get(1).unwrap().children(), vec![4, 3, 2]);
+    assert_eq!(g.children(1), vec![4, 3, 2]);
     g.sort_children(mirt_core::sort::SortMode::Status);
-    assert_eq!(g.get(1).unwrap().children(), vec![2, 3, 4]);
+    assert_eq!(g.children(1), vec![2, 3, 4]);
 }

@@ -339,7 +339,7 @@ mod tests {
         if acc > *best {
             *best = acc;
         }
-        for &child in g.get(node).expect("node exists").children() {
+        for &child in g.children(node) {
             let w = *g.edge_weight(node, child).expect("real link has a weight");
             brute_force_best(g, child, acc + w, best);
         }

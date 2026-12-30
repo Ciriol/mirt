@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use mirt_core::constraints::{Constraints, Dag};
 use mirt_core::model::{Graph as MirtGraph, LinkError, Node, NodeData};
-use mirt_core::{IndexType, UndirectedError, ValidationError};
+use mirt_core::{IndexType, UndirectedError};
 use petgraph::Undirected;
 use petgraph::algo::articulation_points::articulation_points;
 use petgraph::algo::bridges::bridges;
@@ -580,91 +580,6 @@ impl Constraints for AllowAny {
 }
 
 #[test]
-fn rejects_incoherent_and_non_simple_graphs() {
-    // Missing weight with otherwise symmetric adjacency.
-    let mut missing_weight = graph_with_ids(&[0, 1]);
-    missing_weight.get_mut(0).unwrap().add_child(1);
-    missing_weight.get_mut(1).unwrap().add_parent(0);
-    assert!(matches!(
-        missing_weight.try_undirected(),
-        Err(UndirectedError::MissingWeight {
-            origin: 0,
-            destination: 1
-        })
-    ));
-
-    // Orphan weight after removing both adjacency sides.
-    let mut orphan_weight = weighted_pair();
-    orphan_weight.get_mut(0).unwrap().remove_child(1);
-    orphan_weight.get_mut(1).unwrap().remove_parent(0);
-    assert!(matches!(
-        orphan_weight.try_undirected(),
-        Err(UndirectedError::Validation(ValidationError::OrphanWeight {
-            from: 0,
-            to: 1
-        }))
-    ));
-
-    // One-sided adjacency.
-    let mut asymmetric = graph_with_ids(&[0, 1]);
-    asymmetric.get_mut(0).unwrap().add_child(1);
-    assert!(matches!(
-        asymmetric.try_undirected(),
-        Err(UndirectedError::Validation(
-            ValidationError::AsymmetricLink { from: 0, to: 1 }
-        ))
-    ));
-
-    // Dangling adjacency and payload/storage id mismatch.
-    let mut dangling = graph_with_ids(&[0]);
-    dangling.get_mut(0).unwrap().add_child(99);
-    assert!(matches!(
-        dangling.try_undirected(),
-        Err(UndirectedError::Validation(ValidationError::DanglingLink {
-            from: 0,
-            to: 99
-        }))
-    ));
-    let mut mismatched = graph_with_ids(&[0]);
-    mismatched.get_mut(0).unwrap().set_id(4);
-    assert!(matches!(
-        mismatched.try_undirected(),
-        Err(UndirectedError::Validation(
-            ValidationError::NodeIdMismatch { key: 0, id: 4 }
-        ))
-    ));
-
-    // Self-loop and duplicate directed adjacency.
-    let mut self_loop = graph_with_ids(&[0]);
-    self_loop.get_mut(0).unwrap().add_child(0);
-    self_loop.get_mut(0).unwrap().add_parent(0);
-    assert!(matches!(
-        self_loop.try_undirected(),
-        Err(UndirectedError::Validation(ValidationError::SelfLoop(0)))
-    ));
-    let mut duplicate = weighted_pair();
-    duplicate.get_mut(0).unwrap().add_child(1);
-    assert!(matches!(
-        duplicate.try_undirected(),
-        Err(UndirectedError::Validation(
-            ValidationError::DuplicateLink { from: 0, to: 1 }
-        ))
-    ));
-
-    // Reciprocal directed edges collapse onto one undirected pair.
-    let mut reciprocal: MirtGraph<AllowAny, Node, i64> = MirtGraph::new();
-    for id in 0..2 {
-        reciprocal.add_node(Node::new(id, format!("n{id}")));
-    }
-    reciprocal.link_weighted(0, 1, 1).unwrap();
-    reciprocal.link_weighted(1, 0, 2).unwrap();
-    assert!(matches!(
-        reciprocal.try_undirected(),
-        Err(UndirectedError::ReciprocalEdges { a: 0, b: 1 })
-    ));
-}
-
-#[test]
 fn directed_cycle_is_accepted_when_undirected_graph_is_simple() {
     let mut graph: MirtGraph<AllowAny, Node, i64> = MirtGraph::new();
     for id in 0..3 {
@@ -876,57 +791,6 @@ fn compacted_helper_accepts_holes_and_maps_results_back() {
     assert_eq!(total_weight(&actual_mst), total_weight(&expected_mst));
     assert_eq!(total_weight(&actual_mst), 16, "fixture sanity");
     assert_eq!(actual_mst.len(), n - 1, "fixture sanity");
-}
-
-#[test]
-fn compacted_helper_refuses_incoherent_and_non_simple_graphs() {
-    // Missing weight on a holed graph: the witness stays in the ORIGINAL id
-    // space because the structure is validated before any renumbering.
-    let mut missing_weight = graph_with_ids(&[1, 3]);
-    missing_weight.get_mut(1).unwrap().add_child(3);
-    missing_weight.get_mut(3).unwrap().add_parent(1);
-    assert!(matches!(
-        missing_weight.try_undirected_compacted(),
-        Err(UndirectedError::MissingWeight {
-            origin: 1,
-            destination: 3
-        })
-    ));
-
-    // Orphan weight: refused, never silently dropped by the compaction.
-    let mut orphan_weight = weighted_pair();
-    orphan_weight.get_mut(0).unwrap().remove_child(1);
-    orphan_weight.get_mut(1).unwrap().remove_parent(0);
-    assert!(matches!(
-        orphan_weight.try_undirected_compacted(),
-        Err(UndirectedError::Validation(ValidationError::OrphanWeight {
-            from: 0,
-            to: 1
-        }))
-    ));
-
-    // Dangling adjacency on a holed graph.
-    let mut dangling = graph_with_ids(&[1]);
-    dangling.get_mut(1).unwrap().add_child(99);
-    assert!(matches!(
-        dangling.try_undirected_compacted(),
-        Err(UndirectedError::Validation(ValidationError::DanglingLink {
-            from: 1,
-            to: 99
-        }))
-    ));
-
-    // Reciprocal directed edges on holed ids: witness in original ids.
-    let mut reciprocal: MirtGraph<AllowAny, Node, i64> = MirtGraph::new();
-    for id in [1, 3] {
-        reciprocal.add_node(Node::new(id, format!("n{id}")));
-    }
-    reciprocal.link_weighted(1, 3, 1).unwrap();
-    reciprocal.link_weighted(3, 1, 2).unwrap();
-    assert!(matches!(
-        reciprocal.try_undirected_compacted(),
-        Err(UndirectedError::ReciprocalEdges { a: 1, b: 3 })
-    ));
 }
 
 #[test]

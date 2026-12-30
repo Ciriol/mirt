@@ -47,8 +47,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     #[must_use]
     pub fn out_degree_entropy(&self) -> f64 {
         let mut hist: HashMap<usize, usize> = HashMap::new();
-        for n in self.nodes().values() {
-            *hist.entry(n.children().len()).or_insert(0) += 1;
+        for &id in self.nodes().keys() {
+            *hist.entry(self.children(id).len()).or_insert(0) += 1;
         }
         shannon(&hist)
     }
@@ -69,13 +69,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     #[must_use]
     pub fn in_degree_entropy(&self) -> f64 {
         let mut hist: HashMap<usize, usize> = HashMap::new();
-        for n in self.nodes().values() {
+        for &id in self.nodes().keys() {
             // Fail-closed (MR-2, backlog note 119 F3) : ne compter que les
             // parents qui sont eux-mêmes des nœuds. Un id parent pendant
-            // (constructible via les mutators publics NodeData::add_parent
-            // + Graph::get_mut) est ignoré et ne fausse pas l'histogramme.
-            let indeg = n
-                .parents()
+            // (constructible via le bypass crate `adj_mut_raw`, chantier A2
+            // note 126) est ignoré et ne fausse pas l'histogramme.
+            let indeg = self
+                .parents(id)
                 .iter()
                 .filter(|p| self.nodes().contains_key(p))
                 .count();
@@ -137,7 +137,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         let mut p = vec![vec![0.0f64; n]; n];
         for &id in &ids {
             let i = idx[&id];
-            let children = self.nodes()[&id].children();
+            let children = self.children(id);
             let mut existing = 0usize;
             for &c in children {
                 if idx.contains_key(&c) {
@@ -226,18 +226,52 @@ mod tests {
 
     fn bowtie() -> Graph {
         // 1 -> {2, 3}, 2 -> 1, 3 -> 1. The back-edges 2 -> 1 and 3 -> 1 are
-        // injected through the low-level mutator (`get_mut` + `add_child`)
-        // because `Graph::link` rejects cycles by construction (same pattern
-        // as the cycle-closing tests in src/model.rs).
+        // injected through the low-level raw adjacency bypass
+        // (`adj_mut_raw`, chantier A2) because `Graph::link` rejects cycles
+        // by construction (same pattern as the cycle-closing tests in
+        // src/model.rs).
         let mut g: Graph = Graph::new();
         for id in 1..=3 {
             g.add_node(Node::new(id, format!("n{id}")));
         }
         g.link(1, 2).unwrap();
         g.link(1, 3).unwrap();
-        g.get_mut(2).unwrap().add_child(1);
-        g.get_mut(3).unwrap().add_child(1);
+        g.adj_mut_raw(2).unwrap().children.push(1);
+        g.adj_mut_raw(3).unwrap().children.push(1);
         g
+    }
+
+    /// Moved from tests/p0_algo_panics.rs (chantier A2, arbitrage #5) —
+    /// probe F3: `in_degree_entropy` must not panic (underflow `usize` on
+    /// `nodes().len() - indeg.len()`) when **dangling** parent ids inflate
+    /// `indeg` beyond the node count. The fixture needs the crate-internal
+    /// raw adjacency bypass `adj_mut_raw`. Post-fix: dangling parents are
+    /// ignored → histogram {0: 2} → entropy 0.0.
+    #[test]
+    fn probe_in_degree_entropy_dangling_parents_never_panics() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        g.add_node(Node::new(2, "b"));
+        {
+            let a = g.adj_mut_raw(1).expect("nœud 1 présent");
+            a.parents.push(98);
+            a.parents.push(99);
+            a.parents.push(100); // 3 parents pendants → indeg.len()=3 > nodes().len()=2
+        }
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.in_degree_entropy()));
+        match result {
+            Ok(h) => {
+                assert!(h.is_finite(), "PROBE F3: entropie non finie: {h}");
+                assert_eq!(
+                    h, 0.0,
+                    "PROBE F3: parents pendants ignorés → 2 nœuds de degré entrant 0 → entropie 0.0, obtenu {h}"
+                );
+            }
+            Err(_) => panic!(
+                "PROBE F3: in_degree_entropy a paniqué (underflow usize) au lieu de retourner une valeur"
+            ),
+        }
     }
 
     #[test]
@@ -324,7 +358,7 @@ mod tests {
         // dangling link is ignored and the row is renormalized over the
         // existing children -> same rate as the plain bowtie, 0.5 bit.
         let mut g = bowtie();
-        g.get_mut(1).unwrap().add_child(99);
+        g.adj_mut_raw(1).unwrap().children.push(99);
         for it in [200usize, 500] {
             let h = g.random_walk_entropy_rate(it);
             assert!(
@@ -343,7 +377,7 @@ mod tests {
         g.add_node(Node::new(1, "a"));
         g.add_node(Node::new(2, "b"));
         g.link(1, 2).unwrap();
-        g.get_mut(2).unwrap().add_child(99);
+        g.adj_mut_raw(2).unwrap().children.push(99);
         let h = g.random_walk_entropy_rate(200);
         assert!(
             h.abs() < 1e-12,

@@ -335,11 +335,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // and weightless links).
         let mut links: Vec<(Ix, Ix)> = self
             .nodes()
-            .iter()
-            .flat_map(|(&origin, node)| {
-                node.children()
+            .keys()
+            .flat_map(|&origin| {
+                self.children(origin)
                     .iter()
                     .map(move |&destination| (origin, destination))
+                    .collect::<Vec<_>>()
             })
             .collect();
         links.sort_unstable();
@@ -621,10 +622,7 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> IntoNeighbors for &Graph
     /// (canonical order contract, see module docs). Unknown nodes yield an
     /// empty iterator.
     fn neighbors(self, a: Ix) -> std::vec::IntoIter<Ix> {
-        let mut children = self
-            .get(a)
-            .map(|n| n.children().to_vec())
-            .unwrap_or_default();
+        let mut children = self.children(a).to_vec();
         children.sort_unstable();
         children.into_iter()
     }
@@ -638,12 +636,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> IntoNeighborsDirected
     /// (children for `Outgoing`, parents for `Incoming`; canonical order
     /// contract, see module docs).
     fn neighbors_directed(self, a: Ix, dir: petgraph::Direction) -> std::vec::IntoIter<Ix> {
-        let n = self.get(a);
         let mut ids = match dir {
-            petgraph::Direction::Outgoing => n.map(|x| x.children().to_vec()),
-            petgraph::Direction::Incoming => n.map(|x| x.parents().to_vec()),
-        }
-        .unwrap_or_default();
+            petgraph::Direction::Outgoing => self.children(a).to_vec(),
+            petgraph::Direction::Incoming => self.parents(a).to_vec(),
+        };
         ids.sort_unstable();
         ids.into_iter()
     }
@@ -749,21 +745,17 @@ impl<C: Constraints, N: NodeData<Ix>, E: Copy, Ix: IndexType> IntoEdges for &Gra
     /// entry (incoherent graphs) are skipped — no panic.
     fn edges(self, a: Ix) -> Self::Edges {
         let mut edges = self
-            .get(a)
-            .map(|n| {
-                n.children()
-                    .iter()
-                    .filter_map(|&c| {
-                        self.weights().get(&(a, c)).map(|w| MirtEdgeRef {
-                            id: (a, c),
-                            source: a,
-                            target: c,
-                            weight: *w,
-                        })
-                    })
-                    .collect::<Vec<_>>()
+            .children(a)
+            .iter()
+            .filter_map(|&c| {
+                self.weights().get(&(a, c)).map(|w| MirtEdgeRef {
+                    id: (a, c),
+                    source: a,
+                    target: c,
+                    weight: *w,
+                })
             })
-            .unwrap_or_default();
+            .collect::<Vec<_>>();
         edges.sort_unstable_by_key(|e| e.target);
         edges.into_iter()
     }
@@ -782,21 +774,17 @@ impl<C: Constraints, N: NodeData<Ix>, E: Copy, Ix: IndexType> IntoEdgesDirected
             Direction::Outgoing => self.edges(a),
             Direction::Incoming => {
                 let mut edges = self
-                    .get(a)
-                    .map(|n| {
-                        n.parents()
-                            .iter()
-                            .filter_map(|&p| {
-                                self.weights().get(&(p, a)).map(|w| MirtEdgeRef {
-                                    id: (p, a),
-                                    source: p,
-                                    target: a,
-                                    weight: *w,
-                                })
-                            })
-                            .collect::<Vec<_>>()
+                    .parents(a)
+                    .iter()
+                    .filter_map(|&p| {
+                        self.weights().get(&(p, a)).map(|w| MirtEdgeRef {
+                            id: (p, a),
+                            source: p,
+                            target: a,
+                            weight: *w,
+                        })
                     })
-                    .unwrap_or_default();
+                    .collect::<Vec<_>>();
                 edges.sort_unstable_by_key(|e| e.source);
                 edges.into_iter()
             }
@@ -910,5 +898,199 @@ mod tests {
         >(&g, 1, 3, 0, None)
         .collect();
         assert_eq!(paths, vec![vec![1, 3]]);
+    }
+}
+
+/// Moved from tests/undirected.rs (chantier A2, arbitrage #5): the
+/// incoherent fixtures (missing weight, orphan weight, one-sided or dangling
+/// adjacency, self-loop, duplicate link) need the crate-internal raw
+/// adjacency bypass `adj_mut_raw` — the public API validates every link.
+#[cfg(all(test, not(feature = "unchecked")))]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod a2_moved_undirected_fixture_tests {
+    use super::*;
+    use crate::constraints::{Constraints, Dag};
+    use crate::model::{Graph as MirtGraph, LinkError, Node, NodeData};
+    use crate::{IndexType, ValidationError};
+
+    type Mirt = MirtGraph<Dag, Node, i64>;
+
+    fn graph_with_ids(ids: &[i64]) -> Mirt {
+        let mut graph = Mirt::new();
+        for &id in ids {
+            graph.add_node(Node::new(id, format!("n{id}")));
+        }
+        graph
+    }
+
+    fn weighted_pair() -> Mirt {
+        let mut graph = graph_with_ids(&[0, 1]);
+        graph.link_weighted(0, 1, 7).unwrap();
+        graph
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    struct AllowAny;
+
+    impl Constraints for AllowAny {
+        fn check_link<G: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
+            _graph: &MirtGraph<G, N, E, Ix>,
+            _origin: Ix,
+            _destination: Ix,
+        ) -> Result<(), LinkError<Ix>> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn rejects_incoherent_and_non_simple_graphs() {
+        // Missing weight with otherwise symmetric adjacency.
+        let mut missing_weight = graph_with_ids(&[0, 1]);
+        missing_weight.adj_mut_raw(0).unwrap().children.push(1);
+        missing_weight.adj_mut_raw(1).unwrap().parents.push(0);
+        assert!(matches!(
+            missing_weight.try_undirected(),
+            Err(UndirectedError::MissingWeight {
+                origin: 0,
+                destination: 1
+            })
+        ));
+
+        // Orphan weight after removing both adjacency sides.
+        let mut orphan_weight = weighted_pair();
+        orphan_weight
+            .adj_mut_raw(0)
+            .unwrap()
+            .children
+            .retain(|&c| c != 1);
+        orphan_weight
+            .adj_mut_raw(1)
+            .unwrap()
+            .parents
+            .retain(|&p| p != 0);
+        assert!(matches!(
+            orphan_weight.try_undirected(),
+            Err(UndirectedError::Validation(ValidationError::OrphanWeight {
+                from: 0,
+                to: 1
+            }))
+        ));
+
+        // One-sided adjacency.
+        let mut asymmetric = graph_with_ids(&[0, 1]);
+        asymmetric.adj_mut_raw(0).unwrap().children.push(1);
+        assert!(matches!(
+            asymmetric.try_undirected(),
+            Err(UndirectedError::Validation(
+                ValidationError::AsymmetricLink { from: 0, to: 1 }
+            ))
+        ));
+
+        // Dangling adjacency and payload/storage id mismatch.
+        let mut dangling = graph_with_ids(&[0]);
+        dangling.adj_mut_raw(0).unwrap().children.push(99);
+        assert!(matches!(
+            dangling.try_undirected(),
+            Err(UndirectedError::Validation(ValidationError::DanglingLink {
+                from: 0,
+                to: 99
+            }))
+        ));
+        let mut mismatched = graph_with_ids(&[0]);
+        mismatched.get_mut(0).unwrap().set_id(4);
+        assert!(matches!(
+            mismatched.try_undirected(),
+            Err(UndirectedError::Validation(
+                ValidationError::NodeIdMismatch { key: 0, id: 4 }
+            ))
+        ));
+
+        // Self-loop and duplicate directed adjacency.
+        let mut self_loop = graph_with_ids(&[0]);
+        self_loop.adj_mut_raw(0).unwrap().children.push(0);
+        self_loop.adj_mut_raw(0).unwrap().parents.push(0);
+        assert!(matches!(
+            self_loop.try_undirected(),
+            Err(UndirectedError::Validation(ValidationError::SelfLoop(0)))
+        ));
+        let mut duplicate = weighted_pair();
+        duplicate.adj_mut_raw(0).unwrap().children.push(1);
+        assert!(matches!(
+            duplicate.try_undirected(),
+            Err(UndirectedError::Validation(
+                ValidationError::DuplicateLink { from: 0, to: 1 }
+            ))
+        ));
+
+        // Reciprocal directed edges collapse onto one undirected pair.
+        let mut reciprocal: MirtGraph<AllowAny, Node, i64> = MirtGraph::new();
+        for id in 0..2 {
+            reciprocal.add_node(Node::new(id, format!("n{id}")));
+        }
+        reciprocal.link_weighted(0, 1, 1).unwrap();
+        reciprocal.link_weighted(1, 0, 2).unwrap();
+        assert!(matches!(
+            reciprocal.try_undirected(),
+            Err(UndirectedError::ReciprocalEdges { a: 0, b: 1 })
+        ));
+    }
+
+    #[test]
+    fn compacted_helper_refuses_incoherent_and_non_simple_graphs() {
+        // Missing weight on a holed graph: the witness stays in the ORIGINAL id
+        // space because the structure is validated before any renumbering.
+        let mut missing_weight = graph_with_ids(&[1, 3]);
+        missing_weight.adj_mut_raw(1).unwrap().children.push(3);
+        missing_weight.adj_mut_raw(3).unwrap().parents.push(1);
+        assert!(matches!(
+            missing_weight.try_undirected_compacted(),
+            Err(UndirectedError::MissingWeight {
+                origin: 1,
+                destination: 3
+            })
+        ));
+
+        // Orphan weight: refused, never silently dropped by the compaction.
+        let mut orphan_weight = weighted_pair();
+        orphan_weight
+            .adj_mut_raw(0)
+            .unwrap()
+            .children
+            .retain(|&c| c != 1);
+        orphan_weight
+            .adj_mut_raw(1)
+            .unwrap()
+            .parents
+            .retain(|&p| p != 0);
+        assert!(matches!(
+            orphan_weight.try_undirected_compacted(),
+            Err(UndirectedError::Validation(ValidationError::OrphanWeight {
+                from: 0,
+                to: 1
+            }))
+        ));
+
+        // Dangling adjacency on a holed graph.
+        let mut dangling = graph_with_ids(&[1]);
+        dangling.adj_mut_raw(1).unwrap().children.push(99);
+        assert!(matches!(
+            dangling.try_undirected_compacted(),
+            Err(UndirectedError::Validation(ValidationError::DanglingLink {
+                from: 1,
+                to: 99
+            }))
+        ));
+
+        // Reciprocal directed edges on holed ids: witness in original ids.
+        let mut reciprocal: MirtGraph<AllowAny, Node, i64> = MirtGraph::new();
+        for id in [1, 3] {
+            reciprocal.add_node(Node::new(id, format!("n{id}")));
+        }
+        reciprocal.link_weighted(1, 3, 1).unwrap();
+        reciprocal.link_weighted(3, 1, 2).unwrap();
+        assert!(matches!(
+            reciprocal.try_undirected_compacted(),
+            Err(UndirectedError::ReciprocalEdges { a: 1, b: 3 })
+        ));
     }
 }

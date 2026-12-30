@@ -40,8 +40,14 @@ petgraph — issue #7 close) ; **`time` passe en opt-in** derrière la
 feature `dates` (BREAKING : arbre de dépendances par défaut 21 → 17
 crates) ; rendu TUI migré vers **skrifa** (RUSTSEC-2026-0192 résolu).
 
-En cours (**Unreleased**) : `classify_raw_structure` expose le classifieur sur
-listes brutes nœuds/liens, et le module `conversion` (feature
+En cours (**Unreleased**) : **chantier A2 — l'adjacence quitte le payload pour
+le graphe** (BREAKING, note vault 126) : les listes `parents`/`children`
+vivent dans le champ privé `Graph::adj` (invariant dense, une entrée par
+nœud), le trait `NodeData` est réduit à `{ id, set_id, is_date_node,
+label_hash }`, et l'adjacence se lit via les accesseurs publics
+`Graph::children(id)` / `Graph::parents(id)` ; le format serde passe en v2
+(`nodes` + `links` triés, fail-closed dans les deux sens). `classify_raw_structure`
+expose le classifieur sur listes brutes nœuds/liens, et le module `conversion` (feature
 `petgraph-compat`) ajoute `from_petgraph`, `to_petgraph` et
 `project_petgraph` avec `IdMap` bidirectionnel, projections induites et
 arêtes frontières. Les conversions sont fail-closed et préservent les poids ;

@@ -10,11 +10,12 @@
 //! - [`project_petgraph`] builds an induced subgraph and returns crossing
 //!   edges separately as [`BoundaryEdge`] values.
 //!
-//! The mirt id of a petgraph node is read from [`NodeData::id`]. Payload
-//! adjacency is cleared before building the mirt graph: petgraph edges are the
-//! source of truth during this conversion. Conversely, [`to_petgraph`] clones
-//! the mirt payload as-is and builds petgraph edges from validated payload
-//! adjacency, requiring a weight for every link.
+//! The mirt id of a petgraph node is read from [`NodeData::id`]. Petgraph
+//! edges are the source of truth during [`from_petgraph`]: the mirt graph is
+//! built through the validated builder. Conversely, [`to_petgraph`] validates
+//! the mirt graph first (fail-closed) and builds petgraph edges from the
+//! graph adjacency ([`Graph::children`], chantier A2 note 126 — the payload
+//! carries no adjacency anymore), requiring a weight for every link.
 //!
 //! Parallel edges cannot be represented by mirt. If both endpoints are kept,
 //! they are rejected by [`GraphBuilder`]. Crossing parallel edges are preserved
@@ -235,20 +236,20 @@ where
 /// `(origin, destination)` order. The returned [`IdMap`] connects original
 /// mirt ids to the new petgraph indices. Payloads and weights are cloned.
 ///
-/// [`Graph::validate_global`] runs first. Edges are then read from payload
-/// adjacency, not only from the weight table. If an adjacency link has no
+/// [`Graph::validate_global`] runs first. Edges are then read from the graph
+/// adjacency ([`Graph::children`], chantier A2 note 126), not only from the
+/// weight table. If an adjacency link has no
 /// weight, [`ConversionError::MissingWeight`] is returned rather than dropping
 /// the edge or inventing a default. No petgraph graph is returned for an
 /// incoherent or constraint-violating mirt input.
 ///
 /// Round-trips preserve graph structure, ids and weights, but do not promise
-/// to preserve the order of payload `parents`/`children` vectors. Compare
-/// sorted adjacency or canonical hashes rather than payload equality.
+/// to preserve the insertion order of the adjacency lists. Compare sorted
+/// adjacency or canonical hashes rather than graph equality.
 ///
-/// Cloned payload adjacency is also a snapshot: subsequent mutations of the
-/// output petgraph graph do not update it. Treat petgraph edges as the source
-/// of truth and call `NodeData::clear_links` before reusing such a payload in
-/// another mirt conversion.
+/// The output petgraph graph is a snapshot: subsequent mutations of the mirt
+/// graph do not update it. Treat petgraph edges as the source of truth when
+/// converting back with [`from_petgraph`].
 ///
 /// This direction is **not** subject to the petgraph node-index contract:
 /// the output uses dense petgraph indices and mirt ids live only in the
@@ -294,8 +295,8 @@ where
     // every link carries a weight entry (link -> weight direction); the
     // ok_or below is defense-in-depth and unreachable on a validated graph.
     let mut edges: Vec<(Ix, Ix, &E)> = Vec::new();
-    for (&origin, payload) in graph.nodes() {
-        for &destination in payload.children() {
+    for &origin in graph.nodes().keys() {
+        for &destination in graph.children(origin) {
             let weight =
                 graph
                     .edge_weight(origin, destination)
@@ -380,8 +381,9 @@ where
         if !id.is_representable_as_index() {
             return Err(PetgraphNodeIdError::UnrepresentableId { id }.into());
         }
-        let mut payload = payload.clone();
-        payload.clear_links();
+        // Chantier A2: payloads carry no adjacency to clear; the builder's
+        // `add_node` inserts a fresh empty `adj` entry.
+        let payload = payload.clone();
         builder.add_node(payload)?;
         id_map.insert(node, id);
     }
@@ -426,4 +428,60 @@ where
         id_map,
         boundary_edges,
     })
+}
+
+/// Unit tests for the fail-closed `to_petgraph` refusal paths on incoherent
+/// graphs. Chantier A2 (note 126): restored from `tests/conversion.rs` —
+/// integration tests cannot build incoherent graphs anymore (the payload
+/// carries no adjacency), so the fixtures are rebuilt through the
+/// crate-private `adj_mut_raw` bypass. Assertions unchanged.
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+    use crate::constraints::Dag;
+
+    type MirtDag = Graph<Dag, Node, i32, i64>;
+
+    /// Restored from tests/conversion.rs (chantier A2, note 126): a symmetric
+    /// weightless link built through the raw adjacency bypass.
+    #[test]
+    fn to_petgraph_rejects_an_adjacency_link_without_weight() {
+        let mut graph: MirtDag = Graph::new();
+        graph.add_node(Node::new(1, "a"));
+        graph.add_node(Node::new(2, "b"));
+        graph.adj_mut_raw(1).unwrap().children.push(2);
+        graph.adj_mut_raw(2).unwrap().parents.push(1);
+
+        // Whole-graph validation now checks both weight directions: the
+        // weightless link is refused with the structured error...
+        assert_eq!(
+            graph.validate_global(),
+            Err(ValidationError::MissingWeight { from: 1, to: 2 })
+        );
+        // ...and conversion maps it to its own public variant (exact contract).
+        let error = to_petgraph(&graph).unwrap_err();
+        assert_eq!(
+            error,
+            ConversionError::MissingWeight {
+                origin: 1,
+                destination: 2,
+            }
+        );
+    }
+
+    /// Restored from tests/conversion.rs (chantier A2, note 126): a dangling
+    /// parent backlink built through the raw adjacency bypass.
+    #[test]
+    fn to_petgraph_rejects_an_incoherent_mirt_graph() {
+        let mut graph: MirtDag = Graph::new();
+        graph.add_node(Node::new(1, "a"));
+        graph.add_node(Node::new(2, "b"));
+        graph.link_weighted(1, 2, 10).unwrap();
+        graph.adj_mut_raw(2).unwrap().parents.push(99);
+
+        let error = to_petgraph(&graph).unwrap_err();
+        assert!(matches!(error, ConversionError::Validation(_)));
+    }
 }

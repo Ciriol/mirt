@@ -1,32 +1,26 @@
 //! Integration tests for `Graph::validate_global` (phase 1 of the builder /
-//! global-validation plan): public API only. Incoherent graphs are built
-//! through the documented `get_mut` bypass — the same way they arise in
-//! practice (hand edits, unvalidated imports). Tests that need a *weighted*
-//! incoherent graph (cycle, diamond, domain-rule violation) live in
-//! `src/validation.rs`: the public API cannot build one (`link_weighted`
-//! validates, the bypass creates weightless links, and JSON fixtures cannot
-//! carry weights). Most tests are feature-independent; only the property
-//! test that relies on `link()` rejections is gated on `not(unchecked)`.
+//! global-validation plan): public API only. Since chantier A2 (note 126) the
+//! adjacency lives in `Graph::adj`, so incoherent graphs can no longer be
+//! built from `tests/` — those fixtures live in the unit tests of
+//! `src/validation.rs` (built through `adj_mut_raw` / `apply_link_raw`, the
+//! same way they arise in practice: hand edits, unvalidated imports). Most
+//! tests here are feature-independent; only the property test that relies on
+//! `link()` rejections is gated on `not(unchecked)`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use mirt_core::{Dag, DateRooted, Graph, Multitree, Node, NodeData, ValidationError};
+use mirt_core::{Dag, DateRooted, Graph, Multitree, Node, NodeData};
 
 /// Minimal generic payload: proves `validate_global` is not `Node`-specific.
+/// (Chantier A2: the payload carries no adjacency — that lives in the graph.)
 #[derive(Clone, Debug, PartialEq)]
 struct Payload {
     id: i64,
-    parents: Vec<i64>,
-    children: Vec<i64>,
 }
 
 impl Payload {
     fn new(id: i64) -> Self {
-        Payload {
-            id,
-            parents: Vec::new(),
-            children: Vec::new(),
-        }
+        Payload { id }
     }
 }
 
@@ -36,28 +30,6 @@ impl NodeData<i64> for Payload {
     }
     fn set_id(&mut self, id: i64) {
         self.id = id;
-    }
-    fn parents(&self) -> &[i64] {
-        &self.parents
-    }
-    fn children(&self) -> &[i64] {
-        &self.children
-    }
-    fn add_parent(&mut self, id: i64) {
-        self.parents.push(id);
-    }
-    fn add_child(&mut self, id: i64) {
-        self.children.push(id);
-    }
-    fn remove_parent(&mut self, id: i64) {
-        self.parents.retain(|&p| p != id);
-    }
-    fn remove_child(&mut self, id: i64) {
-        self.children.retain(|&c| c != id);
-    }
-    fn clear_links(&mut self) {
-        self.parents.clear();
-        self.children.clear();
     }
 }
 
@@ -109,81 +81,6 @@ fn healthy_graphs_pass() {
 }
 
 #[test]
-fn error_variants_are_structured() {
-    // NodeIdMismatch.
-    let mut g = dag_with(&[1, 2]);
-    g.link(1, 2).unwrap();
-    g.get_mut(1).unwrap().set_id(99);
-    assert!(matches!(
-        g.validate_global(),
-        Err(ValidationError::NodeIdMismatch { key: 1, id: 99 })
-    ));
-
-    // SelfLoop.
-    let mut g = dag_with(&[1]);
-    g.get_mut(1).unwrap().add_child(1);
-    assert!(matches!(
-        g.validate_global(),
-        Err(ValidationError::SelfLoop(1))
-    ));
-
-    // DuplicateLink.
-    let mut g = dag_with(&[1, 2]);
-    g.link(1, 2).unwrap();
-    g.get_mut(1).unwrap().add_child(2);
-    assert!(matches!(
-        g.validate_global(),
-        Err(ValidationError::DuplicateLink { from: 1, to: 2 })
-    ));
-
-    // DanglingLink.
-    let mut g = dag_with(&[1]);
-    g.get_mut(1).unwrap().add_child(99);
-    assert!(matches!(
-        g.validate_global(),
-        Err(ValidationError::DanglingLink { from: 1, to: 99 })
-    ));
-
-    // AsymmetricLink, both directions.
-    let mut g = dag_with(&[1, 2]);
-    g.get_mut(1).unwrap().add_child(2);
-    assert!(matches!(
-        g.validate_global(),
-        Err(ValidationError::AsymmetricLink { from: 1, to: 2 })
-    ));
-    let mut g = dag_with(&[1, 2]);
-    g.get_mut(2).unwrap().add_parent(1);
-    assert!(matches!(
-        g.validate_global(),
-        Err(ValidationError::AsymmetricLink { from: 1, to: 2 })
-    ));
-
-    // OrphanWeight (link removed from both adjacency sides, weight left).
-    let mut g: Graph<Dag, Node, f64> = Graph::new();
-    g.add_node(Node::new(1, "n1"));
-    g.add_node(Node::new(2, "n2"));
-    g.link_weighted(1, 2, 1.0).unwrap();
-    g.get_mut(1).unwrap().remove_child(2);
-    g.get_mut(2).unwrap().remove_parent(1);
-    assert!(matches!(
-        g.validate_global(),
-        Err(ValidationError::OrphanWeight { from: 1, to: 2 })
-    ));
-
-    // MissingWeight (symmetric link with no weight entry, link -> weight
-    // direction — checked after the orphan direction).
-    let mut g: Graph<Dag, Node, f64> = Graph::new();
-    g.add_node(Node::new(1, "n1"));
-    g.add_node(Node::new(2, "n2"));
-    g.get_mut(1).unwrap().add_child(2);
-    g.get_mut(2).unwrap().add_parent(1);
-    assert!(matches!(
-        g.validate_global(),
-        Err(ValidationError::MissingWeight { from: 1, to: 2 })
-    ));
-}
-
-#[test]
 fn diamond_is_allowed_under_dag() {
     // The Multitree rejection (weighted bypass) is covered in-crate in
     // src/validation.rs — the public API cannot build a weighted diamond.
@@ -206,45 +103,6 @@ fn date_rooted_domain_rule_accepts_a_rooted_date_node() {
     g.add_node(Node::new(2, "task"));
     g.link(1, 2).unwrap();
     assert_eq!(g.validate_global(), Ok(()));
-}
-
-#[test]
-fn deep_json_import_without_weights_is_refused_without_stack_overflow() {
-    const N: i64 = 100_000;
-    // Built as JSON: integer-keyed maps cannot be *serialized*, but string
-    // keys deserialize fine — this also covers the unvalidated-import path.
-    // The graph is a chain 1 -> 2 -> ... -> N under Multitree. JSON cannot
-    // carry weights (tuple-keyed maps are not JSON-deserializable), so the
-    // import is now refused fail-closed with MissingWeight instead of
-    // passing validation with weightless links. The refusal path itself
-    // must not overflow the stack at depth N; the deep cycle/diamond DFS
-    // coverage moved in-crate (src/validation.rs).
-    let mut json = String::from("{\"nodes\":");
-    json.push('{');
-    for id in 1..=N {
-        if id > 1 {
-            json.push(',');
-        }
-        let parents = if id > 1 {
-            format!("[{}]", id - 1)
-        } else {
-            "[]".to_string()
-        };
-        let children = if id < N {
-            format!("[{}]", id + 1)
-        } else {
-            "[]".to_string()
-        };
-        json.push_str(&format!(
-            "\"{id}\":{{\"id\":{id},\"name\":\"n{id}\",\"alias\":null,\"created\":0,\"completed\":null,\"parents\":{parents},\"children\":{children}}}"
-        ));
-    }
-    json.push_str("},\"weights\":{}}");
-    let g: Graph<Multitree> = serde_json::from_str(&json).unwrap();
-    assert!(matches!(
-        g.validate_global(),
-        Err(ValidationError::MissingWeight { .. })
-    ));
 }
 
 /// Property: every graph built through validated public ops satisfies
@@ -293,19 +151,4 @@ fn random_valid_constructions_pass_validate_global() {
             "validate_global and check_invariants disagree"
         );
     }
-}
-
-#[cfg(not(feature = "unchecked"))]
-#[test]
-fn corrupted_graphs_are_rejected_by_both_audits() {
-    let mut g: Graph<Multitree> = Graph::new();
-    for id in 1..=3 {
-        g.add_node(Node::new(id, format!("n{id}")));
-    }
-    g.link(1, 2).unwrap();
-    g.link(2, 3).unwrap();
-    // Dangling reference through the bypass: both audits must reject.
-    g.get_mut(3).unwrap().add_child(99);
-    assert!(!g.check_invariants().is_empty());
-    assert!(g.validate_global().is_err());
 }
