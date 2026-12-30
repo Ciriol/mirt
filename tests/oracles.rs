@@ -19,9 +19,9 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use mirt_core::constraints::Dag;
-use mirt_core::model::{ConstraintClass, Graph, Node};
-use mirt_core::random::random_dag;
+use mirt_core::constraints::{Constraints, Dag};
+use mirt_core::model::{ConstraintClass, Graph, Node, NodeData};
+use mirt_core::random::{random_dag, random_multitree};
 
 // ─── Helpers : constructions de graphes ────────────────────────────────────
 
@@ -1188,4 +1188,208 @@ fn difference_matches_set_theoretic_oracle() {
         }
     }
     assert_eq!(actual_edges, expected_edges, "difference edge set");
+}
+
+// ─── 15. count_paths : oracle Fibonacci (chaîne « skip ») ──────────────────
+
+/// Fibonacci par récurrence indépendante du code testé : F(1) = F(2) = 1,
+/// F(k) = F(k-1) + F(k-2).
+fn fib(k: usize) -> u64 {
+    if k <= 2 {
+        return 1;
+    }
+    let (mut a, mut b) = (1u64, 1u64); // F(1), F(2)
+    for _ in 3..=k {
+        let c = a + b;
+        a = b;
+        b = c;
+    }
+    b
+}
+
+/// Chaîne « skip » : nœuds 1..=n+1, arêtes i→i+1 et i→i+2. Le nombre de
+/// chemins 1→(n+1) suit p(n) = p(n-1) + p(n-2) avec p(0) = p(1) = 1, donc
+/// p(n) = F(n+1) — oracle indépendant de l'implémentation (DP topologique
+/// vs récurrence de Fibonacci écrite ici).
+#[test]
+fn count_paths_skip_chain_matches_fibonacci_oracle() {
+    for &n in &[10usize, 20, 30] {
+        let mut edges = Vec::new();
+        for i in 1..=(n as i64) {
+            edges.push((i, i + 1));
+            if i + 2 <= n as i64 + 1 {
+                edges.push((i, i + 2));
+            }
+        }
+        let g = dag(&edges, n as i64 + 1);
+        assert_eq!(
+            g.count_paths(1, n as i64 + 1),
+            fib(n + 1),
+            "skip-chain n={n}: count_paths must equal F(n+1) (independent recurrence)"
+        );
+    }
+    // Valeurs exactes épinglées (audit 2026-12-29, finding F3) : corrige le
+    // commentaire « ~F(30) ~ 832k » de src/model.rs — F(30) = 832 040 est
+    // décalé d'un indice ; la valeur exacte à n=30 est F(31) = 1 346 269.
+    assert_eq!(fib(30), 832_040);
+    assert_eq!(fib(31), 1_346_269);
+}
+
+// ─── 16. count_paths : oracle de saturation documentée (diamants empilés) ──
+
+/// Chaîne de `k` diamants en série (ids 1-based) : le diamant j a pour entrée
+/// e = 3j+1, deux nœuds intermédiaires e+1, e+2 et une sortie e+3. Chaque
+/// diamant double le nombre de chemins : chemins(1 → 3k+1) = 2^k. Oracle :
+/// valeurs exactes tant que 2^k tient dans u64, puis **saturation documentée**
+/// à u64::MAX (rustdoc de `count_paths` : « Counts saturate at u64::MAX
+/// rather than panicking »).
+fn stacked_diamonds(k: usize) -> Graph<Dag, Node, (), i64> {
+    let mut edges = Vec::new();
+    for j in 0..k {
+        let e = 3 * j as i64 + 1;
+        edges.push((e, e + 1));
+        edges.push((e, e + 2));
+        edges.push((e + 1, e + 3));
+        edges.push((e + 2, e + 3));
+    }
+    dag(&edges, 3 * k as i64 + 1)
+}
+
+#[test]
+fn count_paths_stacked_diamonds_saturation_oracle() {
+    // Doublement exact (oracle 2^k) tant que la valeur tient dans u64.
+    assert_eq!(stacked_diamonds(10).count_paths(1, 31), 1u64 << 10);
+    assert_eq!(stacked_diamonds(63).count_paths(1, 190), 1u64 << 63);
+    // Saturation documentée : 2^64 déborde → u64::MAX exactement, sans panic.
+    assert_eq!(stacked_diamonds(64).count_paths(1, 193), u64::MAX);
+    assert_eq!(stacked_diamonds(65).count_paths(1, 196), u64::MAX);
+    // Conventions documentées : count_paths(a, a) = 1 (chemin de longueur 0) ;
+    // extrémité inconnue → 0.
+    let g = stacked_diamonds(2);
+    assert_eq!(g.count_paths(1, 1), 1);
+    assert_eq!(g.count_paths(1, 999), 0);
+}
+
+// ─── 17. bornes documentées / mathématiques sur graphes aléatoires seedés ──
+
+/// Vérifie les bornes de toutes les mesures sur un graphe de `n` nœuds :
+/// chaque valeur doit être finie (pas de NaN) et dans son intervalle —
+/// documenté (rustdoc) ou mathématiquement prouvable (borne rappelée en
+/// commentaire). EPS absorbe l'arrondi flottant aux bornes.
+fn check_bounds<C: Constraints, N: NodeData<i64>, E>(g: &Graph<C, N, E, i64>, n: usize, ctx: &str) {
+    const EPS: f64 = 1e-9;
+    let nf = n as f64;
+    let log2n = nf.log2();
+    let max_bw = ((n - 1) * (n - 2)) as f64; // paires ordonnées (s,t) hors v
+
+    // Entropies de Shannon sur n nœuds : 0 ≤ H ≤ log2(n) (borne math).
+    for (name, h) in [
+        ("out_degree_entropy", g.out_degree_entropy()),
+        ("in_degree_entropy", g.in_degree_entropy()),
+    ] {
+        assert!(
+            h.is_finite() && (0.0..=log2n + EPS).contains(&h),
+            "{ctx}: {name}={h} hors de [0, log2({n})]"
+        );
+    }
+    // Borne documentée [0, 1] (rustdoc : « normalized to [0, 1] by log2(n) »).
+    let h_norm = g.normalized_in_degree_entropy();
+    assert!(
+        h_norm.is_finite() && (0.0..=1.0 + EPS).contains(&h_norm),
+        "{ctx}: normalized_in_degree_entropy={h_norm} hors de [0, 1]"
+    );
+    // Entropy rate : 0 ≤ rate ≤ log2(n) pour toute distribution (borne math) ;
+    // 0.0 sur graphe vide (rustdoc).
+    let rate = g.random_walk_entropy_rate(200);
+    assert!(
+        rate.is_finite() && (0.0..=log2n + EPS).contains(&rate),
+        "{ctx}: random_walk_entropy_rate={rate} hors de [0, log2({n})]"
+    );
+    // Transitivity = 3·#triangles / #triples connexes ∈ [0, 1] (borne math) ;
+    // clustering local = 2·T_v / (d_v·(d_v-1)) ∈ [0, 1] par nœud (définition).
+    let t = g.transitivity();
+    assert!(
+        t.is_finite() && (0.0..=1.0 + EPS).contains(&t),
+        "{ctx}: transitivity={t} hors de [0, 1]"
+    );
+    for (id, c) in g.clustering_coefficient() {
+        assert!(
+            c.is_finite() && (0.0..=1.0 + EPS).contains(&c),
+            "{ctx}: clustering_coefficient({id})={c} hors de [0, 1]"
+        );
+    }
+    // Betweenness brut : chaque paire ordonnée (s,t) contribute ≤ 1 au total,
+    // d'où 0 ≤ b(v) ≤ (n-1)(n-2) (borne math) ; version normalisée divisée
+    // par (n-1)(n-2) = max possible (rustdoc) → [0, 1].
+    for (id, b) in g.betweenness_centrality() {
+        assert!(
+            b.is_finite() && (0.0..=max_bw + EPS).contains(&b),
+            "{ctx}: betweenness_centrality({id})={b} hors de [0, (n-1)(n-2)]"
+        );
+    }
+    for (id, b) in g.betweenness_centrality_normalized() {
+        assert!(
+            b.is_finite() && (0.0..=1.0 + EPS).contains(&b),
+            "{ctx}: betweenness_centrality_normalized({id})={b} hors de [0, 1]"
+        );
+    }
+    // Closeness : borne de Wasserman–Faust [0, 1] (rustdoc).
+    for (id, c) in g.closeness_centrality() {
+        assert!(
+            c.is_finite() && (0.0..=1.0 + EPS).contains(&c),
+            "{ctx}: closeness_centrality({id})={c} hors de [0, 1] (Wasserman–Faust)"
+        );
+    }
+    // Harmonic : somme de 1/d sur les ancêtres, chaque terme ≤ 1 et au plus
+    // n-1 ancêtres → [0, n-1] (borne math).
+    for (id, h) in g.harmonic_centrality() {
+        assert!(
+            h.is_finite() && (0.0..=(n - 1) as f64 + EPS).contains(&h),
+            "{ctx}: harmonic_centrality({id})={h} hors de [0, n-1]"
+        );
+    }
+    // Modularity (rustdoc) : Q(tous-dans-une) = 0, Q(singletons) ≤ 0, et borne
+    // math générale -1 ≤ Q ≤ 1 (Q = Σ_c [l_c/m − (d_c/2m)²]).
+    let ids = g.all_ids();
+    let all_in_one: HashMap<i64, usize> = ids.iter().map(|&id| (id, 0)).collect();
+    let q_all = g
+        .modularity(&all_in_one)
+        .expect("all-in-one partition covers the graph");
+    assert!(
+        q_all.is_finite() && q_all.abs() <= EPS,
+        "{ctx}: modularity(all-in-one)={q_all} != 0 (documenté)"
+    );
+    let singletons: HashMap<i64, usize> = ids.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+    let q_single = g
+        .modularity(&singletons)
+        .expect("singletons partition covers the graph");
+    assert!(
+        q_single.is_finite() && q_single <= EPS,
+        "{ctx}: modularity(singletons)={q_single} > 0 (documenté ≤ 0)"
+    );
+    let louvain = g.louvain_communities(42);
+    let q_louvain = g
+        .modularity(&louvain)
+        .expect("louvain partition covers the graph");
+    assert!(
+        q_louvain.is_finite() && (-1.0 - EPS..=1.0 + EPS).contains(&q_louvain),
+        "{ctx}: modularity(louvain)={q_louvain} hors de [-1, 1]"
+    );
+}
+
+/// Propriétés universelles épinglées sur des graphes aléatoires seedés
+/// (multitarbres et DAGs, plusieurs graines × tailles × densités) : un seul
+/// dépassement de borne indique un bug, indépendamment de toute fixture.
+#[test]
+fn measures_stay_within_documented_bounds_on_random_graphs() {
+    for &seed in &[1u64, 7, 42] {
+        for &n in &[5usize, 30, 100] {
+            for &p in &[0.05f64, 0.2] {
+                let mt = random_multitree::<i64>(n, p, seed);
+                check_bounds(&mt, n, &format!("multitree n={n} p={p} seed={seed}"));
+                let dg = random_dag::<i64>(n, p, seed);
+                check_bounds(&dg, n, &format!("dag n={n} p={p} seed={seed}"));
+            }
+        }
+    }
 }

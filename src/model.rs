@@ -5192,8 +5192,12 @@ mod lot_c_tests {
     /// Alert #6: stacked skip-edges make the number of paths between two
     /// nodes exponential (Fibonacci). The old path-enumerating reduction
     /// materialized all of them; the reachability-based one stays polynomial.
-    /// Chain v0..v30 with edges i->i+1 and i->i+2: ~F(30) ~ 832k paths from
-    /// v0 to v30 — the old code would take seconds to minutes here.
+    /// Chain v0..v30 with edges i->i+1 and i->i+2: exactly F(31) = 1 346 269
+    /// paths from v0 to v30 (paths follow the Fibonacci recurrence
+    /// p(n) = p(n-1) + p(n-2), so p(n) = F(n+1); the previous "~F(30) ~ 832k"
+    /// was off by one index — F(30) = 832 040). Oracle test:
+    /// `count_paths_skip_chain_matches_fibonacci_oracle` in tests/oracles.rs.
+    /// The old code would take seconds to minutes here.
     #[test]
     fn transitive_reduction_exponential_paths_terminates() {
         const N: i64 = 30;
