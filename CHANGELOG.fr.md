@@ -10,6 +10,10 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Ajouté
+- *(model)* `Graph::children(id)` / `Graph::parents(id)` — accesseurs publics
+  en lecture seule de l'adjacence (chantier A2, note vault 126), qui remplacent
+  les `Node::children()` / `Node::parents()` / `PayloadNode` au niveau payload.
+  Slice vide pour un id inconnu, ne panique jamais.
 - *(branding)* Identité visuelle originale : logos vectoriels principal et
   inversé, palette CSS fonctionnelle de sept couleurs, emblème végétal Gorgone inspiré
   de *Paramuricea clavata* avec deux accents propres à l’espèce, guides
@@ -189,6 +193,39 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   référence arXiv:2208.04216 ont été retirées de `canonical_hash` (ce papier
   porte sur l'apprentissage par requêtes de chemins, non supportif) ;
   référence désormais Weisfeiler & Lehman 1968.
+- *(model)* **BREAKING — l'adjacence quitte le payload pour `Graph`**
+  (chantier A2, note vault 126) : les listes `parents`/`children` sortent de
+  `Node` et `PayloadNode` (champs et méthodes inhérentes `parents()`/
+  `children()`/`is_root()`/`is_leaf()` supprimés) et vivent dans le nouveau
+  champ privé `Graph::adj: HashMap<Ix, Adj>` à invariant dense (une entrée par
+  nœud). Le trait `NodeData` est réduit à `{ id, set_id, is_date_node,
+  label_hash }` — les payloads custom n'implémentent plus de mutateurs
+  d'adjacence. Lire l'adjacence avec les nouveaux accesseurs publics
+  `Graph::children(id)` / `Graph::parents(id)` (slice vide pour id inconnu,
+  ne panique jamais). La méthode inhérente `Node::is_date_node()` est
+  supprimée — le hook `NodeData::is_date_node` est inchangé. `get_mut` ne
+  retourne plus que le payload (invalidation conservative de la closure
+  inchangée ; low-level documenté jusqu'au chantier A3 `update_payload`).
+  Les tests à fixtures incohérentes ont été déplacés de `tests/` vers des
+  modules `#[cfg(test)]` crate-internes utilisant le bypass `adj_mut_raw`
+  (arbitrage #5).
+- *(model)* **BREAKING — format serde v2** (chantier A2, note vault 126) :
+  l'ancien format dérivé (adjacence dans les payloads + map de poids à clés
+  tuple, rejetée par serde_json) est remplacé par `nodes` (id → payload, triés
+  par id) + `links` (enregistrements `{origin, dest, weight}` triés par
+  `(origin, dest)`) — sortie déterministe. `Deserialize` est **fail-closed** :
+  le graphe est reconstruit par les chemins validés (`try_add_node` +
+  `link_weighted`), donc toute entrée incohérente (id dupliqué, lien vers id
+  inconnu, cycle, diamant sous `Multitree`, id payload ≠ clé de map) est
+  refusée avec une erreur structurée, et la closure incrémentale reste
+  **dormante** après import (appeler `try_rebuild_closure` explicitement ;
+  les maps ne portent que les entrées vides par nœud insérées par `add_node`).
+  `Serialize` est fail-closed aussi : un lien sans entrée de poids (graphe
+  incohérent) échoue avec `MissingWeight` au lieu d'être silencieusement perdu.
+- *(validation)* `ValidationError::UnexpectedAdjacency` est conservé (compat
+  enum `#[non_exhaustive]`) mais devient **vacuitaire** : les payloads ne
+  peuvent plus porter d'adjacence, aucun chemin de code ne le retourne
+  (chantier A2, note vault 126, arbitrage #3).
 - *(model)* **MR-6c élargi (note 119 G3) : boucles de rebuild des opérations
   d'ensembles mutualisées** — `union`/`intersection`/`difference` partagent
   désormais les helpers privés `copy_ids_into` (corps de copie de nœuds,

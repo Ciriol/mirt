@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- *(model)* `Graph::children(id)` / `Graph::parents(id)` — public read-only
+  adjacency accessors (chantier A2, note vault 126), replacing the
+  payload-level `Node::children()` / `Node::parents()` / `PayloadNode` ones.
+  Empty slice for an unknown id, never panics.
 - *(branding)* Original visual identity: vector and reverse logos, a seven-color
   core CSS palette, the vegetal Gorgone logo inspired by *Paramuricea clavata* with
   two species accents, bilingual usage guides, and a 1280×640 GitHub social
@@ -178,6 +182,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the arXiv:2208.04216 reference were removed from `canonical_hash` (that
   paper is about path-query learning, not supportive); reference is now
   Weisfeiler & Lehman 1968.
+- *(model)* **BREAKING — adjacency moves from the payload into `Graph`**
+  (chantier A2, note vault 126): the `parents`/`children` lists leave `Node`
+  and `PayloadNode` (fields and inherent methods `parents()`/`children()`/
+  `is_root()`/`is_leaf()` removed) and live in a new private
+  `Graph::adj: HashMap<Ix, Adj>` with a dense invariant (one entry per node).
+  The `NodeData` trait is reduced to `{ id, set_id, is_date_node, label_hash }`
+  — custom payloads no longer implement adjacency mutators. Read adjacency
+  with the new public `Graph::children(id)` / `Graph::parents(id)` (empty
+  slice for unknown ids, never panics). The inherent `Node::is_date_node()`
+  is removed — the `NodeData::is_date_node` hook is unchanged. `get_mut` is
+  now payload-only (still conservatively invalidates the closure; documented
+  low-level until chantier A3 `update_payload`). Tests with incoherent
+  fixtures moved from `tests/` to crate-internal `#[cfg(test)]` modules
+  using the `adj_mut_raw` bypass (arbitrage #5).
+- *(model)* **BREAKING — serde wire format v2** (chantier A2, note vault 126):
+  the derived format (adjacency inside payloads + tuple-keyed weight map,
+  rejected by serde_json) is replaced by `nodes` (id → payload, sorted by id)
+  + `links` (`{origin, dest, weight}` records sorted by `(origin, dest)`) —
+  deterministic output. `Deserialize` is **fail-closed**: the graph is rebuilt
+  through the validated paths (`try_add_node` + `link_weighted`), so
+  incoherent input (duplicate id, link to unknown id, cycle, diamond under
+  `Multitree`, payload id ≠ map key) is refused with a structured error, and
+  the incremental closure stays **dormant** after import (call
+  `try_rebuild_closure` explicitly; maps carry only the empty per-node entries
+  `add_node` inserts). `Serialize` is fail-closed too: a link without a weight
+  entry (incoherent graph) fails with `MissingWeight` instead of being
+  silently dropped.
+- *(validation)* `ValidationError::UnexpectedAdjacency` is kept (for
+  `#[non_exhaustive]` enum compatibility) but is now **vacuous**: payloads
+  cannot carry adjacency anymore, so no code path returns it (chantier A2,
+  note vault 126, arbitrage #3).
 - *(model)* **MR-6c élargi (note 119 G3): set-operation rebuild loops
   mutualized** — `union`/`intersection`/`difference` now share the private
   helpers `copy_ids_into` (node-copy body, byte-for-byte identical in

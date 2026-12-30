@@ -263,9 +263,11 @@ algorithms run on a `&Graph`. When to pick which:
 ## Generic payloads, weights, petgraph (v0.4.0)
 
 For the common case, no `NodeData` impl is needed at all: `PayloadNode<T>`
-stores the id, your payload and the adjacency lists internally, so
-`Graph<Multitree, PayloadNode<MyData>, f64>` works out of the box. Weights live
-on the links (`link_weighted`) and feed `dijkstra`/`astar`:
+stores the id and your payload — the adjacency lists live in the graph
+itself (chantier A2, `Graph::adj`), readable via `Graph::children(id)` /
+`Graph::parents(id)` — so `Graph<Multitree, PayloadNode<MyData>, f64>` works
+out of the box. Weights live on the links (`link_weighted`) and feed
+`dijkstra`/`astar`:
 
 ```rust
 use mirt_core::model::{Graph, PayloadNode};
@@ -275,19 +277,21 @@ let mut g: Graph<Multitree, PayloadNode<String>, f64> = Graph::new();
 g.add_node(PayloadNode::new(1, "root".to_string()));
 g.add_node(PayloadNode::new(2, "child".to_string()));
 g.link_weighted(1, 2, 3.0)?;
-// g.get(2)?.payload() == "child"; adjacency readable via .parents()/.children()
+// g.get(2)?.payload() == "child"; adjacency readable via g.parents(2)/g.children(2)
 ```
 
 For custom layouts or zero-overhead embedding, implement `NodeData` directly
-on your struct:
+on your struct — since chantier A2 the trait is reduced to identity and
+labelling hooks (`id`, `set_id`, `is_date_node`, `label_hash`); adjacency is
+never carried by the payload:
 
 ```rust
 use mirt_core::model::{Graph, NodeData, NodeId};
 use mirt_core::Multitree;
 
 #[derive(Clone)]
-struct Task { id: NodeId, parents: Vec<NodeId>, children: Vec<NodeId> }
-// impl NodeData for Task { … }
+struct Task { id: NodeId, title: String }
+// impl NodeData for Task { fn id(&self) -> NodeId { self.id } … }
 
 let mut g: Graph<Multitree, Task, f64> = Graph::new();
 // g.add_node(...); g.link_weighted(1, 2, 3.0)?;

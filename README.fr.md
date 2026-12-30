@@ -271,10 +271,12 @@ Quand choisir l'un ou l'autre :
 
 ## Payloads génériques, poids, petgraph (v0.4.0)
 
-Cas courant : aucun impl `NodeData` à écrire, `PayloadNode<T>` stocke en
-interne l'id, votre payload et les listes d'adjacence, donc
-`Graph<Multitree, PayloadNode<MonData>, f64>` fonctionne directement. Les poids
-vivent sur les liens (`link_weighted`) et alimentent `dijkstra`/`astar` :
+Cas courant : aucun impl `NodeData` à écrire, `PayloadNode<T>` stocke l'id et
+votre payload — les listes d'adjacence vivent dans le graphe lui-même
+(chantier A2, `Graph::adj`), lisibles via `Graph::children(id)` /
+`Graph::parents(id)` — donc `Graph<Multitree, PayloadNode<MonData>, f64>`
+fonctionne directement. Les poids vivent sur les liens (`link_weighted`) et
+alimentent `dijkstra`/`astar` :
 
 ```rust
 use mirt_core::model::{Graph, PayloadNode};
@@ -284,19 +286,21 @@ let mut g: Graph<Multitree, PayloadNode<String>, f64> = Graph::new();
 g.add_node(PayloadNode::new(1, "root".to_string()));
 g.add_node(PayloadNode::new(2, "child".to_string()));
 g.link_weighted(1, 2, 3.0)?;
-// g.get(2)?.payload() == "child" ; adjacence lisible via .parents()/.children()
+// g.get(2)?.payload() == "child" ; adjacence lisible via g.parents(2)/g.children(2)
 ```
 
 Pour une structure mémoire sur mesure ou un embarquement sans surcoût,
-implémentez `NodeData` directement sur votre struct :
+implémentez `NodeData` directement sur votre struct — depuis le chantier A2 le
+trait est réduit à des hooks d'identité et de labelling (`id`, `set_id`,
+`is_date_node`, `label_hash`) ; l'adjacence n'est jamais portée par le payload :
 
 ```rust
 use mirt_core::model::{Graph, NodeData, NodeId};
 use mirt_core::Multitree;
 
 #[derive(Clone)]
-struct Task { id: NodeId, parents: Vec<NodeId>, children: Vec<NodeId> }
-// impl NodeData for Task { … }
+struct Task { id: NodeId, title: String }
+// impl NodeData for Task { fn id(&self) -> NodeId { self.id } … }
 
 let mut g: Graph<Multitree, Task, f64> = Graph::new();
 // g.add_node(...); g.link_weighted(1, 2, 3.0)?;
