@@ -417,14 +417,16 @@ mod tests {
         assert_eq!(post, vec![3, 2, 1]);
 
         // 2-cycle 2 <-> 3 plus isolated root 1: back edge witness 2
+        // (fixture incohérente via le bypass crate-interne `adj_mut_raw` —
+        // chantier A2 : les mutators structurels publics ont disparu)
         let mut g: Graph<Dag, Node, ()> = Graph::new();
         for id in 1..=3 {
             g.add_node(Node::new(id, format!("n{id}")));
         }
-        g.get_mut(2).unwrap().add_child(3);
-        g.get_mut(3).unwrap().add_parent(2);
-        g.get_mut(3).unwrap().add_child(2);
-        g.get_mut(2).unwrap().add_parent(3);
+        g.adj_mut_raw(2).unwrap().children.push(3);
+        g.adj_mut_raw(3).unwrap().parents.push(2);
+        g.adj_mut_raw(3).unwrap().children.push(2);
+        g.adj_mut_raw(2).unwrap().parents.push(3);
         let r: Option<i64> = g.dfs3(
             &[1, 2, 3],
             false,

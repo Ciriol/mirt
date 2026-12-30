@@ -67,10 +67,7 @@ fn random_weighted_dag(n: usize, p: f64, seed: u64) -> Graph<Dag, Node, f64, i64
         ((state >> 33) % 1000) as f64 / 100.0 + 0.01
     };
     for &id in &base.all_ids() {
-        let children: Vec<i64> = base
-            .get(id)
-            .map(|nd| nd.children().to_vec())
-            .unwrap_or_default();
+        let children: Vec<i64> = base.children(id).to_vec();
         for c in children {
             let w = next_weight();
             g.link_weighted(id, c, w).expect("valid weighted link");
@@ -88,8 +85,10 @@ fn bfs_reachable(g: &Graph<Dag, Node, (), i64>, from: i64, to: i64) -> bool {
     let mut seen = HashSet::from([from]);
     let mut queue = VecDeque::from([from]);
     while let Some(cur) = queue.pop_front() {
-        let Some(node) = g.get(cur) else { continue };
-        for &c in node.children() {
+        if g.get(cur).is_none() {
+            continue;
+        };
+        for &c in g.children(cur) {
             if c == to {
                 return true;
             }
@@ -110,8 +109,10 @@ fn dfs_reachable(g: &Graph<Dag, Node, (), i64>, from: i64, to: i64) -> bool {
     let mut seen = HashSet::from([from]);
     let mut stack = vec![from];
     while let Some(cur) = stack.pop() {
-        let Some(node) = g.get(cur) else { continue };
-        for &c in node.children() {
+        if g.get(cur).is_none() {
+            continue;
+        };
+        for &c in g.children(cur) {
             if c == to {
                 return true;
             }
@@ -133,8 +134,10 @@ fn enumerate_paths(g: &Graph<Dag, Node, (), i64>, from: i64, to: i64) -> Vec<Vec
             paths.push(path);
             continue;
         }
-        let Some(node) = g.get(cur) else { continue };
-        for &c in node.children() {
+        if g.get(cur).is_none() {
+            continue;
+        };
+        for &c in g.children(cur) {
             if path.contains(&c) {
                 continue; // garde-fou cycle (DAG valide : jamais pris)
             }
@@ -161,8 +164,10 @@ fn transitive_reduction_matches_edge_removal_oracle_on_random_dags() {
         let ids = g.all_ids();
 
         for &u in &ids {
-            let Some(node) = g.get(u) else { continue };
-            for &v in node.children() {
+            if g.get(u).is_none() {
+                continue;
+            };
+            for &v in g.children(u) {
                 if !ids.contains(&v) {
                     continue;
                 }
@@ -173,8 +178,10 @@ fn transitive_reduction_matches_edge_removal_oracle_on_random_dags() {
                     without.add_node(Node::new(id, format!("n{id}")));
                 }
                 for &a in &ids {
-                    let Some(na) = g.get(a) else { continue };
-                    for &b in na.children() {
+                    if g.get(a).is_none() {
+                        continue;
+                    };
+                    for &b in g.children(a) {
                         if ids.contains(&b) && !(a == u && b == v) {
                             let _ = without.link(a, b);
                         }
@@ -269,7 +276,7 @@ fn depth_matches_brute_force_longest_path_on_random_dags() {
         let roots: Vec<i64> = ids
             .iter()
             .copied()
-            .filter(|&id| g.get(id).map(|n| n.parents().is_empty()).unwrap_or(false))
+            .filter(|&id| g.get(id).is_some() && g.parents(id).is_empty())
             .collect();
 
         for &v in &ids {
@@ -376,8 +383,10 @@ fn dijkstra_matches_bellman_ford_on_random_weighted_dags() {
                     if !du.is_finite() {
                         continue;
                     }
-                    let Some(node) = g.get(u) else { continue };
-                    for &v in node.children() {
+                    if g.get(u).is_none() {
+                        continue;
+                    };
+                    for &v in g.children(u) {
                         let w = cost(u, v);
                         if !w.is_finite() {
                             continue;
@@ -429,8 +438,10 @@ fn dag_longest_path_matches_brute_force_on_random_weighted_dags() {
                 if c > best_cost {
                     best_cost = c;
                 }
-                let Some(node) = g.get(cur) else { continue };
-                for &v in node.children() {
+                if g.get(cur).is_none() {
+                    continue;
+                };
+                for &v in g.children(cur) {
                     let w = cost(cur, v);
                     if w.is_finite() {
                         stack.push((v, c + w));
@@ -497,8 +508,10 @@ fn dag_longest_path_asymmetric_negative_weights() {
         if c > best {
             best = c;
         }
-        let Some(node) = g.get(cur) else { continue };
-        for &v in node.children() {
+        if g.get(cur).is_none() {
+            continue;
+        };
+        for &v in g.children(cur) {
             let w = cost(cur, v);
             if w.is_finite() {
                 let mut np = p.clone();
@@ -559,8 +572,10 @@ fn immediate_dominators_matches_definition_oracle_on_random_dags() {
                         if a == d {
                             continue;
                         }
-                        let Some(na) = g.get(a) else { continue };
-                        for &b in na.children() {
+                        if g.get(a).is_none() {
+                            continue;
+                        };
+                        for &b in g.children(a) {
                             if b != d && ids.contains(&b) {
                                 let _ = without.link(a, b);
                             }
@@ -603,8 +618,10 @@ fn immediate_dominators_matches_definition_oracle_on_random_dags() {
                             if a == d2 {
                                 continue;
                             }
-                            let Some(na) = g.get(a) else { continue };
-                            for &b in na.children() {
+                            if g.get(a).is_none() {
+                                continue;
+                            };
+                            for &b in g.children(a) {
                                 if b != d2 && ids.contains(&b) {
                                     let _ = without.link(a, b);
                                 }
@@ -824,8 +841,10 @@ fn descendant_ancestor_ids_match_independent_dfs_on_random_dags() {
             let mut stack = vec![v];
             let mut seen = HashSet::from([v]);
             while let Some(cur) = stack.pop() {
-                let Some(node) = g.get(cur) else { continue };
-                for &c in node.children() {
+                if g.get(cur).is_none() {
+                    continue;
+                };
+                for &c in g.children(cur) {
                     if seen.insert(c) {
                         dfs_desc.insert(c);
                         stack.push(c);
@@ -844,8 +863,10 @@ fn descendant_ancestor_ids_match_independent_dfs_on_random_dags() {
             let mut stack = vec![v];
             let mut seen = HashSet::from([v]);
             while let Some(cur) = stack.pop() {
-                let Some(node) = g.get(cur) else { continue };
-                for &p in node.parents() {
+                if g.get(cur).is_none() {
+                    continue;
+                };
+                for &p in g.parents(cur) {
                     if seen.insert(p) {
                         dfs_anc.insert(p);
                         stack.push(p);
@@ -1091,8 +1112,10 @@ fn union_matches_set_theoretic_oracle() {
         .collect();
     let mut actual_edges: HashSet<(i64, i64)> = HashSet::new();
     for &a in &u.all_ids() {
-        let Some(n) = u.get(a) else { continue };
-        for &b in n.children() {
+        if u.get(a).is_none() {
+            continue;
+        };
+        for &b in u.children(a) {
             actual_edges.insert((a, b));
         }
     }
@@ -1117,8 +1140,10 @@ fn intersection_matches_set_theoretic_oracle() {
     let expected_edges: HashSet<(i64, i64)> = [(1, 2), (2, 3)].into_iter().collect();
     let mut actual_edges: HashSet<(i64, i64)> = HashSet::new();
     for &a in &i.all_ids() {
-        let Some(n) = i.get(a) else { continue };
-        for &b in n.children() {
+        if i.get(a).is_none() {
+            continue;
+        };
+        for &b in i.children(a) {
             actual_edges.insert((a, b));
         }
     }
@@ -1155,8 +1180,10 @@ fn difference_matches_set_theoretic_oracle() {
     let expected_edges: HashSet<(i64, i64)> = [(1, 2)].into_iter().collect();
     let mut actual_edges: HashSet<(i64, i64)> = HashSet::new();
     for &a in &d.all_ids() {
-        let Some(n) = d.get(a) else { continue };
-        for &b in n.children() {
+        if d.get(a).is_none() {
+            continue;
+        };
+        for &b in d.children(a) {
             actual_edges.insert((a, b));
         }
     }

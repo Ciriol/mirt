@@ -391,7 +391,9 @@ mod tests {
         // from = p, to = id (link direction p -> id), like DuplicateLink /
         // AsymmetricLink — not from = id, to = p.
         let mut g = dag_with(&[1]);
-        g.get_mut(1).unwrap().add_parent(99);
+        // Fixture incohérente via le bypass crate-interne `adj_mut_raw`
+        // (chantier A2 : les mutators structurels publics ont disparu).
+        g.adj_mut_raw(1).unwrap().parents.push(99);
         assert_eq!(
             validate_structure(&g),
             Err(ValidationError::DanglingLink { from: 99, to: 1 })
