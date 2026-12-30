@@ -38,17 +38,21 @@ dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
 ## Planned Next Steps 📋
 
 ### Short term (v0.17.x)
-- [ ] **Chantier A3 — payload API preserving the closure + A2 perf debt**
-      (vault note 126, arbitrated 2026-12-30): `update_payload` public API
-      replacing the low-level `get_mut` (payload edits must not invalidate
-      the incremental closure), **and** treatment of the A2 adjacency
-      perf debt measured by lot `a2-verify` (A/B 60 benches + mid-point
-      attribution, 2026-12-30): `check_invariants` **+34.7 %**,
-      `try_undirected` validation **+16/17 %** (3 sizes), `transitive_reduction`
-      **+16 %**, `canonical_hash` **+19 %** A2 — traversal/validation paths
-      paying the `Graph::adj` HashMap indirection. Candidate fix: local slice
-      caching in hot loops (single borrow per node). A2 gains already banked:
-      exporters to_json/graphml/dot **−30 to −41 %** (serde v2).
+- [ ] **Chantier A3 — payload API preserving the closure** (vault note 126,
+      arbitrated 2026-12-30): `update_payload` public API replacing the
+      low-level `get_mut` (payload edits must not invalidate the incremental
+      closure; `get_mut` deprecated at A3 delivery, non-breaking).
+      Perf debt status (lot `a2-verify` + alternating-protocol re-measurement,
+      2026-12-30, vault note 126 suite 18.15): the **validation** debt was
+      real and is **treated in A3-1 (PR #152)** — `check_invariants`
+      **−18 to −23 %**, `try_undirected` **−13 to −15 %** (alternating
+      protocol, constant across rounds). The **algo** debts
+      (`transitive_reduction`, `canonical_hash`) did **not reproduce** under
+      the alternating protocol (trees swap between rounds — single-pass
+      cross-time comparisons were noise) → **A3-2 closed without code
+      change**; `canonical_hash_fast` ~+4-5 % borderline (noise band).
+      Lesson actéd: perf claims only in alternating protocol (A/B/A/B same
+      session). A2 gains banked: exporters to_json/graphml/dot (serde v2).
 - [ ] Stabilize public API in preparation for v1.0
 - [ ] Full security audit before v1.0 — **lots A, B and C resolved**
       (v0.14.0 + PR #18): 11 alerts fixed in lots A+B; alert #4 (XML
