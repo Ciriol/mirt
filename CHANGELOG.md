@@ -475,13 +475,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directly (dense invariant: adj keys == node ids) instead of paying one
   `HashMap::get` per node/visit through `children()`/`parents()`. Internal
   change only — new `pub(crate)` read-only `adj_entries()` accessor, no
-  public API change. Bench A/B vs master (protocol of lot `a2-perf-avant`,
-  warm-up 2 s / measurement 5 s / 20 samples): `check_invariants (n=1000)`
-  2300 → 1757 µs (**−23.6 %**, i.e. **−16 % vs the pre-A2 baseline** — the
-  +34.7 % A2 debt is recovered and then some), `try_undirected validation`
-  −6.9/−7.6/−8.2 % (n=5000/100/1000), back within +2–3.5 % of the pre-A2
-  baseline (noise band). Controls neutral: `validate_new_link` +0.6 %,
-  `transitive_reduction` +1.9 % (untouched, lot A3-2 scope).
+  public API change. Bench A/B vs master HEAD `6234e5e` in **alternating
+  protocol** (A/B/A/B same session, 3 rounds × 2 trees, protocol of lot
+  `a2-perf-avant`): `check_invariants (n=1000)` **−18 to −23 %** (constant
+  across all 3 rounds; HEAD 2148/2224/2251 µs vs fixed 1754/1758/1737 µs),
+  `try_undirected validation` **−13 to −15 %** (constant across 3 rounds and
+  3 sizes n=100/1000/5000). Controls neutral (`validate_new_link` +0.6 %).
+  Note (vault 126, suite 18.15): single-pass cross-time comparisons are
+  unreliable for long benches — all perf claims now use the alternating
+  protocol; the A3-2 algo debts (transitive_reduction, canonical_hash) did
+  **not** reproduce under it and were closed without code change.
 - *(io)* **Fail-closed hardening of the readers in `src/io.rs` (review-io
   report, 4 MAJOR findings)** — no more silent data loss on hostile input:
   - node-link JSON ids that do not fit in `Ix` are rejected with the new
