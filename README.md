@@ -179,7 +179,9 @@ import would drop (the full-fidelity graph layer is then a petgraph
 **IP networks**: a CIDR routing table modeled as a **prefix containment
 tree** on `Graph<Multitree>` (custom payload) — `cargo run --example cidr_lpm`
 demonstrates longest prefix match by tree descent (O(depth)) vs a naive
-linear scan (O(n)), validated identical on 20 000 seeded random lookups,
+linear scan (O(n)), checked identical on 20 000 seeded random lookups at
+runtime (`check_correctness` prints the mismatch count) plus a 12 000-query
+automated test (`examples/demos/cidr.rs`),
 plus the deepest common covering prefix of two hosts via
 `lowest_common_ancestor` on `/32` host routes. Prefixes parse from CIDR
 literals (`"10.1.2.0/24".parse::<Prefix>()`), with subnet anatomy helpers
@@ -219,7 +221,7 @@ let lcas = g.lowest_common_ancestors(2, 3); // vec![1]
 
 Breaking changes between releases are documented version by version in
 [CHANGELOG.md](CHANGELOG.md) — see the « Changed (breaking) » entries, which
-include migration notes from 0.1.0 to 0.7.1.
+include migration notes from 0.1.0 to 0.17.0.
 
 ## Performance & CI
 
@@ -227,15 +229,16 @@ include migration notes from 0.1.0 to 0.7.1.
   nodes/links in a journal (references before declaration allowed) and get a
   graph only after `validate_global()` succeeds — an invalid graph is never
   exposed. This defers the strict per-link validation (~35.8 µs/link, v0.7.1
-  measurement: local reachability checks, no per-link clone) to a single
+  measurement: local reachability checks, no per-link clone; current documented
+  measure ~4.5 µs/link, see `src/constraints.rs`) to a single
   whole-graph pass. On a dense DAG n=1000 the builder is order-independent
   (~15 ms), while checked link-by-link swings from 5.6 ms (forward order) to
   **856 ms** (reverse order) — see [docs/benchmarks.md](docs/benchmarks.md):
   prefer the builder for bulk imports, keep incremental `link()` for one-off
   or forward-ordered edits.
 - DAG n=1000 build+ops wall (hyperfine, same input as petgraph/daggy):
-  **665 ms → ~56 ms** between v0.6.0 and v0.7.1 (petgraph 10.1 ms, daggy
-  10.3 ms).
+  **665 ms → 39–57 ms** between v0.6.0 and v0.7.0 (petgraph 10.1 ms, daggy
+  10.3 ms — wiki history).
 - Full **version-by-version benchmark history** (evolution, not a leaderboard)
   on the wiki: https://github.com/Ciriol/mirt/wiki/Benchmarks
 - **Security-audit fixes performance impact** (lots A+B) and follow-up

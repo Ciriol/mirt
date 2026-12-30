@@ -14,11 +14,14 @@ Four genericity axes:
   cost zero on CPU (verified by hyperfine benchmark).
 
 - **constraints** `C` (`src/constraints.rs`) — see below;
-- **node payload** `N: NodeData` — the trait exposes `id`/`parents`/`children`
-  plus the mutators `add_parent`/`add_child`/`remove_*`/`clear_links` and the
-  hooks `is_date_node`/`label_hash`; `link`/`unlink` only go through these
-  mutators, so constraint validation remains in charge of every structural
-  change;
+- **node payload** `N: NodeData` — since chantier A2 (Unreleased), the trait is
+  reduced to identity and labelling: `id`/`set_id` (required) and the
+  `is_date_node`/`label_hash` hooks (with defaults). Adjacency no longer lives
+  in the payload: it is stored in `Graph::adj` (private field) and read through
+  `Graph::children(id)`/`Graph::parents(id)`; `link`/`unlink` remain the only
+  mutation paths, so constraint validation remains in charge of every
+  structural change. `PayloadNode<T>` provides a ready-made generic wrapper
+  (payload without adjacency);
 - **edge weight** `E` (default `()`): stored in `Graph.weights`, set via
   `link_weighted`, read via `edge_weight`, removed by `unlink`, preserved by
   `filter`/`induced_subtree`/`transitive_reduction`.
@@ -43,11 +46,11 @@ commit `9587b3b` — no more graph clone per link) and answers "would adding it
 violate the constraint?" (local reachability checks):
 
 ```rust
-fn check_link<G: Constraints, N: NodeData, E>(
-    g: &Graph<G, N, E>,
-    origin: NodeId,
-    dest: NodeId,
-) -> Result<(), LinkError>;
+fn check_link<G: Constraints, N: NodeData<Ix>, E, Ix: IndexType>(
+    g: &Graph<G, N, E, Ix>,
+    origin: Ix,
+    dest: Ix,
+) -> Result<(), LinkError<Ix>>;
 ```
 
 The graph is generic over `G` so that combinators (e.g. `DateRooted`) can
@@ -86,7 +89,9 @@ mutation of the map. Read via `nodes()`; write only via `link`/`unlink`/`add_nod
 
 Three modules from the "Radiate" integration plan (PR #20–#23):
 
-- **`src/validation.rs` — `validate_global` + `GlobalConstraints`**:
+- **global validation** — `Graph::validate_global()` (`src/model.rs`) +
+  `GlobalConstraints` (`src/constraints.rs`) + `ValidationError`
+  (`src/validation.rs`):
   `Graph::validate_global()` checks the whole structure (key/payload
   coherence, symmetric adjacency, weights in **both directions** — orphan
   weights *and* links without a weight entry, `MissingWeight` — acyclicity)

@@ -40,10 +40,12 @@ Node ids are mirt's `Ix` (default `i64`), **not** petgraph's `NodeIndex`.
 
 ## Verified working on any mirt graph (petgraph 0.8.3)
 
-Verified on 2026-12-22 by compiling **and running** each algorithm on
+Verified by compiling **and running** each algorithm on
 `Graph<Dag>` with **holed, 1-based ids** (the mirt convention — stable ids,
-holes allowed), with correctness assertions. Executable counterpart:
-`tests/petgraph_compat.rs`.
+holes allowed), with correctness assertions — first verified 2026-12-22,
+surface last re-verified 2026-12-26 against petgraph 0.8.3 (cf. the module
+doc of `src/petgraph_compat.rs`) and continuously pinned since by the
+executable counterpart `tests/petgraph_compat.rs` in CI.
 
 **Scope of « verified » on `&Graph`: directed algorithms only.** `&Graph`
 exposes **outgoing** neighbors via `IntoNeighbors`; algorithms with

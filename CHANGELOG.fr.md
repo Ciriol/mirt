@@ -130,7 +130,11 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   MR 1), en laissant le graphe strictement inchangé en cas d'erreur ; en cas
   de succès, délègue à `add_node` (invalidation de closure incluse). Nouveaux
   getters en lecture `Node::parents()` / `Node::children()` (les champs sont
-  désormais privés — voir Modifié).
+  désormais privés — voir Modifié). *(Remplacé par le chantier A2 ci-dessous :
+  le payload ne porte plus d'adjacence, le refus `UnexpectedAdjacency` est
+  donc vacuous — documenté dans `src/model.rs` — et les getters
+  `Node::parents()`/`Node::children()` ont été supprimés ; l'adjacence se lit
+  via `Graph::parents(id)`/`Graph::children(id)`.)*
 - *(tests)* **Lot 2 testgen (C3+C4, note 119)** — 13 nouveaux tests : cas
   limites de `natural_cmp` dans `src/sort.rs` (runs de chiffres longs comparés
   comme chaînes — pas de débordement au-delà de `u64::MAX`, nombres avant
@@ -142,19 +146,22 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   et tests d'intégration du `sort_children` public dans `tests/model.rs`
   (`SortMode::Id` / `Name` / `Status`).
 - *(model)* **`PayloadNode<T, Ix = i64>`** (issue #82, point 1) — wrapper de
-  nœud générique qui stocke en interne `id`, le payload utilisateur `T` et
-  l'adjacence `parents`/`children`, et implémente `NodeData<Ix>` : un payload
-  custom n'a donc plus besoin de ses propres vecteurs d'adjacence ni d'un
-  impl `NodeData` écrit à la main. Accesseurs du payload : `payload()`,
+  nœud générique qui stocke `id` et le payload utilisateur `T`, et implémente
+  `NodeData<Ix>` : un payload custom n'a donc pas besoin d'un impl `NodeData`
+  écrit à la main. Accesseurs du payload : `payload()`,
   `payload_mut()`, `into_payload()`, plus `Deref`/`DerefMut` vers `T` ;
-  l'adjacence reste privée et n'est modifiée que via les opérations de lien
+  l'adjacence n'est modifiée que via les opérations de lien
   validées `Graph::link`/`unlink` (même règle que `Node`). Defaults documentés :
   `is_date_node()` vaut `false` (un payload générique n'est jamais un nœud
   date — utiliser le `Node` du domaine avec `DateRooted` quand les nœuds date
-  comptent) et `label_hash` reste structure-only. Ajout rétrocompatible
-  uniquement : `Node` et `Graph` sont inchangés. Tests unitaires dans
+  comptent) et `label_hash` reste structure-only. Tests unitaires dans
   `src/model.rs` (`payload_node_tests`), test d'intégration public dans
   `tests/generic_payload.rs` (`payload_node_wrapper_end_to_end`).
+  *(Le chantier A2 ci-dessous a déplacé l'adjacence de tous les payloads vers
+  `Graph::adj` : une révision antérieure de cette entrée décrivait
+  `PayloadNode` comme stockant l'adjacence `parents`/`children` en interne et
+  comme laissant `Node`/`Graph` inchangés — plus vrai aujourd'hui ;
+  `PayloadNode` ne stocke plus que `id` + payload.)*
 - *(date)* **`date::scale` — zoom sémantique sur les dates (PoC, additif,
   derrière la feature `dates`)** — nouveaux `Scale` (Nano…MegaYear) et `Stamp`
   (`Day` / `Instant` / `Deep`) portant la précision déclarée en métadonnée :
@@ -375,7 +382,9 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
 - *(model)* **BREAKING — champs d'adjacence de `Node` privés** (P1 chantier
   A1, `agent/refactor-p1a-node-hardening`, plan note 116) : `Node.parents`
   et `Node.children` ne sont plus des champs publics — les lire avec les
-  nouveaux getters `parents()` / `children()` ; les écritures structurelles
+  nouveaux getters `parents()` / `children()` *(supprimés par le chantier A2
+  ci-dessous : adjacence déplacée dans `Graph::adj`, lue via
+  `Graph::parents(id)`/`Graph::children(id)`)* ; les écritures structurelles
   passent par les opérations de lien validées (ou les mutators du trait
   `NodeData`, qui restent le bypass low-level documenté jusqu'au chantier A2
   qui déplacera l'adjacence dans `Graph`). Les littéraux `Node { .. }` hors
@@ -1008,6 +1017,32 @@ d'inclusion reste épinglé). `degree_centrality*` filtrait déjà et n'est pas
   seedés.
 
 ### Documentation
+- *(docs)* **Corrections de la passe de vérification des affirmations**
+  (audit 2026-12-30 des affirmations documentées vs code, `origin/master`
+  `6234e5e`) : migration de `docs/architecture.md` / `docs/en/architecture.md`
+  / quickstarts vers le `NodeData` post-chantier A2 (identité + labelling
+  seulement, adjacence dans `Graph::adj` lue via `Graph::children`/
+  `Graph::parents`) ; annotation des entrées [Unreleased] remplacées par le
+  chantier A2 (`UnexpectedAdjacency` vacuous de `try_add_node`, getters
+  `Node::parents()`/`children()` supprimés, adjacence de `PayloadNode`) ;
+  classifieur brut + conversions possédées marqués livrés dans
+  `docs/roadmap{,.fr}.md` ; doc de feature `io` de `src/lib.rs` corrigée
+  (aussi `graphml`), rustdoc `bottom_up_labels` périmée et lien intra-doc
+  cassé vers `NodeData::add_child` supprimé par A2 (`src/entropy.rs`), intervalle
+  `[start, end)` de `day_bounds` documenté, terminologie entropy
+  « damping factor 0.15 » corrigée (probabilité lazy/teleport), affirmations
+  de complexité `dag_longest_path`/`count_paths` alignées (O((V+E) log V),
+  tri de Kahn à tas inclus), chiffres de performance du README rafraîchis
+  (plage de notes de migration, 665 ms → 39–57 ms en v0.7.0, ~4,5 µs/lien
+  courant), `docs/algorithmes.md` complété (entrées
+  `topological_generations`/`lexicographical_topological_sort`/`to_dot`/
+  `try_*` manquantes), `examples/onemax_lineage.rs` et
+  `examples/bench_topological_order.rs` documentés dans `docs/exemples.md`,
+  `domaines.md` ajouté à l'index `docs/README.md`, formulation CIDR
+  « 20 000 requêtes » corrigée (check runtime vs test automatisé de
+  12 000 requêtes). Point ouvert laissé à l'arbitrage du mainteneur :
+  la référence de chapitre Cormen pour `dag_longest_path` (ch. 24.2 dans
+  `docs/references.md` vs ch. 24.5 dans `src/shortest_path.rs`).
 - *(model)* **Correction des affirmations « chemin unique ⇒ LCA unique »**
   (note plan 2026-12-29) : l'unicité de chemin ne vaut qu'entre nœuds
   *comparables*, et le LCA n'est unique que si les ancêtres communs sont

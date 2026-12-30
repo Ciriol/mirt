@@ -138,7 +138,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         sp.dist.contains_key(&goal).then_some(sp)
     }
 
-    /// Longest path in the DAG by relaxation in topological order — O(V + E).
+    /// Longest path in the DAG by relaxation in topological order.
+    /// Complexity: O((V + E) log V) including the heap-based Kahn topological
+    /// sort ([`Graph::topological_order`]); the relaxation walk itself is
+    /// O(V + E).
     /// Unlike Dijkstra/A*, **negative link costs are allowed** (a DAG has no
     /// cycle to exploit). `cost(origin, dest)` gives the cost of each traversed
     /// link.
@@ -308,7 +311,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// [`Graph::dag_longest_path`], [`Graph::dag_longest_path_length`] and
     /// [`Graph::dag_longest_path_weighted`]: distances are initialized from
     /// `start` (or every node when `start` is `None`) and relaxed by walking
-    /// `topological_order()`, O(V + E). `edge_cost(u, v)` returns the finite
+    /// `topological_order()` — O((V + E) log V) with the heap-based Kahn sort
+    /// included, O(V + E) for the walk itself. `edge_cost(u, v)` returns the finite
     /// cost of the link or `None` to skip it (non-finite cost, dangling child,
     /// missing weight — fail-closed). Returns `None` when the graph is empty
     /// or `start` is unknown; otherwise the distances, the predecessor map

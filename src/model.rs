@@ -1304,7 +1304,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
 
     /// Number of distinct directed paths from `from` to `to`, counted by
     /// dynamic programming over a topological order: `c[v] = Σ c[u]` over
-    /// the parents `u` of `v`, with `c[from] = 1`. O(V + E).
+    /// the parents `u` of `v`, with `c[from] = 1`. Complexity: O((V + E) log V)
+    /// including the heap-based Kahn topological sort
+    /// ([`Graph::topological_order`]); the DP itself is O(V + E).
     ///
     /// Conventions: `count_paths(a, a) = 1` (the length-0 path, consistent
     /// with [`Graph::paths_between`]); unknown endpoints score 0. Counts
@@ -2298,8 +2300,10 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
 
     /// One bottom-up pass of WL-style labelling: each node's label hashes its
     /// (name, alias) and the **sorted** labels of its children. On a tree or
-    /// multitree a single post-order pass is already canonical (AHU-style), so
-    /// this is the O(V + E log E) building block of the canonical hashes below.
+    /// multitree a single post-order pass is already canonical (AHU-style),
+    /// O(V + E log E). Since the bidirectional-WL rework the canonical hashes
+    /// below use `wl_bidir_colors` instead; this helper now only feeds
+    /// `dfs_sequence_hash`.
     fn bottom_up_labels(&self) -> HashMap<Ix, u64> {
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};

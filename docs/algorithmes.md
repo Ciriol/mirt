@@ -30,13 +30,27 @@
   clone-on-write — opérations validées sur la copie de travail, `commit()`
   infaillible, `commit_with(validateur)` conditionnel (ex. `validate_global`),
   drop sans commit = rollback
-- `duplicate_subtree`, `induced_subtree`, `filter`, `diff_subtrees`, `meld`
+- `duplicate_subtree`, `induced_subtree`, `filter` et sa variante fail-closed
+  `try_filter` (refuse les liens sans poids `LinkError::MissingWeight` au lieu
+  de leur attribuer `E::default()`),
+  `diff_subtrees`, `meld`
   (confluent, Demaine et al. — `UniquePath` seulement)
+- `edge_weight_mut` (v0.10.0) : accès mutable au poids d'un lien existant
+  (équivalent petgraph, mise à jour en place sans unlink/relink)
 
 ## Validation et structure
 
 - `check_invariants` (`UniquePath`), `has_back_edge`, `has_diamond`,
-  `topological_order`, `transitive_reduction`
+  `topological_order`, `lexicographical_topological_sort` (v0.10.0, ordre
+  topologique lexicographique), `topological_generations` (v0.9.0, niveaux
+  de Kahn), `transitive_reduction` et sa variante fail-closed
+  `try_transitive_reduction` (refuse les liens sans poids
+  `LinkError::MissingWeight` au lieu de leur attribuer `E::default()`)
+- `validate_new_link` : vérification unitaire « ce lien violerait-il la
+  contrainte ? » sans l'ajouter (contrat de `C::check_link`)
+- `try_rebuild_closure` : reconstruction fail-closed de la closure
+  incrémentale (`desc`/`anc`) — en cas d'erreur, la closure reste périmée
+  et l'erreur est renvoyée
 - `validate_global` (v0.15.0) : validation du graphe **entier** — structure
   (cohérence clé/charge utile, adjacency symétrique, poids orphelins,
   acyclicité) puis `C::check_global` via le trait `GlobalConstraints`
@@ -51,7 +65,8 @@
 - `dijkstra`, `astar` (`shortest_path`, Dijkstra 1959 ; Hart-Nilsson-Raphael
   1968) — coûts sur les arêtes via `link_weighted`
 - `dag_longest_path` / `dag_longest_path_length` : plus long chemin du DAG en
-  O(V+E) par relaxation sur l'ordre topologique, coûts négatifs admis
+  O((V+E) log V) (relaxation O(V+E) sur l'ordre topologique + tri de Kahn à
+  tas), coûts négatifs admis
   (Cormen ch. 24.5 ; networkx `dag_longest_path` ; JGraphT `DAGShortestPath`)
 - `dag_longest_path_weighted` : variante qui lit directement les poids stockés
   (`E: Into<f64>`), sans closure de coût
@@ -134,6 +149,8 @@ autres nœuds *vers* le nœud — défaut networkx pour les graphes orientés) :
 - Ré-arbitrage de l'issue #15 pour le chemin reader : les readers valident
   à l'import ; le derive `Deserialize` brut reste non validé pour
   compatibilité (note de sécurité sur `Graph`).
+- **Exports (writers)** : `to_node_link_json` et `to_graphml` (symétriques des
+  readers ci-dessus) et `to_dot` (v0.9.0, export Graphviz DOT).
 
 ## Classification de contraintes & dispatch auto (issue #7)
 
@@ -203,7 +220,8 @@ reste tolérant aux doublons, contrairement à ces conversions fail-closed.
 ## Énumération & transformations (module `model`)
 
 - `count_paths(from, to)` : nombre de chemins dirigés distincts, comptage
-  par programmation dynamique sur ordre topologique, O(V+E), saturant à
+  par programmation dynamique sur ordre topologique, O((V+E) log V) tri
+  topologique inclus (Kahn à tas), saturant à
   u64::MAX (les diamants empilés peuvent produire un nombre astronomique de
   chemins). `count_paths(a, a) = 1` (chemin de longueur 0) ; extrémités
   inconnues → 0. À préférer à `paths_between` (énumération potentiellement
@@ -298,7 +316,10 @@ Toutes ignorent la direction des arêtes (projection non orientée partagée,
 
 ## Génération aléatoire
 
-- `random_multitree` (Frieze & Pegden, arXiv:2110.08876), `random_dag`
+- `random_multitree` (Frieze & Pegden, arXiv:2110.08876), `random_dag` ;
+  variantes fail-closed `try_random_multitree` / `try_random_dag`
+  (`RandomGenError` sur paramètres invalides ou n hors de l'espace d'ids
+  au lieu de saturer silencieusement)
 
 ## Écosystème petgraph (feature `petgraph-compat`)
 

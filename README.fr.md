@@ -186,7 +186,9 @@ inclus). Ajouter `--json` pour une sortie exploitable par machine.
 d'inclusion de préfixes** sur `Graph<Multitree>` (payload personnalisé) —
 `cargo run --example cidr_lpm` démontre la plus longue correspondance de
 préfixe par descente d'arbre (O(profondeur)) vs scan linéaire naïf (O(n)),
-validée identique sur 20 000 requêtes aléatoires seedées, plus le préfixe
+vérifiée identique sur 20 000 requêtes aléatoires seedées au runtime
+(`check_correctness` imprime le compte de divergences) plus un test
+automatisé de 12 000 requêtes (`examples/demos/cidr.rs`), plus le préfixe
 commun couvrant le plus profond de deux hôtes via `lowest_common_ancestor`
 sur des routes hôtes `/32`. Speedup mesuré (release) : ~2x à 1 000 préfixes,
 ~10x à 10 000. `--dot arbre.dot` exporte l'arbre. Les préfixes se parsent
@@ -227,7 +229,7 @@ let lcas = g.lowest_common_ancestors(2, 3); // vec![1]
 
 Les changements cassants entre versions sont documentés version par version
 dans [CHANGELOG.fr.md](CHANGELOG.fr.md) — voir les entrées « Modifié
-(breaking) », qui incluent les notes de migration de 0.1.0 à 0.7.1.
+(breaking) », qui incluent les notes de migration de 0.1.0 à 0.17.0.
 
 ## Performance & CI
 
@@ -236,14 +238,16 @@ dans [CHANGELOG.fr.md](CHANGELOG.fr.md) — voir les entrées « Modifié
   ne retourne un graphe qu'après succès de `validate_global()` — un graphe
   invalide n'est jamais exposé. Cela reporte la validation stricte par lien
   (~35,8 µs/lien, mesure v0.7.1 : checks de reachabilité locaux, sans clone
-  par lien) à une seule passe globale. Sur un DAG dense n=1000, le builder est
+  par lien ; mesure courante documentée ~4,5 µs/lien, voir `src/constraints.rs`)
+  à une seule passe globale. Sur un DAG dense n=1000, le builder est
   indépendant de l'ordre (~15 ms), alors que le lien-par-lien checked oscille
   de 5,6 ms (ordre forward) à **856 ms** (ordre inverse) — voir
   [docs/benchmarks.fr.md](docs/benchmarks.fr.md) : privilégiez le builder pour
   les imports en masse, gardez `link()` incrémental pour les éditions
   ponctuelles ou en ordre forward.
 - Build+ops DAG n=1000 en wall (hyperfine, même entrée que petgraph/daggy) :
-  **665 ms → ~56 ms** entre v0.6.0 et v0.7.1 (petgraph 10,1 ms, daggy 10,3 ms).
+  **665 ms → 39–57 ms** entre v0.6.0 et v0.7.0 (petgraph 10,1 ms, daggy 10,3 ms
+  — historique wiki).
 - **Historique des benchmarks version par version** (évolution, pas classement)
   sur le wiki : https://github.com/Ciriol/mirt/wiki/Benchmarks
 - **Impact perfs des correctifs de l'audit de sécurité** (lots A+B) et mesures
