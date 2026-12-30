@@ -253,3 +253,160 @@ fn t3_hashes_invariant_under_id_renumbering_and_link_order() {
         );
     }
 }
+
+// ─── T4 : oracle d'énumération exhaustive (n ≤ 5) ──────────────────────────
+
+/// Paires d'arêtes avant `(u, v)` avec `u < v` (0-based), ordre
+/// lexicographique — l'énumération par masque parcourt tous les sous-ensembles.
+fn forward_pairs(n: usize) -> Vec<(usize, usize)> {
+    let mut pairs = Vec::new();
+    for u in 0..n {
+        for v in (u + 1)..n {
+            pairs.push((u, v));
+        }
+    }
+    pairs
+}
+
+/// Construit le multitarbre du sous-ensemble `mask` (tous les nœuds nommés
+/// « x » = pire cas pour le hash) ; retourne `None` si le sous-ensemble
+/// n'est pas un multitarbre valide. Double filtre, pour rester exact sous
+/// toutes les configurations de features :
+/// - features checked : `link` refuse tout lien créant un diamant (l'orientation
+///   avant i<j garantit l'acyclicité, donc un refus = diamant ; la validity
+///   est monotone — un diamant créé ne peut pas être retiré) ;
+/// - feature `unchecked` : `link` ne valide plus, le filtre est assuré par
+///   [`Graph::check_invariants`] (oracle de validité explicite de l'audit
+///   2026-12-29 : acyclicité, absence de diamants, chemin unique).
+fn try_multitree(n: usize, pairs: &[(usize, usize)], mask: u64) -> Option<Graph<Multitree>> {
+    let mut g: Graph<Multitree> = Graph::new();
+    for id in 1..=n {
+        g.add_node(Node::new(id as i64, "x"));
+    }
+    for (k, &(u, v)) in pairs.iter().enumerate() {
+        if mask & (1u64 << k) != 0 && g.link(u as i64 + 1, v as i64 + 1).is_err() {
+            return None;
+        }
+    }
+    if g.check_invariants().is_empty() {
+        Some(g)
+    } else {
+        None
+    }
+}
+
+/// Prochaine permutation lexicographique ; retourne `false` après la dernière.
+fn next_permutation(p: &mut [usize]) -> bool {
+    let n = p.len();
+    if n < 2 {
+        return false;
+    }
+    let mut i = n - 2;
+    while p[i] >= p[i + 1] {
+        if i == 0 {
+            return false;
+        }
+        i -= 1;
+    }
+    let mut j = n - 1;
+    while p[j] <= p[i] {
+        j -= 1;
+    }
+    p.swap(i, j);
+    p[i + 1..].reverse();
+    true
+}
+
+/// Représentant de classe d'isomorphisme : masque d'adjacence minimal sur
+/// toutes les permutations des nœuds (noms identiques → seules les arêtes
+/// comptent). Bit `u*n + v` = arête u→v (0-based) ; n ≤ 6 tient dans u64.
+fn iso_representative(n: usize, pairs: &[(usize, usize)], mask: u64) -> u64 {
+    let edges: Vec<(usize, usize)> = pairs
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| mask & (1u64 << k) != 0)
+        .map(|(_, &e)| e)
+        .collect();
+    let mut perm: Vec<usize> = (0..n).collect();
+    let mut best = u64::MAX;
+    loop {
+        let mut m = 0u64;
+        for &(u, v) in &edges {
+            m |= 1u64 << (perm[u] * n + perm[v]);
+        }
+        best = best.min(m);
+        if !next_permutation(&mut perm) {
+            break;
+        }
+    }
+    best
+}
+
+/// **Oracle le plus fort du chantier WL** : énumération exhaustive de tous
+/// les multitarbres à `n` nœuds étiquetés (arêtes avant i<j, noms identiques),
+/// groupés par classe d'isomorphisme (représentant = masque minimal sur toutes
+/// les permutations — calcul indépendant du code de hash). Vérifie :
+/// - **invariance intra-classe** : tous les membres d'une classe ont le même
+///   hash (sinon le hash dépend de l'étiquetage) ;
+/// - **adéquation inter-classes** : deux classes distinctes ont des hashes
+///   distincts — **0 collision**, pour `canonical_hash` **et**
+///   `canonical_hash_fast`.
+///
+/// Comptages épinglés contre l'audit 2026-12-29 : n=4 → 39 multitarbres /
+/// 15 classes ; n=5 → 326 / 52. Avec l'ancien raffinement « enfants-seul »
+/// ce test échouait (1 collision à n=4, 8 à n=5) ; le WL bidirectionnel
+/// donne 0 collision. Borne assumée : n ≤ 5 pour garder le test rapide en
+/// mode debug (n=6 = 3941 multitarbres / 215 classes, mesuré en probe) ;
+/// la limite théorique de WL-1 reste documentée par le canari T2 (n=8).
+#[test]
+fn t4_exhaustive_enumeration_oracle_zero_collision_up_to_n5() {
+    // (n, multitarbres valides attendus, classes d'iso attendues)
+    for &(n, expected_graphs, expected_classes) in
+        &[(4usize, 39usize, 15usize), (5usize, 326usize, 52usize)]
+    {
+        let pairs = forward_pairs(n);
+        let mut classes: HashMap<u64, (u64, u64)> = HashMap::new();
+        let mut total = 0usize;
+        for mask in 0..(1u64 << pairs.len()) {
+            let Some(g) = try_multitree(n, &pairs, mask) else {
+                continue;
+            };
+            total += 1;
+            let rep = iso_representative(n, &pairs, mask);
+            let entry = (g.canonical_hash(), g.canonical_hash_fast());
+            match classes.entry(rep) {
+                std::collections::hash_map::Entry::Occupied(e) => {
+                    assert_eq!(
+                        *e.get(),
+                        entry,
+                        "n={n} mask={mask:#x}: hash must be invariant within an iso class"
+                    );
+                }
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    e.insert(entry);
+                }
+            }
+        }
+        assert_eq!(
+            total, expected_graphs,
+            "n={n}: enumeration must reproduce the audit count"
+        );
+        assert_eq!(
+            classes.len(),
+            expected_classes,
+            "n={n}: iso class count must reproduce the audit count"
+        );
+        let full: HashSet<u64> = classes.values().map(|&(h, _)| h).collect();
+        let fast: HashSet<u64> = classes.values().map(|&(_, h)| h).collect();
+        assert_eq!(
+            full.len(),
+            classes.len(),
+            "n={n}: canonical_hash must distinguish all iso classes (0 collision)"
+        );
+        assert_eq!(
+            fast.len(),
+            classes.len(),
+            "n={n}: canonical_hash_fast must distinguish all iso classes (0 collision)"
+        );
+    }
+}
