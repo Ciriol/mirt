@@ -333,16 +333,15 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // Adjacency links, sorted to keep the error witness deterministic
         // (coherence already rejected self-loops, duplicate directed links
         // and weightless links).
-        let mut links: Vec<(Ix, Ix)> = self
-            .nodes()
-            .keys()
-            .flat_map(|&origin| {
-                self.children(origin)
-                    .iter()
-                    .map(move |&destination| (origin, destination))
-                    .collect::<Vec<_>>()
-            })
-            .collect();
+        // Chantier A3 (lot A3-1, arbitrage 2026-12-30 « cache local des
+        // slices ») : itérer les entrées `adj` directement — l'ordre est sans
+        // importance ici (`links` est trié juste après) — au lieu d'un get
+        // HashMap par nœud via `children()` plus une allocation `Vec` par
+        // nœud dans le `flat_map`.
+        let mut links: Vec<(Ix, Ix)> = Vec::new();
+        for (origin, a) in self.adj_entries() {
+            links.extend(a.children.iter().map(|&destination| (*origin, destination)));
+        }
         links.sort_unstable();
 
         // After normalization, only reciprocal directed pairs can still

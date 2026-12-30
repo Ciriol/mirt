@@ -148,6 +148,12 @@ pub(crate) fn validate_coherence<C: Constraints, N: NodeData<Ix>, E, Ix: IndexTy
     g: &Graph<C, N, E, Ix>,
 ) -> Result<(), ValidationError<Ix>> {
     let ids = g.all_ids(); // sorted: deterministic witnesses
+    // Chantier A3 (lot A3-1, arbitrage 2026-12-30 « cache local des slices ») :
+    // bind de la map d'adjacence une fois — les boucles ci-dessous font un
+    // seul get par nœud (entrée réutilisée pour children ET parents) au lieu
+    // de 3 (get payload + children + parents). L'itération reste sur `ids`
+    // triés : l'ordre des témoins d'erreur est contractuel (déterministe).
+    let adj = g.adj_entries();
 
     // Step 1 — node storage: key == payload id, adjacency references
     // existing nodes. Chantier A2 (note 126): the adjacency lists live in
@@ -160,12 +166,15 @@ pub(crate) fn validate_coherence<C: Constraints, N: NodeData<Ix>, E, Ix: IndexTy
                 id: n.id(),
             });
         }
-        for &c in g.children(id) {
+        // Invariant dense (A2) : clés adj == nœuds ; `else { continue }`
+        // garde le contrat never-panic sur graphe incohérent.
+        let Some(a) = adj.get(&id) else { continue };
+        for &c in &a.children {
             if !g.nodes().contains_key(&c) {
                 return Err(ValidationError::DanglingLink { from: id, to: c });
             }
         }
-        for &p in g.parents(id) {
+        for &p in &a.parents {
             if !g.nodes().contains_key(&p) {
                 // Witness in link direction (p -> id), consistent with
                 // DuplicateLink / AsymmetricLink — not { from: id, to: p }.
@@ -180,11 +189,11 @@ pub(crate) fn validate_coherence<C: Constraints, N: NodeData<Ix>, E, Ix: IndexTy
     let mut child_edges: HashSet<(Ix, Ix)> = HashSet::new();
     let mut parent_edges: HashSet<(Ix, Ix)> = HashSet::new();
     for &id in &ids {
-        if g.get(id).is_none() {
-            continue;
-        }
+        // A3-1 : l'entrée adj subsume le check défensif `g.get(id).is_none()`
+        // (clés adj == nœuds ; `ids` vient de all_ids()).
+        let Some(a) = adj.get(&id) else { continue };
         let mut seen: HashSet<Ix> = HashSet::new();
-        for &c in g.children(id) {
+        for &c in &a.children {
             if c == id {
                 return Err(ValidationError::SelfLoop(id));
             }
@@ -194,7 +203,7 @@ pub(crate) fn validate_coherence<C: Constraints, N: NodeData<Ix>, E, Ix: IndexTy
             child_edges.insert((id, c));
         }
         let mut seen_p: HashSet<Ix> = HashSet::new();
-        for &p in g.parents(id) {
+        for &p in &a.parents {
             if p == id {
                 return Err(ValidationError::SelfLoop(id));
             }
@@ -205,15 +214,13 @@ pub(crate) fn validate_coherence<C: Constraints, N: NodeData<Ix>, E, Ix: IndexTy
         }
     }
     for &id in &ids {
-        if g.get(id).is_none() {
-            continue;
-        }
-        for &c in g.children(id) {
+        let Some(a) = adj.get(&id) else { continue };
+        for &c in &a.children {
             if !parent_edges.contains(&(id, c)) {
                 return Err(ValidationError::AsymmetricLink { from: id, to: c });
             }
         }
-        for &p in g.parents(id) {
+        for &p in &a.parents {
             if !child_edges.contains(&(p, id)) {
                 return Err(ValidationError::AsymmetricLink { from: p, to: id });
             }

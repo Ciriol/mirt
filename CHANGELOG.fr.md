@@ -500,6 +500,23 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   `date::scale` (MR #136).
 
 ### Corrigé
+- *(perf)* **Chantier A3 lot 1 — les chemins de validation récupèrent le
+  coût d'indirection de l'adjacence A2** (note vault 126, arbitrage
+  mainteneur 2026-12-30 « cache local des slices », sans breaking) :
+  `check_invariants`, les closures `dfs3` mutualisées de
+  `find_cycle`/`find_diamond`, `validate_coherence` et la collecte de liens
+  de `try_undirected` lient/itèrent désormais les entrées de `Graph::adj`
+  directement (invariant dense : clés adj == ids de nœuds) au lieu de payer
+  un `HashMap::get` par nœud/visite via `children()`/`parents()`. Changement
+  interne uniquement — nouvel accesseur `pub(crate)` en lecture seule
+  `adj_entries()`, aucune modification d'API publique. Bench A/B vs master
+  (protocole du lot `a2-perf-avant`, warm-up 2 s / mesure 5 s / 20
+  échantillons) : `check_invariants (n=1000)` 2300 → 1757 µs (**−23,6 %**,
+  soit **−16 % vs la baseline pre-A2** — la dette A2 de +34,7 % est
+  récupérée et au-delà), `try_undirected validation` −6,9/−7,6/−8,2 %
+  (n=5000/100/1000), revenu à +2–3,5 % de la baseline pre-A2 (bande de
+  bruit). Contrôles neutres : `validate_new_link` +0,6 %,
+  `transitive_reduction` +1,9 % (non touché, scope du lot A3-2).
 - *(io)* **Durcissement fail-closed des lecteurs dans `src/io.rs` (rapport
   de revue review-io, 4 constats MAJEUR)** — plus aucune perte silencieuse
   de données sur entrée hostile :
