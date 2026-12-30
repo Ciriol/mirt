@@ -220,6 +220,28 @@ BFS until the next explicit `try_rebuild_closure()`. All other deltas
 shared-machine noise at this sample size — re-measure on a dedicated runner
 before drawing performance conclusions.
 
+### A/B note — A3-3 `update_payload` (2026-12-30, `agent/feat-a3-update-payload`)
+
+Intra-run comparison (Criterion, same session, two identical n=600 graphs
+built from the same seed with a freshly rebuilt closure each;
+`--warm-up-time 2 --measurement-time 5 --sample-size 20`, filter
+`payload_update`, bench group `payload_update` in `benches/bench.rs`).
+Each iteration edits one node's payload (rotating ids) then calls
+`validate_new_link` on a fixed valid pair — the workflow whose cost
+depends on whether the edit preserved the closure:
+
+| Bench (intra-run) | time (mean) |
+|---|---|
+| `get_mut` edit + `validate_new_link` (closure **invalidated** → dormant BFS path) | **385.65 µs** [365.46 – 411.99] |
+| `update_payload` edit + `validate_new_link` (closure **preserved** → O(1) lookups) | **42.38 µs** [41.01 – 43.50] |
+
+Reading: the closure-preserving API makes the edit-then-validate workflow
+**~9.1× faster (−89 %)**. Both sides ran back-to-back in the same session
+(intra-run protocol, no inter-session bias); outliers were present on both
+sides (shared machine) but the ~9× ratio is far above noise scale. This is
+the measured justification for deprecating `get_mut` in favour of
+`update_payload` (vault note 126, arbitrage #3).
+
 ## GraphBuilder baseline (phase 2, 2026-12-21)
 
 Benchmarks for the declarative `GraphBuilder` (branch `feat/graph-builder`):

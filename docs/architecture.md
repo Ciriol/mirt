@@ -113,12 +113,15 @@ Trois modules issus du plan d'intégration « Radiate » (PR #20–#23) :
   seulement après succès complet — P0 MR 2 ; opt-in, O(V·(V+E)) — voir
   [benchmarks](benchmarks.md)).
 - **Politique d'invalidation de la closure (P0 MR 2)** : `add_node`,
-  `get_mut` (même pour une mutation limitée au payload), `unlink`,
-  `remove_node` et `compact_ids` marquent la closure **périmée** sans la
-  reconstruire ; les requêtes basculent alors sur la reachabilité BFS à la
-  volée. Une closure fraîche ne peut donc jamais rester autoritaire sur un
-  graphe désynchronisé (défaut P0 de la revue : cycle accepté après bypass
-  `get_mut`). `get_mut` reste un accès low-level documenté (dette P1).
+  `get_mut`, `unlink`, `remove_node` et `compact_ids` marquent la closure
+  **périmée** sans la reconstruire ; les requêtes basculent alors sur la
+  reachabilité BFS à la volée. Une closure fraîche ne peut donc jamais
+  rester autoritaire sur un graphe désynchronisé (défaut P0 de la revue :
+  cycle accepté après bypass `get_mut`). Chantier A3-3 (note vault 126,
+  arbitrage #3) : `update_payload(id, f)` mute le payload **sans** invalider
+  la closure (structure inchangée) — c'est l'API recommandée pour une
+  mutation limitée au payload ; `get_mut` est déprécié (accès low-level
+  conservé, dette P1).
 - **`src/transaction.rs` — `Graph::transaction()`** : transaction atomique par
   **clone-on-write**. Les opérations (`add_node`, `link`, `link_weighted`,
   `unlink`, `remove_node`) sont validées une par une sur la copie de travail ;

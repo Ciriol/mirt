@@ -110,12 +110,15 @@ Three modules from the "Radiate" integration plan (PR #20–#23):
   `try_rebuild_closure` (**fail-closed**: graph validation first, closure
   marked fresh only after complete success — P0 MR 2; opt-in, O(V·(V+E)) —
   see [benchmarks](../benchmarks.md)).
-- **Closure invalidation policy (P0 MR 2)**: `add_node`, `get_mut` (even for a
-  payload-only mutation), `unlink`, `remove_node` and `compact_ids` mark the
-  closure **stale** without rebuilding it; queries then fall back to on-the-fly
-  BFS reachability. A fresh closure can therefore never remain authoritative
-  on a desynchronised graph (P0 review defect: cycle accepted after a `get_mut`
-  bypass). `get_mut` remains a documented low-level access (P1 debt).
+- **Closure invalidation policy (P0 MR 2)**: `add_node`, `get_mut`,
+  `unlink`, `remove_node` and `compact_ids` mark the closure **stale**
+  without rebuilding it; queries then fall back to on-the-fly BFS
+  reachability. A fresh closure can therefore never remain authoritative
+  on a desynchronised graph (P0 review defect: cycle accepted after a
+  `get_mut` bypass). Chantier A3-3 (vault note 126, arbitrage #3):
+  `update_payload(id, f)` mutates the payload **without** invalidating the
+  closure (structure unchanged) — the recommended API for payload-only
+  mutation; `get_mut` is deprecated (low-level access kept, P1 debt).
 - **`src/transaction.rs` — `Graph::transaction()`**: atomic transaction by
   **clone-on-write**. The operations (`add_node`, `link`, `link_weighted`,
   `unlink`, `remove_node`) are validated one by one on the working copy;
