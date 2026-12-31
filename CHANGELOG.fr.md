@@ -15,6 +15,16 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ### Corrigé
 
+- *(model)* **Fix MAJEUR — les ids de nœuds dupliqués du format wire serde
+  sont désormais refusés** (revue mainteneur 2026-12-31) : la désérialisation
+  dérivée de `HashMap` pour `GraphWire.nodes` gardait silencieusement le
+  dernier payload sur une clé JSON dupliquée, si bien que `try_add_node` ne
+  voyait jamais le doublon et que le contrat documenté « duplicate id refusé »
+  était violé pour `Deserialize` et `deserialize_validated`. Le
+  désérialiseur wire refuse désormais tout id dupliqué immédiatement
+  (`ValidationError::DuplicateId`) avant reconstruction ; le format wire est
+  inchangé. Tests de régression sur les deux API.
+
 ## [0.18.0] — 2026-12-31
 
 ### Ajouté

@@ -15,6 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- *(model)* **MAJOR fix — duplicate node ids in the serde wire format are
+  now refused** (2026-12-31 maintainer review): the derived `HashMap`
+  deserialization of `GraphWire.nodes` silently kept the last payload on a
+  duplicate JSON key, so `try_add_node` never saw the duplicate and the
+  documented « duplicate id refused » contract was violated for both
+  `Deserialize` and `deserialize_validated`. The wire deserializer now
+  refuses any duplicate id immediately (`ValidationError::DuplicateId`)
+  before reconstruction; the wire format is unchanged. Regression tests on
+  both APIs.
+
 ## [0.18.0] — 2026-12-31
 
 ### Added
