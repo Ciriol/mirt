@@ -68,6 +68,11 @@ autour de minuit (ex. v0.3.0, v0.6.0).
       closure fraîche, validation complète sinon et pour les contraintes
       externes. Nouveau bench intra-run : **192,79 µs → 21,458 µs, ~9,0×
       plus rapide (−88,9 %)**.
+      **Révision de l’API (Unreleased) :** `Graph::update_payload(id,
+      deep_clone, f)` exige désormais un callback de copie profonde
+      indépendante explicite et ne suppose plus que `N: Clone` est profond ;
+      cela remplace le contrat de clone implicite ci-dessus et constitue un
+      changement breaking pre-1.0.
 - [ ] Stabiliser l'API publique en vue de la v1.0
 - [ ] Audit de sécurité complet avant v1.0 — **lots A, B et C résolus**
       (v0.14.0 + PR #18) : 11 alertes corrigées dans les lots A+B ;

@@ -116,6 +116,13 @@ impl<Ix: IndexType> fmt::Display for Node<Ix> {
 /// Sharing mutable state between payloads so that updating one node changes
 /// another node's `id`, `is_date_node` or `label_hash` result is outside the
 /// `Graph` contract: incremental validation relies on this purity.
+///
+/// [`Graph::update_payload`] makes the related cloning requirement explicit:
+/// its `deep_clone` callback must return a candidate whose mutable state is
+/// independent of the source payload and every external owner. A derived or
+/// shallow `Clone` containing
+/// `Rc<RefCell<_>>`, `Rc<Cell<_>>` or `Arc<Mutex<_>>` does not satisfy that
+/// contract; the caller must provide a genuinely deep copy.
 pub trait NodeData<Ix: IndexType = i64> {
     /// Unique node identifier.
     fn id(&self) -> Ix;

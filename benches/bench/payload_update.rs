@@ -12,8 +12,9 @@ use mirt_core::random::random_multitree;
 /// `get_mut` invalide la closure incrémentale (conservative) : la
 /// `validate_new_link` qui suit retombe sur le chemin **dormant** (BFS
 /// on-the-fly, O(V+E) pour le cycle, une traversée par ancêtre pour le
-/// diamant). `update_payload` applique la mutation à un candidat validé puis
-/// **préserve** la closure : la même validation utilise les lookups O(1) des
+/// diamant). `update_payload` applique la mutation à un candidat produit par
+/// le callback `deep_clone` puis validé, et **préserve** la closure : la même
+/// validation utilise les lookups O(1) des
 /// maps `desc`/`anc`. Ce bench mesure le chemin rapide `Multitree` intégré sur
 /// closure fraîche ; les closures périmées et contraintes externes conservent
 /// `validate_global` complet et ne sont pas représentées ici.
@@ -75,7 +76,7 @@ pub fn bench_payload_update(c: &mut Criterion) {
                 let id = ids[i % n];
                 i += 1;
                 g_update
-                    .update_payload(id, |node| node.name = format!("n{id}"))
+                    .update_payload(id, Clone::clone, |node| node.name = format!("n{id}"))
                     .expect("node exists");
                 std::hint::black_box(g_update.validate_new_link(origin, dest))
             })

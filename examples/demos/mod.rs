@@ -54,9 +54,9 @@ pub fn genealogy() -> Graph {
     g.link(5, 6).unwrap();
     g.link(3, 7).unwrap();
     g.link(6, 7).unwrap();
-    g.update_payload(3, |n| n.completed = Some(1_700_000_000))
+    g.update_payload(3, Clone::clone, |n| n.completed = Some(1_700_000_000))
         .unwrap();
-    g.update_payload(7, |n| n.completed = Some(1_750_000_000))
+    g.update_payload(7, Clone::clone, |n| n.completed = Some(1_750_000_000))
         .unwrap();
     g
 }
@@ -90,7 +90,7 @@ pub fn tasks() -> Graph<DateRooted<mirt_core::Multitree>> {
     g.link(9, 10).unwrap();
     // completed subtasks propagate up (backprop)
     for id in [3, 4, 6, 7] {
-        g.update_payload(id, |n| n.completed = Some(1_780_000_000))
+        g.update_payload(id, Clone::clone, |n| n.completed = Some(1_780_000_000))
             .unwrap();
     }
     g

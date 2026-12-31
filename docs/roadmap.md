@@ -69,6 +69,10 @@ dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
       `PayloadUpdateError`; fresh built-in fast path, full validation for
       stale closures and external constraints. Updated intra-run benchmark:
       **192.79 µs → 21.458 µs, ~9.0× faster (−88.9 %)**.
+      **API revision (Unreleased):** `Graph::update_payload(id, deep_clone, f)`
+      now requires an explicit independent deep-copy callback and no longer
+      assumes that `N: Clone` is deep; this supersedes the implicit-clone
+      contract above and is a breaking pre-1.0 change.
 - [ ] Stabilize public API in preparation for v1.0
 - [ ] Full security audit before v1.0 — **lots A, B and C resolved**
       (v0.14.0 + PR #18): 11 alerts fixed in lots A+B; alert #4 (XML

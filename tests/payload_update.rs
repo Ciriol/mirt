@@ -15,7 +15,7 @@ fn identity_change_is_refused_and_rolls_back_all_fields() {
     g.add_node(Node::new(1, "before"));
     let before = g.clone();
 
-    let result = g.update_payload(1, |n| {
+    let result = g.update_payload(1, Clone::clone, |n| {
         n.set_id(99);
         n.name = "after".to_string();
     });
@@ -39,7 +39,7 @@ fn date_rooted_violation_is_refused_and_rolls_back() {
     g.try_rebuild_closure().unwrap();
     let before = g.clone();
 
-    let result = g.update_payload(2, |n| n.name = "2026-01-15".to_string());
+    let result = g.update_payload(2, Clone::clone, |n| n.name = "2026-01-15".to_string());
 
     assert_eq!(
         result,
@@ -113,7 +113,7 @@ fn external_global_constraint_is_enforced_atomically() {
     g.try_rebuild_closure().unwrap();
     let before = g.clone();
 
-    let result = g.update_payload(1, |n| n.flagged = true);
+    let result = g.update_payload(1, Clone::clone, |n| n.flagged = true);
 
     assert_eq!(
         result,
@@ -138,7 +138,7 @@ fn wrapped_external_constraint_is_not_bypassed_on_fresh_closure() {
     g.try_rebuild_closure().unwrap();
     let before = g.clone();
 
-    let result = g.update_payload(1, |n| n.flagged = true);
+    let result = g.update_payload(1, Clone::clone, |n| n.flagged = true);
 
     assert_eq!(
         result,
@@ -159,7 +159,7 @@ fn panic_during_update_leaves_graph_unchanged() {
     let before = g.clone();
 
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let _ = g.update_payload(1, |n| {
+        let _ = g.update_payload(1, Clone::clone, |n| {
             n.name = "partial".to_string();
             panic!("intentional test panic");
         });
@@ -174,11 +174,23 @@ fn unknown_id_does_not_run_closure() {
     let mut g: Graph<Dag> = Graph::new();
     g.add_node(Node::new(1, "before"));
     let before = g.clone();
+    let mut clone_called = false;
     let mut called = false;
 
-    let result = g.update_payload(99, |_| called = true);
+    let result = g.update_payload(
+        99,
+        |_| {
+            clone_called = true;
+            Node::new(0, "unused")
+        },
+        |_| called = true,
+    );
 
     assert_eq!(result, Err(PayloadUpdateError::NodeNotFound(99)));
+    assert!(
+        !clone_called,
+        "the deep clone must not run for an unknown id"
+    );
     assert!(!called, "the closure must not run for an unknown id");
     assert_eq!(g, before);
 }
@@ -191,7 +203,7 @@ fn valid_label_update_still_changes_wl_fingerprint() {
     g.link(1, 2).unwrap();
     let before = g.wl_fingerprint();
 
-    g.update_payload(1, |n| n.name = "z".to_string())
+    g.update_payload(1, Clone::clone, |n| n.name = "z".to_string())
         .expect("valid label update");
 
     assert_ne!(g.wl_fingerprint(), before);
@@ -206,7 +218,7 @@ fn root_may_become_a_date_node() {
     g.link(1, 2).unwrap();
     g.try_rebuild_closure().unwrap();
 
-    g.update_payload(1, |n| n.name = "2026-01-15".to_string())
+    g.update_payload(1, Clone::clone, |n| n.name = "2026-01-15".to_string())
         .expect("a root date node satisfies DateRooted");
 
     assert_eq!(g.get(1).unwrap().name, "2026-01-15");
@@ -224,7 +236,7 @@ fn nested_date_rooted_delegation_rejects_atomically() {
     g.try_rebuild_closure().unwrap();
     let before = g.clone();
 
-    let result = g.update_payload(2, |n| n.name = "2026-01-15".to_string());
+    let result = g.update_payload(2, Clone::clone, |n| n.name = "2026-01-15".to_string());
 
     assert_eq!(
         result,

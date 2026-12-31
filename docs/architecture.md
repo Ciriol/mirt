@@ -118,11 +118,14 @@ Trois modules issus du plan d'intégration « Radiate » (PR #20–#23) :
   reachabilité BFS à la volée. Une closure fraîche ne peut donc jamais
   rester autoritaire sur un graphe désynchronisé (défaut P0 de la revue :
   cycle accepté après bypass `get_mut`). Chantier A3-3 (note vault 126,
-  arbitrage #3, durci le 2026-12-31) : `update_payload(id, f)` applique `f`
-  à un **candidat cloné**, vérifie l’identité et les contraintes globales,
+  arbitrage #3, durci le 2026-12-31) : dans sa version actuelle,
+  `update_payload(id, deep_clone, f)` applique `f` à un **candidat produit par
+  `deep_clone`**. Ce callback doit renvoyer une copie indépendante : un
+  `Clone` superficiel (`Rc<RefCell<_>>`, `Arc<Mutex<_>>`, etc.) ne garantit pas
+  l’atomicité. La méthode vérifie l’identité et les contraintes globales,
   puis committe atomiquement sans invalider la closure. Tout refus renvoie
   `PayloadUpdateError` et restaure strictement nœuds, adjacence, poids et
-  closure. Les contraintes intégrées exploitent le certificat de validité
+  closure lorsque le callback respecte ce contrat. Les contraintes intégrées exploitent le certificat de validité
   d’une closure fraîche ; une closure périmée et les contraintes externes
   utilisent `validate_global` complet. `get_mut` reste déprécié (accès
   low-level conservé, dette P1).
