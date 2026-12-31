@@ -1,9 +1,10 @@
 //! Atomic, globally validated payload mutation.
 //!
-//! The update runs on a private candidate. The stored payload is swapped only
-//! for the duration of validation, and a drop guard restores the original on
-//! rejection or unwinding. Adjacency, weights and the incremental closure are
-//! never touched.
+//! The update runs on a private candidate produced by an explicit deep-clone
+//! callback. The stored payload is swapped only for the duration of validation,
+//! and a drop guard restores the original on rejection or unwinding. Adjacency,
+//! weights and the incremental closure are never touched. The callback must
+//! return an independent value; a shallow `Clone` is not sufficient.
 
 use super::{Graph, NodeData};
 use crate::constraints::{Constraints, GlobalConstraints};
@@ -18,7 +19,9 @@ pub enum PayloadUpdateError<Ix: IndexType = i64> {
     #[error("node not found: {0}")]
     NodeNotFound(Ix),
     /// The candidate violates the storage-key contract or a global constraint.
-    /// The original graph is left strictly unchanged.
+    /// The original graph-owned state is left strictly unchanged when the
+    /// `deep_clone` callback supplied to [`Graph::update_payload`] honors its
+    /// independence contract.
     #[error("invalid node payload: {0}")]
     InvalidPayload(#[from] ValidationError<Ix>),
 }
@@ -45,11 +48,24 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Drop for PayloadRollback
 impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Apply `update` to the payload of node `id` as an atomic transaction.
     ///
-    /// The closure runs on a private clone, so a panic or a rejected candidate
-    /// cannot partially modify the stored payload. The candidate must keep the
-    /// same [`NodeData::id`] as its storage key and the resulting graph must
-    /// pass [`Graph::validate_global`]. On any error, nodes, adjacency, weights
-    /// and the incremental closure are left strictly unchanged.
+    /// `deep_clone` is called once with the stored payload to create the
+    /// private candidate. It must return an independent value: no mutable state
+    /// may be shared with anything outside the returned candidate, including
+    /// the source payload, other graph payloads, or external owners. It must
+    /// not mutate the source or any external state. `Clone::clone` is suitable
+    /// only when the payload's `Clone` implementation has these properties; a
+    /// shallow clone of `Rc<RefCell<_>>`, `Rc<Cell<_>>` or `Arc<Mutex<_>>` does
+    /// not. This independence is a semantic precondition that Rust cannot check.
+    ///
+    /// The `update` closure runs on that candidate. When `deep_clone` honors
+    /// this contract, a panic or a rejected candidate cannot partially modify
+    /// the stored payload. The candidate must keep the same [`NodeData::id`] as
+    /// its storage key and the resulting graph must pass
+    /// [`GlobalConstraints::check_payload_update`]. That hook defaults to
+    /// [`Graph::validate_global`]; built-in constraints may instead use their
+    /// documented fresh-closure validity certificate. On any error, nodes,
+    /// adjacency, weights and the incremental closure are left strictly
+    /// unchanged under this contract.
     ///
     /// A successful update touches only the payload: the reachability closure
     /// stays authoritative, unlike with [`Graph::get_mut`].
@@ -60,35 +76,39 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     ///
     /// # Errors
     ///
-    /// Returns [`PayloadUpdateError::NodeNotFound`] without running `update`
-    /// for an unknown id, or [`PayloadUpdateError::InvalidPayload`] when the
-    /// candidate changes identity or violates structural/global validation.
+    /// Returns [`PayloadUpdateError::NodeNotFound`] without running `deep_clone`
+    /// or `update` for an unknown id, or [`PayloadUpdateError::InvalidPayload`]
+    /// when the candidate changes identity or violates structural/global
+    /// validation.
     ///
     /// # Panics
     ///
-    /// Panics from `update`, payload hooks or constraint implementations
-    /// propagate. The stored payload is not partially updated; if validation
+    /// Panics from `deep_clone`, `update`, payload hooks or constraint
+    /// implementations propagate. Provided `deep_clone` returns an independent
+    /// value, the stored payload is not partially updated; if validation
     /// unwinds after the temporary swap, the drop guard restores the original.
     ///
     /// # Complexity
     ///
-    /// The cost is cloning one `N`, running `update`, and validating the
-    /// candidate through [`GlobalConstraints::check_payload_update`]. External
-    /// constraints default to [`Graph::validate_global`]. Built-in constraints
-    /// use their fresh-closure validity certificate, or full validation when
-    /// the closure is stale. The closure itself is preserved and not rebuilt.
+    /// The cost is calling `deep_clone` once, running `update`, and validating
+    /// the candidate through [`GlobalConstraints::check_payload_update`].
+    /// External constraints default to [`Graph::validate_global`]. Built-in
+    /// constraints use their fresh-closure validity certificate, or full
+    /// validation when the closure is stale. The closure itself is preserved
+    /// and not rebuilt.
     pub fn update_payload(
         &mut self,
         id: Ix,
+        deep_clone: impl FnOnce(&N) -> N,
         update: impl FnOnce(&mut N),
     ) -> Result<(), PayloadUpdateError<Ix>>
     where
-        N: Clone,
         C: GlobalConstraints,
     {
-        let Some(mut candidate) = self.nodes.get(&id).cloned() else {
+        let Some(original) = self.nodes.get(&id) else {
             return Err(PayloadUpdateError::NodeNotFound(id));
         };
+        let mut candidate = deep_clone(original);
         update(&mut candidate);
 
         if candidate.id() != id {
@@ -151,7 +171,7 @@ mod tests {
         }
         let before = g.clone();
 
-        let result = g.update_payload(2, |n| {
+        let result = g.update_payload(2, Clone::clone, |n| {
             n.set_id(99);
             n.name = "changed".to_string();
         });
@@ -183,7 +203,7 @@ mod tests {
         let desc = g.desc.clone();
         let anc = g.anc.clone();
 
-        g.update_payload(2, |n| n.name = "changed".to_string())
+        g.update_payload(2, Clone::clone, |n| n.name = "changed".to_string())
             .unwrap();
 
         assert_eq!(g.desc, desc);
@@ -196,7 +216,7 @@ mod tests {
         let mut g = chain();
         assert!(!g.closure_fresh());
 
-        let result = g.update_payload(2, |n| n.name = "changed".to_string());
+        let result = g.update_payload(2, Clone::clone, |n| n.name = "changed".to_string());
 
         assert_eq!(result, Ok(()));
         assert_eq!(g.get(2).unwrap().name, "changed");
@@ -213,7 +233,7 @@ mod tests {
         g.adj_mut_raw(2).unwrap().parents.push(1);
         let before = g.clone();
 
-        let result = g.update_payload(1, |n| n.name = "after".to_string());
+        let result = g.update_payload(1, Clone::clone, |n| n.name = "after".to_string());
 
         assert_eq!(
             result,
@@ -252,7 +272,7 @@ mod tests {
         let before = g.clone();
 
         let result = catch_unwind(AssertUnwindSafe(|| {
-            let _ = g.update_payload(1, |n| n.name = "after".to_string());
+            let _ = g.update_payload(1, Clone::clone, |n| n.name = "after".to_string());
         }));
 
         assert!(result.is_err());

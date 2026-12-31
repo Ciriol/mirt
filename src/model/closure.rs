@@ -673,7 +673,7 @@ mod closure_characterization_tests {
         g.try_rebuild_closure().unwrap();
         assert!(g.closure_fresh());
 
-        g.update_payload(2, |n| n.name = "renamed".to_string())
+        g.update_payload(2, Clone::clone, |n| n.name = "renamed".to_string())
             .expect("nœud 2 présent");
         assert_eq!(g.get(2).unwrap().name, "renamed");
         // Structure inchangée → la closure reste authoritative (contrast
@@ -691,7 +691,7 @@ mod closure_characterization_tests {
         let mut g: Graph = Graph::new();
         g.add_node(Node::new(1, "n1"));
         assert_eq!(
-            g.update_payload(99, |n| n.name = "x".to_string()),
+            g.update_payload(99, Clone::clone, |n| n.name = "x".to_string()),
             Err(PayloadUpdateError::NodeNotFound(99))
         );
         assert_eq!(g.get(1).unwrap().name, "n1", "rien n'a changé");
@@ -707,7 +707,7 @@ mod closure_characterization_tests {
         g.link(1, 2).unwrap();
         g.try_rebuild_closure().unwrap();
         let before = g.wl_fingerprint();
-        g.update_payload(1, |n| n.name = "z".to_string())
+        g.update_payload(1, Clone::clone, |n| n.name = "z".to_string())
             .expect("nœud 1 présent");
         assert_ne!(
             g.wl_fingerprint(),

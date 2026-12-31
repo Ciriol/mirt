@@ -75,8 +75,9 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   pondérés et budgetées), `canonical_hash`, empreintes WL (`wl_fingerprint` /
   `wl_fingerprint_fast`), génération aléatoire fail-closed
   (`try_random_multitree`), fermeture transitive incrémentale
-  (`try_rebuild_closure`), mutation du payload atomique, validée globalement
-  et préservant la fermeture (`Graph::update_payload`, chantier A3-3)
+  (`try_rebuild_closure`), mutation du payload atomique et validée globalement
+  avec un callback de copie profonde indépendant explicite, préservant la
+  fermeture (`Graph::update_payload`, chantier A3-3)
 - **Helpers de domaine** : `status`/`backprop`, `sort_children`, module `date`
   derrière la feature optionnelle `dates`, combinateur `DateRooted<C>` (la
   règle grit-rs « les nœuds de date restent des racines », optionnelle)

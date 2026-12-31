@@ -70,7 +70,8 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   `wl_fingerprint_fast`), fail-closed random generation
   (`try_random_multitree`), incremental transitive closure
   (`try_rebuild_closure`), atomic and globally validated payload mutation
-  preserving the closure (`Graph::update_payload`, chantier A3-3)
+  with an explicit independent deep-clone callback, preserving the closure
+  (`Graph::update_payload`, chantier A3-3)
 - **Domain helpers**: `status`/`backprop`, `sort_children`, `date` module behind
   the opt-in `dates` feature, `DateRooted<C>` combinator (the grit-rs
   "date nodes stay rooted" rule, opt-in)

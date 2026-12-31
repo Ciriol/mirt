@@ -116,10 +116,14 @@ Three modules from the "Radiate" integration plan (PR #20–#23):
   reachability. A fresh closure can therefore never remain authoritative
   on a desynchronised graph (P0 review defect: cycle accepted after a
   `get_mut` bypass). Chantier A3-3 (vault note 126, arbitrage #3, hardened
-  2026-12-31): `update_payload(id, f)` applies `f` to a **cloned candidate**,
-  checks identity and global constraints, then commits atomically without
+  2026-12-31): in its current form, `update_payload(id, deep_clone, f)`
+  applies `f` to a **candidate produced by `deep_clone`**. This callback must
+  return an independent copy: a shallow `Clone` (`Rc<RefCell<_>>`,
+  `Arc<Mutex<_>>`, etc.) does not guarantee atomicity. The method checks
+  identity and global constraints, then commits atomically without
   invalidating the closure. Every rejection returns `PayloadUpdateError` and
-  strictly restores nodes, adjacency, weights and closure. Built-in
+  strictly restores nodes, adjacency, weights and closure when the callback
+  honors this contract. Built-in
   constraints use the fresh-closure validity certificate; stale closures and
   external constraints use full `validate_global`. `get_mut` remains
   deprecated (low-level access kept, P1 debt).

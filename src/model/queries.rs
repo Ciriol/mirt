@@ -56,7 +56,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// edit the payload. Use the validated operations ([`Graph::link`],
     /// [`Graph::unlink`], [`Graph::try_add_node`]) for structure, and the
     /// dedicated atomic, globally validated payload-mutation API (chantier
-    /// A3, `update_payload`) when `N: Clone` and `C: GlobalConstraints`.
+    /// A3, `update_payload`) with an explicit independent `deep_clone` callback
+    /// and `C: GlobalConstraints`.
     ///
     /// **Deprecated low-level access** (A3-3, arbitrage note 126 #4):
     /// **the incremental closure is still invalidated conservatively before
@@ -64,12 +65,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// payload-only: the flag can no longer be trusted, and queries fall back
     /// to on-the-fly reachability until an explicit
     /// [`Graph::try_rebuild_closure`]. Use [`Graph::update_payload`] for
-    /// atomic, validated edits when `N: Clone` and `C: GlobalConstraints`;
-    /// this method remains the low-level fallback for other payload/constraint
-    /// types and conservatively invalidates the closure.
+    /// atomic, validated edits with an explicit independent `deep_clone`
+    /// callback and `C: GlobalConstraints`; this method remains the low-level
+    /// fallback for other payload/constraint types and conservatively
+    /// invalidates the closure.
     #[deprecated(
         since = "0.18.0",
-        note = "use `Graph::update_payload` when `N: Clone` and `C: GlobalConstraints` — it atomically validates edits and preserves the closure; `get_mut` remains the low-level fallback for other types and invalidates the closure"
+        note = "use `Graph::update_payload` with an explicit independent `deep_clone` callback and `C: GlobalConstraints` — it atomically validates edits and preserves the closure; `get_mut` remains the low-level fallback for other types and invalidates the closure"
     )]
     pub fn get_mut(&mut self, id: Ix) -> Option<&mut N> {
         // Conservative invalidation (plan P0 MR 2): the caller may mutate

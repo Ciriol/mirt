@@ -12,6 +12,20 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ### Ajouté
 
 ### Modifié
+- *(model)* **BREAKING (pre-1.0) :** `Graph::update_payload` prend désormais
+  la signature `update_payload(id, deep_clone, update)` et n’exige plus
+  `N: Clone`. Le callback `deep_clone` fourni par l’appelant doit renvoyer un
+  candidat indépendant ; un `Clone` superficiel de payloads contenant
+  `Rc<RefCell<_>>`, `Rc<Cell<_>>` ou `Arc<Mutex<_>>` ne satisfait pas le
+  contrat d’atomicité. Les appelants dont l’implémentation de `Clone` est
+  réellement profonde peuvent passer `Clone::clone`. Passer un callback
+  superficiel reste une violation du contrat ; l’indépendance n’est pas
+  vérifiable par le système de types. Cette évolution rend explicite la
+  précondition de copie profonde au lieu de la déduire de `N: Clone`, et
+  remplace le contrat décrit dans `[0.18.0]`. Les tests de
+  régression couvrent les rejets d’identité et de validation, les paniques
+  pendant la mise à jour et la validation, les ids inconnus et les payloads
+  non `Clone`.
 
 ### Corrigé
 

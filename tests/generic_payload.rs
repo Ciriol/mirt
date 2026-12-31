@@ -95,7 +95,7 @@ fn payload_node_wrapper_end_to_end() {
     // payload access: accessor, Deref/DerefMut, payload_mut
     assert_eq!(g.get(2).unwrap().payload(), &("a".to_string(), 1));
     assert_eq!(g.get(2).unwrap().1, 1); // field access through `Deref`
-    g.update_payload(2, |n| {
+    g.update_payload(2, Clone::clone, |n| {
         n.payload_mut().1 = 9;
         n.0.push('+'); // method call through `DerefMut`
     })
