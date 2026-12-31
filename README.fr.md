@@ -71,10 +71,12 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   `try_undirected_compacted`), conversions et projections possédées avec
   `IdMap`
 - **Validation, hashs & génération** : `validate_global` / `check_invariants`,
-  empreintes WL (`canonical_hash` / `canonical_hash_fast`), génération
-  aléatoire fail-closed (`try_random_multitree`), fermeture transitive
-  incrémentale (`try_rebuild_closure`), mutation du payload atomique, validée
-  globalement et préservant la fermeture (`Graph::update_payload`, chantier A3-3)
+  formes canoniques exactes (`CanonicalForm` / `canonical_form`, graphes non
+  pondérés et budgetées), `canonical_hash`, empreintes WL (`wl_fingerprint` /
+  `wl_fingerprint_fast`), génération aléatoire fail-closed
+  (`try_random_multitree`), fermeture transitive incrémentale
+  (`try_rebuild_closure`), mutation du payload atomique, validée globalement
+  et préservant la fermeture (`Graph::update_payload`, chantier A3-3)
 - **Helpers de domaine** : `status`/`backprop`, `sort_children`, module `date`
   derrière la feature optionnelle `dates`, combinateur `DateRooted<C>` (la
   règle grit-rs « les nœuds de date restent des racines », optionnelle)
@@ -82,11 +84,15 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   commentaire de doc ; bibliographie complète et vérifiée (liens) dans
   [docs/references.md](docs/references.md)
 
-**Contrat des hash :** `canonical_hash` et `canonical_hash_fast` sont des
-empreintes WL pour diagnostic dans une même implémentation et toolchain, pas
-des formes canoniques ni des preuves d'isomorphisme. Des empreintes égales ne
-prouvent pas l'isomorphisme ; ce ne sont pas des identifiants
-cryptographiques ou persistants garantis entre toolchains ou versions.
+**Contrat des hash :** `canonical_form` retourne une forme exacte pour un graphe
+orienté non pondéré coloré par `NodeData::label_hash` ; comparer les formes
+pour l'égalité exacte de cette représentation. `canonical_hash` retourne un
+`Result<u64>` et peut toujours collisionner ou varier entre toolchains.
+`wl_fingerprint*` sont des diagnostics WL plus rapides, pas des formes
+canoniques ni des preuves d'isomorphisme. Les labels hashés peuvent collisionner,
+la canonisation a une complexité exponentielle dans le pire cas avec un budget
+de travail et un plafond de 2048 nœuds, et aucune de ces valeurs n'est un
+identifiant cryptographique ou persistant garanti entre toolchains.
 
 Catalogue API complet : [https://docs.rs/mirt-core](https://docs.rs/mirt-core).
 
@@ -286,7 +292,7 @@ Quand choisir l'un ou l'autre :
 | Invariants structurels | appliqués **à l'insertion** (`link()` renvoie `Err` sur cycle/diamant/…) | aucun — graphe libre, invariants vérifiés à la demande par les algorithmes |
 | Jeux de contraintes | modulaires : `Multitree` (strict), `Dag`, combinateurs comme `DateRooted<C>` | — (un seul type de graphe) |
 | Payload de nœud | générique `N: NodeData` (wrapper intégré `PayloadNode<T>` ou struct perso) | `N` générique aussi |
-| Algorithmes intégrés | LCA / LCA pluriel, dominateurs, Dijkstra/A*, hashs canoniques, meld, génération aléatoire, diff/duplication de sous-arbres | catalogue d'algorithmes plus vaste (flot max, couplages, SCC, …) |
+| Algorithmes intégrés | LCA / LCA pluriel, dominateurs, Dijkstra/A*, formes canoniques et empreintes WL, meld, génération aléatoire, diff/duplication de sous-arbres | catalogue d'algorithmes plus vaste (flot max, couplages, SCC, …) |
 | Pont écosystème | `petgraph-compat` : traits `visit` supportés + conversions/projections possédées avec `IdMap` | natif, mature |
 | Usage typique | structures hiérarchiques à contraintes fortes, arbres temporels (généalogie, phylogénie, chronologies) | graphes d'usage général |
 

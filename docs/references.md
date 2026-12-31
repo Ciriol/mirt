@@ -38,7 +38,11 @@ constraint combinator (domain rules stay out of the default `Multitree`/`Dag`);
   O(1) variant) — `is_ancestor`
 - Afshar, H. & Goodrich, M. T. arXiv:2208.04216. *Exact Learning of Multitrees
   and Almost-Trees Using Path Queries*. https://arxiv.org/abs/2208.04216 —
-  `paths_between`, `canonical_hash`
+  `paths_between`
+- McKay, B. D. & Piperno, A. (2014). *Practical Graph Isomorphism, II*.
+  Journal of Symbolic Computation 60, 94–112.
+  https://doi.org/10.1016/j.jsc.2013.09.003 — individualization-refinement
+  and canonical labeling background for `canonical_form` / `CanonicalForm`
 - Lindeberg et al. (2025). *Inferring DAGs and Phylogenetic Networks from Least
   Common Ancestors*. arXiv:2511.07965. https://arxiv.org/abs/2511.07965 —
   `lowest_common_ancestors` (plural) in general DAGs; strict/general

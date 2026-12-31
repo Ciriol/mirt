@@ -3,7 +3,7 @@
 //!
 //! Phase 0 record: written against the UNFIXED code (master `9d3afc8`),
 //! **3/6 probes failed** under `--features dates` (1/4 under default
-//! features): seeds 2/3 collided to the same `canonical_hash` (the
+//! features): seeds 2/3 collided to the same `wl_fingerprint` (the
 //! `seed | 1` remapping), `i64::MIN` silently mapped to « now » in
 //! `ts_to_local`, and was formatted as a current-date string by
 //! `format_ts_local`. The date probes are now migrated to the fail-closed
@@ -38,8 +38,8 @@ fn even_odd_seed_pairs_must_not_collide() {
         let ga = random_dag::<i64>(64, 0.5, a);
         let gb = random_dag::<i64>(64, 0.5, b);
         assert_ne!(
-            ga.canonical_hash(),
-            gb.canonical_hash(),
+            ga.wl_fingerprint(),
+            gb.wl_fingerprint(),
             "seeds {a} and {b} collided (seed | 1 remapping)"
         );
     }
@@ -49,7 +49,7 @@ fn even_odd_seed_pairs_must_not_collide() {
 fn same_seed_reproduces_the_same_dag() {
     let a = random_dag::<i64>(64, 0.5, 42);
     let b = random_dag::<i64>(64, 0.5, 42);
-    assert_eq!(a.canonical_hash(), b.canonical_hash());
+    assert_eq!(a.wl_fingerprint(), b.wl_fingerprint());
 }
 
 /// Documented contract: `0` is aliased to `1` (xorshift fixed point at 0).
@@ -57,7 +57,7 @@ fn same_seed_reproduces_the_same_dag() {
 fn zero_seed_is_aliased_to_one_by_contract() {
     let zero = random_dag::<i64>(64, 0.5, 0);
     let one = random_dag::<i64>(64, 0.5, 1);
-    assert_eq!(zero.canonical_hash(), one.canonical_hash());
+    assert_eq!(zero.wl_fingerprint(), one.wl_fingerprint());
 }
 
 #[test]

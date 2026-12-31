@@ -8,9 +8,9 @@ use mirt_core::random::random_multitree;
 
 pub fn bench_structure(c: &mut Criterion) {
     let g = random_multitree::<i64>(1000, 0.02, 7);
-    c.bench_function("canonical_hash (n=1000)", |b| b.iter(|| g.canonical_hash()));
-    c.bench_function("canonical_hash_fast (n=1000)", |b| {
-        b.iter(|| g.canonical_hash_fast())
+    c.bench_function("wl_fingerprint (n=1000)", |b| b.iter(|| g.wl_fingerprint()));
+    c.bench_function("wl_fingerprint_fast (n=1000)", |b| {
+        b.iter(|| g.wl_fingerprint_fast())
     });
     c.bench_function("dfs_sequence_hash (n=1000)", |b| {
         b.iter(|| g.dfs_sequence_hash())

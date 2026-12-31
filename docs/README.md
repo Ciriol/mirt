@@ -58,12 +58,20 @@ différentiels contre des références `Undirected` natives ;
 `Graph::try_undirected_compacted()` en est le pendant pour ids stables à
 trous (copie compactée + maps d'ids bidirectionnelles).
 
+Le chantier **canonisation** (Unreleased, BREAKING) ajoute `CanonicalForm` et
+`canonical_form` pour les graphes orientés non pondérés, avec individualisation-
+raffinement, budget de travail et plafond de nœuds. Les anciens calculs WL sont renommés
+`wl_fingerprint` / `wl_fingerprint_fast` ; `canonical_hash_fast` est supprimé.
+`canonical_hash` hashe la forme exacte mais reste un `u64` susceptible de
+collisionner : comparer `CanonicalForm` pour l'égalité exacte de la
+représentation colorée par `label_hash`.
+
 ## Sommaire
 
 - [Guide de démarrage](guide-demarrage.md) — installation, premier multitree, contraintes
 - [Identité visuelle](branding.md) — logo, palette, emblème Gorgone et règles d’utilisation
 - [Architecture et contraintes](architecture.md) — `Graph<C, N, E>`, `Multitree` vs `Dag` vs `DateRooted`, `UniquePath`
-- [Catalogue des algorithmes](algorithmes.md) — requêtes, LCA, dominateurs, plus courts chemins, hashs canoniques
+- [Catalogue des algorithmes](algorithmes.md) — requêtes, LCA, dominateurs, plus courts chemins, formes canoniques et empreintes WL
 - [petgraph-compat](petgraph-compat.fr.md) — algorithmes orientés vérifiés sur `&Graph` et algorithmes non orientés via la vue fail-closed `try_undirected()` (aussi [EN](petgraph-compat.md))
 - Conversions possédées et projections avec `IdMap` — [catalogue des algorithmes](algorithmes.md) et [guide petgraph-compat](petgraph-compat.fr.md)
 - [Exemples](exemples.md) — arbre généalogique, payload personnalisé, poids, petgraph-compat, CIDR, OneMax

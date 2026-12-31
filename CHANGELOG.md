@@ -25,7 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   closure strictly unchanged; an unknown id returns
   `PayloadUpdateError::NodeNotFound` without running the closure. Successful
   edits preserve the closure, and `label_hash` changes still affect
-  `canonical_hash`. `NodeData` hooks are now explicitly documented as
+  `wl_fingerprint` (labels are part of the colored representation, so also
+  the exact `canonical_form`). `NodeData` hooks are now explicitly documented as
   deterministic and free of shared payload side effects. The new
   `GlobalConstraints::check_payload_update` hook
   defaults to full `validate_global` for external constraints; built-ins use
@@ -186,6 +187,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   change; 10 unit tests.
 
 ### Changed
+- *(model)* **BREAKING (pre-1.0): complete canonical forms and explicit WL
+  APIs** — `canonical_hash_fast` is removed. The previous WL implementations
+  are now `wl_fingerprint` and `wl_fingerprint_fast`, explicitly non-canonical
+  fingerprints. New `canonical_form` / `canonical_form_with_limit` return
+  `Result<CanonicalForm, CanonicalError>` for unweighted (`E = ()`)
+  label-hash-colored directed graphs using individualization-refinement.
+  `canonical_hash` / `canonical_hash_with_limit` return `Result<u64, _>` over
+  that form; compare forms for exact representation equality because `u64`
+  and label hashes can collide and values are not stable across toolchains.
+  The default work budget (100M units counting search states, refinement
+  signature entries, transposition comparisons and form cells — not just
+  states) plus a 2048-node cap (`MAX_CANONICAL_NODES`, rejected before any
+  dense allocation) handle exponential worst cases and memory exhaustion
+  without a silent WL fallback. Weakly connected components are canonized
+  independently and their forms sorted; the smallest non-singleton color
+  cell is individualized first — both decisions are isomorphism-invariant.
+  `CanonicalError::StateLimitExceeded` is renamed `WorkLimitExceeded` and
+  `DEFAULT_CANONICAL_STATE_LIMIT` becomes `DEFAULT_CANONICAL_WORK_LIMIT`. Callers, tests and benchmarks are migrated; C8 vs 2×C4
+  is distinguished by `CanonicalForm`, while the WL canary remains. This
+  supersedes the earlier Unreleased `canonical_hash*` entries below; public
+  signatures and hash values break intentionally.
 - *(model)* `Graph::get_mut` is now `#[deprecated]` (non-breaking): use
   `Graph::update_payload`, which preserves the incremental closure.
   `get_mut` keeps its conservative invalidation (`closure_valid = false`)
@@ -981,15 +1003,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on seeded random DAGs.
 
 ### Documentation
-- *(docs)* **Clarified the WL fingerprint contract**: `canonical_hash` and
-  `canonical_hash_fast` are not canonical forms or isomorphism proofs; equal
-  fingerprints do not imply isomorphism, including the documented alternating
-  C8 vs 2×C4 collision. They are not cryptographic identifiers or persistent
-  identifiers guaranteed across toolchains/releases. Corrected the fast-path
-  description to exactly 2 bidirectional WL rounds, aligned the rustdoc and
-  README EN/FR, and removed the implication that these fingerprints can serve
-  as Merkle/CAS content identifiers in `docs/domaines.md` and
-  `docs/domaines.fr.md`. No algorithm or public signature change.
+- *(docs)* **Clarified the WL fingerprint contract** (PR #172, names
+  updated by this PR): `wl_fingerprint` and `wl_fingerprint_fast` are not
+  canonical forms or isomorphism proofs; equal fingerprints do not imply
+  isomorphism, including the documented alternating C8 vs 2×C4 collision.
+  They are not cryptographic identifiers or persistent identifiers
+  guaranteed across toolchains/releases. Corrected the fast-path description
+  to exactly 2 bidirectional WL rounds, aligned the rustdoc and README EN/FR,
+  and removed the implication that these fingerprints can serve as Merkle/CAS
+  content identifiers in `docs/domaines.md` and `docs/domaines.fr.md`. No
+  algorithm change; the public renames are covered by the Breaking entry above.
 - *(docs)* **Claims-verification pass fixes** (2026-12-30 audit of documented
   claims vs code, `origin/master` `6234e5e`): migrated `docs/architecture.md`
   / `docs/en/architecture.md` / quickstarts to the post-chantier-A2 `NodeData`

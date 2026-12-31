@@ -245,7 +245,7 @@ where
 ///
 /// Round-trips preserve graph structure, ids and weights, but do not promise
 /// to preserve the insertion order of the adjacency lists. Compare sorted
-/// adjacency or canonical hashes rather than graph equality.
+/// adjacency or WL fingerprints rather than graph equality.
 ///
 /// The output petgraph graph is a snapshot: subsequent mutations of the mirt
 /// graph do not update it. Treat petgraph edges as the source of truth when

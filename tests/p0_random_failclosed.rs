@@ -185,8 +185,8 @@ fn probe_f6f_valid_params_preserved() {
     let a = random_multitree::<i64>(30, 0.15, 42);
     let b = random_multitree::<i64>(30, 0.15, 42);
     assert_eq!(
-        a.canonical_hash(),
-        b.canonical_hash(),
+        a.wl_fingerprint(),
+        b.wl_fingerprint(),
         "PROBE F6f: déterminisme de random_multitree cassé"
     );
     assert_eq!(a.all_ids().len(), 30, "PROBE F6f: nombre de nœuds modifié");
@@ -194,8 +194,8 @@ fn probe_f6f_valid_params_preserved() {
     let d = random_dag::<i64>(30, 0.15, 42);
     let d2 = random_dag::<i64>(30, 0.15, 42);
     assert_eq!(
-        d.canonical_hash(),
-        d2.canonical_hash(),
+        d.wl_fingerprint(),
+        d2.wl_fingerprint(),
         "PROBE F6f: déterminisme de random_dag cassé"
     );
     assert!(
@@ -289,19 +289,19 @@ fn probe_try_variants_refuse_invalid_probabilities() {
 }
 
 /// Préservation : try_* et wrappers infaillibles produisent le même graphe
-/// sur paramètres valides (même seed → même canonical_hash, boucle de
+/// sur paramètres valides (même seed → même wl_fingerprint, boucle de
 /// raffinement bornée donc sûre même sous `unchecked`), et n=0 donne un
 /// graphe vide valide.
 #[test]
 fn probe_try_variants_match_wrappers_on_valid_params() {
     let t = try_random_multitree::<i64>(30, 0.15, 42).unwrap();
     let w = random_multitree::<i64>(30, 0.15, 42);
-    assert_eq!(t.canonical_hash(), w.canonical_hash());
+    assert_eq!(t.wl_fingerprint(), w.wl_fingerprint());
     assert_eq!(t.all_ids().len(), 30);
 
     let td = try_random_dag::<i64>(30, 0.15, 42).unwrap();
     let wd = random_dag::<i64>(30, 0.15, 42);
-    assert_eq!(td.canonical_hash(), wd.canonical_hash());
+    assert_eq!(td.wl_fingerprint(), wd.wl_fingerprint());
 
     let empty = try_random_multitree::<i64>(0, 0.5, 42).unwrap();
     assert!(empty.all_ids().is_empty());

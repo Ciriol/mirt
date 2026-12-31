@@ -15,6 +15,12 @@ Cette page documente l'**impact performance des correctifs de l'audit de
 sécurité** (lots A + B, livrés en v0.14.0) et le **follow-up d'optimisation**
 (PR #16, mergée le 2026-12-21).
 
+> **Note d'API (Unreleased)** : les tableaux historiques utilisent les anciens
+> noms `canonical_hash*` ; leurs équivalents WL actuels sont
+> `wl_fingerprint*`. La nouvelle canonisation budgetée `canonical_form` /
+> `canonical_hash` n'est pas couverte par ces mesures WL et a une complexité
+> exponentielle dans le pire cas.
+
 ## Méthode
 
 - Baseline Criterion sauvegardée sur le tag **v0.13.0**

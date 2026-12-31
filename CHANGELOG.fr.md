@@ -26,7 +26,8 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
   poids et closure incrémentale strictement inchangés ; un id inconnu renvoie
   `PayloadUpdateError::NodeNotFound` sans exécuter la closure. Les éditions
   acceptées préservent la closure et `label_hash` continue d’affecter
-  `canonical_hash`. Les hooks `NodeData` sont désormais explicitement documentés
+  `wl_fingerprint` (les labels font partie de la représentation colorée, donc
+  aussi la `canonical_form` exacte). Les hooks `NodeData` sont désormais explicitement documentés
   comme déterministes et sans effet de bord partagé entre payloads. Le nouveau
   hook `GlobalConstraints::check_payload_update`
   utilise par défaut `validate_global` complet pour les contraintes externes ;
@@ -200,6 +201,31 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   10 tests unitaires.
 
 ### Modifié
+- *(model)* **BREAKING (pre-1.0) : formes canoniques complètes et APIs WL
+  explicites** — `canonical_hash_fast` est supprimé. Les anciens calculs WL
+  sont renommés `wl_fingerprint` et `wl_fingerprint_fast`, explicitement non
+  canoniques. Les nouvelles méthodes `canonical_form` /
+  `canonical_form_with_limit` retournent `Result<CanonicalForm, CanonicalError>`
+  pour les graphes orientés non pondérés (`E = ()`) colorés par
+  `NodeData::label_hash`, par individualisation-raffinement. `canonical_hash` /
+  `canonical_hash_with_limit` retournent `Result<u64, _>` sur cette forme ;
+  comparer les formes pour l'égalité exacte de la représentation, car les
+  `u64` et labels hashés peuvent collisionner et les valeurs ne sont pas
+  stables entre toolchains. Le budget de travail par défaut (100 M d'unités
+  comptant états de recherche, entrées de signatures de raffinement,
+  comparaisons de transpositions et cellules de forme — pas seulement les
+  états) et le plafond de 2048 nœuds (`MAX_CANONICAL_NODES`, rejeté avant
+  toute allocation dense) bornent les pires cas exponentiels et l'épuisement
+  mémoire sans fallback WL silencieux. Les composantes faiblement connexes
+  sont canonisées indépendamment et leurs formes triées ; la plus petite
+  cellule de couleur non-singleton est individualisée en premier — décisions
+  invariantes par renumérotation. `CanonicalError::StateLimitExceeded` est
+  renommé `WorkLimitExceeded` et `DEFAULT_CANONICAL_STATE_LIMIT` devient
+  `DEFAULT_CANONICAL_WORK_LIMIT`. Appelants, tests et
+  benchmarks sont migrés ; C8 et 2×C4 sont distingués par `CanonicalForm`,
+  tandis que le canari WL demeure. Cette entrée supplante les anciennes
+  entrées Unreleased `canonical_hash*` ci-dessous ; signatures publiques et
+  valeurs de hash cassent volontairement.
 - *(model)* `Graph::get_mut` est désormais `#[deprecated]` (non-breaking) :
   utiliser `Graph::update_payload`, qui préserve la closure incrémentale.
   `get_mut` conserve son invalidation conservative (`closure_valid = false`)
@@ -1067,16 +1093,18 @@ d'inclusion reste épinglé). `degree_centrality*` filtrait déjà et n'est pas
   seedés.
 
 ### Documentation
-- *(docs)* **Clarification du contrat des empreintes WL** : `canonical_hash`
-  et `canonical_hash_fast` ne sont pas des formes canoniques ni des preuves
-  d'isomorphisme ; des empreintes égales ne prouvent pas l'isomorphisme, y
-  compris pour la collision documentée C8 alterné / 2×C4 alterné. Ce ne sont
-  pas des identifiants cryptographiques ni persistants garantis entre
-  toolchains ou versions. Description du chemin rapide corrigée (exactement
-  2 rounds de WL bidirectionnel), rustdoc et README EN/FR alignés, et
-  suppression de l'implication que ces empreintes peuvent servir
-  d'identifiants de contenu Merkle/CAS dans `docs/domaines.md` et
-  `docs/domaines.fr.md`. Aucun changement d'algorithme ou de signature publique.
+- *(docs)* **Clarification du contrat des empreintes WL** (PR #172, noms
+  mis à jour par cette PR) : `wl_fingerprint` et `wl_fingerprint_fast` ne
+  sont pas des formes canoniques ni des preuves d'isomorphisme ; des
+  empreintes égales ne prouvent pas l'isomorphisme, y compris pour la
+  collision documentée C8 alterné / 2×C4 alterné. Ce ne sont pas des
+  identifiants cryptographiques ni persistants garantis entre toolchains ou
+  versions. Description du chemin rapide corrigée (exactement 2 rounds de WL
+  bidirectionnel), rustdoc et README EN/FR alignés, et suppression de
+  l'implication que ces empreintes peuvent servir d'identifiants de contenu
+  Merkle/CAS dans `docs/domaines.md` et `docs/domaines.fr.md`. Aucun changement
+  d'algorithme ; les renommages publics sont couverts par l'entrée Breaking
+  ci-dessus.
 - *(docs)* **Corrections de la passe de vérification des affirmations**
   (audit 2026-12-30 des affirmations documentées vs code, `origin/master`
   `6234e5e`) : migration de `docs/architecture.md` / `docs/en/architecture.md`

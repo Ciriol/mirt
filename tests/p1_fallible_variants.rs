@@ -37,7 +37,7 @@ fn try_filter_agrees_with_filter_on_valid_input() {
     let keep = |n: &Node| n.id != 3;
     let infallible = g.filter(keep);
     let fallible = g.try_filter(keep).expect("valid input");
-    assert_eq!(infallible.canonical_hash(), fallible.canonical_hash());
+    assert_eq!(infallible.wl_fingerprint(), fallible.wl_fingerprint());
     // weights preserved on kept links, links to removed nodes dropped
     assert_eq!(fallible.edge_weight(1, 2), Some(&42));
     assert_eq!(fallible.edge_weight(2, 4), Some(&5));
@@ -48,7 +48,7 @@ fn try_filter_agrees_with_filter_on_valid_input() {
 fn try_filter_keep_all_is_identity_on_valid_input() {
     let g = weighted_dag();
     let out = g.try_filter(|_| true).expect("valid input");
-    assert_eq!(out.canonical_hash(), g.canonical_hash());
+    assert_eq!(out.wl_fingerprint(), g.wl_fingerprint());
     assert_eq!(out.edge_weight(1, 2), Some(&42));
     assert_eq!(out.edge_weight(1, 3), Some(&7));
 }
@@ -64,7 +64,7 @@ fn try_transitive_reduction_identity_on_valid_multitree() {
     g.link_weighted(2, 3, 7).unwrap();
     g.link_weighted(1, 4, 5).unwrap();
     let out = g.try_transitive_reduction().expect("valid multitree");
-    assert_eq!(out.canonical_hash(), g.canonical_hash());
+    assert_eq!(out.wl_fingerprint(), g.wl_fingerprint());
 }
 
 #[test]
@@ -84,8 +84,8 @@ fn try_transitive_reduction_removes_redundant_edge_on_dag() {
     assert_eq!(out.edge_weight(1, 2), Some(&1));
     // agrees with the infallible version on valid input
     assert_eq!(
-        out.canonical_hash(),
-        g.transitive_reduction().canonical_hash()
+        out.wl_fingerprint(),
+        g.transitive_reduction().wl_fingerprint()
     );
 }
 

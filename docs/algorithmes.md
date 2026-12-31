@@ -56,14 +56,29 @@
   acyclicité) puis `C::check_global` via le trait `GlobalConstraints`
   (`Multitree` y détecte les diamants) ; erreurs `ValidationError` à témoins
   structurés, ordre déterministe
-- `canonical_hash` (WL bidirectionnel jusqu'au point fixe) et
-  `canonical_hash_fast` (exactement 2 rounds de WL bidirectionnel) — empreintes
-  invariantes sous renumérotation des ids et réordonnancement des enfants dans
-  une même implémentation/toolchain. **Ce ne sont pas des formes canoniques ni
-  des preuves d'isomorphisme** : la paire C8 alterné / 2×C4 alterné collisionne
-  (`tests/hash_wl.rs`). Les valeurs `u64` ne sont ni des identifiants
-  cryptographiques ni des identifiants persistants garantis entre toolchains
-  ou versions.
+- `wl_fingerprint` (WL bidirectionnel jusqu'au point fixe) et
+  `wl_fingerprint_fast` (exactement 2 rounds) — empreintes invariantes sous
+  renumérotation des ids et réordonnancement des enfants dans une même
+  implémentation/toolchain. **Ce ne sont pas des formes canoniques ni des
+  preuves d'isomorphisme** : la paire C8 alterné / 2×C4 alterné collisionne
+  (`tests/hash_wl.rs`). Les valeurs `u64` ne sont ni cryptographiques ni
+  persistantes garanties entre toolchains.
+- `canonical_form` / `canonical_hash` (graphes non pondérés `E = ()`) —
+  canonisation complète par individualisation-raffinement de la représentation
+  orientée colorée par `NodeData::label_hash`. `CanonicalForm` compare
+  exactement les labels et matrices dans l'ordre canonique ; `canonical_hash`
+  retourne un `Result<u64>` qui peut toujours collisionner. Le pire cas est
+  exponentiel : le budget par défaut est de 100 M d'unités de travail (états
+  de recherche, entrées de signatures de raffinement, comparaisons de
+  transpositions, cellules de forme) avec un plafond de 2048 nœuds
+  (`MAX_CANONICAL_NODES`, rejeté avant toute allocation dense), et
+  `CanonicalError` est retourné sans fallback WL. Les composantes faiblement
+  connexes sont canonisées indépendamment puis leurs formes triées, et la
+  plus petite cellule non-singleton est individualisée en premier — deux
+  décisions invariantes par renumérotation qui réduisent l'explosion
+  combinatoire sans la supprimer (pire cas exponentiel incompressible). Les collisions de `label_hash` restent hors
+  du contrat, les extrémités pendantes sont ignorées et aucune sérialisation
+  stable entre toolchains n'est promise.
 - `dfs_sequence_hash` — empreinte structurelle issue d'un parcours DFS,
   invariante sous renumérotation des ids et réordonnancement des enfants
 
@@ -221,7 +236,8 @@ autres nœuds *vers* le nœud — défaut networkx pour les graphes orientés) :
 Limites de cette première API : `petgraph::Graph` uniquement (pas
 `StableGraph`), projections instantanées non mises à jour automatiquement,
 et ordre des vecteurs `parents`/`children` non garanti lors d'un round-trip
-(comparer les adjacences triées ou les hashs canoniques). Le classifieur brut
+(comparer les adjacences triées, les `CanonicalForm` ou les empreintes WL selon
+le contrat voulu). Le classifieur brut
 reste tolérant aux doublons, contrairement à ces conversions fail-closed.
 
 ## Énumération & transformations (module `model`)

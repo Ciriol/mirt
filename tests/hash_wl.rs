@@ -1,6 +1,7 @@
-//! Tests du hash canonique WL (audit 2026-12-29 : le claim « WL-1 adequate »
-//! de `canonical_hash` est falsifié — contre-exemple n=4 et 70 collisions à
-//! n≤6 avec le raffinement « enfants-seulement »).
+//! Tests des empreintes WL (audit 2026-12-29 : le claim « WL-1 adequate »
+//! de l'ancien `canonical_hash` est falsifié — contre-exemple n=4 et 70
+//! collisions à n≤6 avec le raffinement « enfants-seulement »). Ces tests
+//! concernent `wl_fingerprint*`, pas la nouvelle `canonical_form`.
 //!
 //! - **T1** (régression n=4) : `{1→3, 2→3, 4 isolé}` vs `{1→4, 2→3}` doivent
 //!   avoir des hashes différents (ils collisionnaient avant le WL
@@ -8,8 +9,8 @@
 //! - **T2** (canari de la limite de WL-1, n=8) : la paire biregulière
 //!   C8 alterné vs 2×C4 alterné **collisionne par construction** pour tout
 //!   WL-1 — ce test épingle la limite documentée ;
-//! - **T3** (invariance documentée) : `canonical_hash` /
-//!   `canonical_hash_fast` sont invariants sous renumérotation des ids et
+//! - **T3** (invariance documentée) : `wl_fingerprint` /
+//!   `wl_fingerprint_fast` sont invariants sous renumérotation des ids et
 //!   ordre d'insertion des liens (claim documenté, épinglé ici).
 //!
 //! API publique uniquement.
@@ -106,14 +107,14 @@ fn t1_counter_example_n4_is_distinguished() {
     assert_ne!(sorted_in_degrees(&a), sorted_in_degrees(&b));
 
     assert_ne!(
-        a.canonical_hash(),
-        b.canonical_hash(),
-        "canonical_hash must distinguish the n=4 counter-example (old children-only WL collided here)"
+        a.wl_fingerprint(),
+        b.wl_fingerprint(),
+        "wl_fingerprint must distinguish the n=4 counter-example (old children-only WL collided here)"
     );
     assert_ne!(
-        a.canonical_hash_fast(),
-        b.canonical_hash_fast(),
-        "canonical_hash_fast must distinguish the n=4 counter-example"
+        a.wl_fingerprint_fast(),
+        b.wl_fingerprint_fast(),
+        "wl_fingerprint_fast must distinguish the n=4 counter-example"
     );
 }
 
@@ -171,13 +172,13 @@ fn t2_wl1_limit_biregular_pair_n8_still_collides() {
 
     // Canari : les deux hashes DOIVENT rester égaux (limite WL-1 documentée).
     assert_eq!(
-        c8.canonical_hash(),
-        two_c4.canonical_hash(),
+        c8.wl_fingerprint(),
+        two_c4.wl_fingerprint(),
         "documented WL-1 limit: every WL-1 variant collides on the biregular n=8 pair"
     );
     assert_eq!(
-        c8.canonical_hash_fast(),
-        two_c4.canonical_hash_fast(),
+        c8.wl_fingerprint_fast(),
+        two_c4.wl_fingerprint_fast(),
         "documented WL-1 limit: every WL-1 variant collides on the biregular n=8 pair"
     );
 }
@@ -240,14 +241,14 @@ fn t3_hashes_invariant_under_id_renumbering_and_link_order() {
         }
 
         assert_eq!(
-            g.canonical_hash(),
-            h.canonical_hash(),
-            "canonical_hash must be invariant under id renumbering (seed {seed})"
+            g.wl_fingerprint(),
+            h.wl_fingerprint(),
+            "wl_fingerprint must be invariant under id renumbering (seed {seed})"
         );
         assert_eq!(
-            g.canonical_hash_fast(),
-            h.canonical_hash_fast(),
-            "canonical_hash_fast must be invariant under id renumbering (seed {seed})"
+            g.wl_fingerprint_fast(),
+            h.wl_fingerprint_fast(),
+            "wl_fingerprint_fast must be invariant under id renumbering (seed {seed})"
         );
     }
 }
@@ -347,8 +348,8 @@ fn iso_representative(n: usize, pairs: &[(usize, usize)], mask: u64) -> u64 {
 /// - **invariance intra-classe** : tous les membres d'une classe ont le même
 ///   hash (sinon le hash dépend de l'étiquetage) ;
 /// - **adéquation inter-classes** : deux classes distinctes ont des hashes
-///   distincts — **0 collision**, pour `canonical_hash` **et**
-///   `canonical_hash_fast`.
+///   distincts — **0 collision**, pour `wl_fingerprint` **et**
+///   `wl_fingerprint_fast`.
 ///
 /// Comptages épinglés contre l'audit 2026-12-29 : n=4 → 39 multitarbres /
 /// 15 classes ; n=5 → 326 / 52. Avec l'ancien raffinement « enfants-seul »
@@ -371,7 +372,7 @@ fn t4_exhaustive_enumeration_oracle_zero_collision_up_to_n5() {
             };
             total += 1;
             let rep = iso_representative(n, &pairs, mask);
-            let entry = (g.canonical_hash(), g.canonical_hash_fast());
+            let entry = (g.wl_fingerprint(), g.wl_fingerprint_fast());
             match classes.entry(rep) {
                 std::collections::hash_map::Entry::Occupied(e) => {
                     assert_eq!(
@@ -399,12 +400,12 @@ fn t4_exhaustive_enumeration_oracle_zero_collision_up_to_n5() {
         assert_eq!(
             full.len(),
             classes.len(),
-            "n={n}: canonical_hash must distinguish all iso classes (0 collision)"
+            "n={n}: wl_fingerprint must distinguish all iso classes (0 collision)"
         );
         assert_eq!(
             fast.len(),
             classes.len(),
-            "n={n}: canonical_hash_fast must distinguish all iso classes (0 collision)"
+            "n={n}: wl_fingerprint_fast must distinguish all iso classes (0 collision)"
         );
     }
 }

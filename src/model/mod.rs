@@ -15,6 +15,7 @@ use crate::traversal::Dir;
 use crate::validation::ValidationError;
 
 mod algos;
+mod canonical;
 mod closure;
 mod graph;
 mod hashing;
@@ -29,6 +30,9 @@ pub use algos::classify_raw_structure;
 #[allow(unused_imports)]
 // utilisé par io.rs sous features readers (node-link-json/graphml) ; chemin crate::model::classify_structure préservé
 pub(crate) use algos::classify_structure;
+pub use canonical::{
+    CanonicalError, CanonicalForm, DEFAULT_CANONICAL_WORK_LIMIT, MAX_CANONICAL_NODES,
+};
 pub(crate) use graph::Adj;
 pub use graph::Graph;
 pub use payload_update::PayloadUpdateError;

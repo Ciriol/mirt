@@ -1570,6 +1570,181 @@
       "rule_id": "rust/added-allow",
       "file": "src/model/regression/mod.rs",
       "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/model/canonical.rs",
+      "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/closure.rs",
+      "evidence": "assert_ne!( g.canonical_hash(), before, \"label_hash entre dans canonical_hash (contrat documenté)\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/random.rs",
+      "evidence": "assert_eq!(a.canonical_hash(), b.canonical_hash())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/random.rs",
+      "evidence": "assert_eq!(t.canonical_hash(), w.canonical_hash())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/random.rs",
+      "evidence": "assert_eq!(td.canonical_hash(), wd.canonical_hash())"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "tests/canonical_form.rs",
+      "evidence": "#![allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/conversion.rs",
+      "evidence": "assert_eq!(roundtrip.canonical_hash(), original.canonical_hash())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/hash_wl.rs",
+      "evidence": "assert_eq!( c8.canonical_hash(), two_c4.canonical_hash(), \"documented WL-1 limit: every WL-1 variant collides on the biregular n=8 pair\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/hash_wl.rs",
+      "evidence": "assert_eq!( c8.canonical_hash_fast(), two_c4.canonical_hash_fast(), \"documented WL-1 limit: every WL-1 variant collides on the biregular n=8 pair\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/hash_wl.rs",
+      "evidence": "assert_eq!( g.canonical_hash(), h.canonical_hash(), \"canonical_hash must be invariant under id renumbering (seed {seed})\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/hash_wl.rs",
+      "evidence": "assert_eq!( g.canonical_hash_fast(), h.canonical_hash_fast(), \"canonical_hash_fast must be invariant under id renumbering (seed {seed})\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/hash_wl.rs",
+      "evidence": "assert_ne!( a.canonical_hash(), b.canonical_hash(), \"canonical_hash must distinguish the n=4 counter-example (old children-only WL collided here)\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/hash_wl.rs",
+      "evidence": "assert_ne!( a.canonical_hash_fast(), b.canonical_hash_fast(), \"canonical_hash_fast must distinguish the n=4 counter-example\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_eq!(g.canonical_hash(), h.canonical_hash())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_eq!(g.canonical_hash_fast(), h.canonical_hash_fast())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_eq!(star.canonical_hash_fast(), star2.canonical_hash_fast())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_ne!(chain.canonical_hash_fast(), star.canonical_hash_fast())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_ne!(g.canonical_hash(), g2.canonical_hash())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/oracles.rs",
+      "evidence": "assert_eq!( ga.canonical_hash(), gb.canonical_hash(), \"hash must not depend on node/link insertion order (A vs B)\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/oracles.rs",
+      "evidence": "assert_eq!( ga.canonical_hash(), gc.canonical_hash(), \"hash must not depend on node/link insertion order (A vs C)\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/oracles.rs",
+      "evidence": "assert_eq!( ga.canonical_hash_fast(), gb.canonical_hash_fast(), \"fast hash must also be insertion-order invariant\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/oracles.rs",
+      "evidence": "assert_ne!( a.canonical_hash(), b.canonical_hash(), \"non-isomorphic graphs must have different canonical hashes\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_date_rng.rs",
+      "evidence": "assert_eq!(a.canonical_hash(), b.canonical_hash())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_date_rng.rs",
+      "evidence": "assert_eq!(zero.canonical_hash(), one.canonical_hash())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_date_rng.rs",
+      "evidence": "assert_ne!( ga.canonical_hash(), gb.canonical_hash(), \"seeds {a} and {b} collided (seed | 1 remapping)\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_random_failclosed.rs",
+      "evidence": "assert_eq!( a.canonical_hash(), b.canonical_hash(), \"PROBE F6f: déterminisme de random_multitree cassé\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_random_failclosed.rs",
+      "evidence": "assert_eq!( d.canonical_hash(), d2.canonical_hash(), \"PROBE F6f: déterminisme de random_dag cassé\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_random_failclosed.rs",
+      "evidence": "assert_eq!(t.canonical_hash(), w.canonical_hash())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p0_random_failclosed.rs",
+      "evidence": "assert_eq!(td.canonical_hash(), wd.canonical_hash())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1_fallible_variants.rs",
+      "evidence": "assert_eq!( out.canonical_hash(), g.transitive_reduction().canonical_hash() )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1_fallible_variants.rs",
+      "evidence": "assert_eq!(infallible.canonical_hash(), fallible.canonical_hash())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1_fallible_variants.rs",
+      "evidence": "assert_eq!(out.canonical_hash(), g.canonical_hash())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/payload_update.rs",
+      "evidence": "assert_ne!(g.canonical_hash(), before)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/model.rs",
+      "evidence": "assert_eq!(g.canonical_hash(), h.canonical_hash())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "tests/p1_fallible_variants.rs",
+      "evidence": "assert_eq!(out.canonical_hash(), g.canonical_hash())"
     }
   ]
 }

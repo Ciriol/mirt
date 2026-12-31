@@ -627,9 +627,9 @@ fn fast_and_dfs_hashes_invariant_under_renumbering() {
             h.link(id + 100, c + 100).unwrap();
         }
     }
-    assert_eq!(g.canonical_hash_fast(), h.canonical_hash_fast());
+    assert_eq!(g.wl_fingerprint_fast(), h.wl_fingerprint_fast());
     assert_eq!(g.dfs_sequence_hash(), h.dfs_sequence_hash());
-    assert_eq!(g.canonical_hash(), h.canonical_hash());
+    assert_eq!(g.wl_fingerprint(), h.wl_fingerprint());
 }
 
 #[test]
@@ -649,7 +649,7 @@ fn fast_and_dfs_hashes_distinguish_structures() {
     star.link(1, 2).unwrap();
     star.link(1, 3).unwrap();
     star.link(1, 4).unwrap();
-    assert_ne!(chain.canonical_hash_fast(), star.canonical_hash_fast());
+    assert_ne!(chain.wl_fingerprint_fast(), star.wl_fingerprint_fast());
     assert_ne!(chain.dfs_sequence_hash(), star.dfs_sequence_hash());
     // child order must not matter
     let mut star2: Graph = Graph::new();
@@ -659,12 +659,12 @@ fn fast_and_dfs_hashes_distinguish_structures() {
     star2.link(1, 4).unwrap();
     star2.link(1, 3).unwrap();
     star2.link(1, 2).unwrap();
-    assert_eq!(star.canonical_hash_fast(), star2.canonical_hash_fast());
+    assert_eq!(star.wl_fingerprint_fast(), star2.wl_fingerprint_fast());
     assert_eq!(star.dfs_sequence_hash(), star2.dfs_sequence_hash());
 }
 
 #[test]
-fn canonical_hash_invariant_under_renumbering() {
+fn wl_fingerprint_invariant_under_renumbering() {
     let g = p1_graph();
     // same structure, ids shifted by +100
     let mut h: Graph = Graph::new();
@@ -680,12 +680,12 @@ fn canonical_hash_invariant_under_renumbering() {
             h.link(id + 100, c + 100).unwrap();
         }
     }
-    assert_eq!(g.canonical_hash(), h.canonical_hash());
+    assert_eq!(g.wl_fingerprint(), h.wl_fingerprint());
     // different structure -> different hash (change a name)
     let mut g2 = g.clone();
     g2.update_payload(2, |n| n.name = "changed".to_string())
         .unwrap();
-    assert_ne!(g.canonical_hash(), g2.canonical_hash());
+    assert_ne!(g.wl_fingerprint(), g2.wl_fingerprint());
 }
 
 #[test]

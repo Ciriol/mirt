@@ -129,8 +129,11 @@ pub trait NodeData<Ix: IndexType = i64> {
     fn is_date_node(&self) -> bool {
         false
     }
-    /// Hash the payload into the canonical-hash labelling. Default: hash
+    /// Hash the payload into WL and canonical-form labelling. Default: hash
     /// nothing (structure-only hashing); [`Node`] hashes `(name, alias)`.
+    /// Labels are `u64` colors: collisions are possible, so canonical-form
+    /// equality is exact for the label-hash-colored representation, not for
+    /// arbitrary payloads with colliding hashes.
     fn label_hash<H: std::hash::Hasher>(&self, _state: &mut H) {}
 }
 
@@ -189,9 +192,9 @@ impl<Ix: IndexType> NodeData<Ix> for Node<Ix> {
 ///   date semantics, so the opt-in [`crate::constraints::DateRooted`]
 ///   combinator treats every `PayloadNode` as a regular node. Use the domain
 ///   [`Node`] when date nodes matter.
-/// - [`NodeData::label_hash`] hashes nothing: the canonical hash of a graph of
-///   `PayloadNode`s is structure-only and does not depend on `T`. A
-///   payload-sensitive hash requires a manual `NodeData` impl.
+/// - [`NodeData::label_hash`] hashes nothing: WL fingerprints and canonical
+///   forms of `PayloadNode` graphs are structure-only and do not depend on `T`.
+///   A payload-sensitive hash requires a manual `NodeData` impl.
 pub struct PayloadNode<T, Ix: IndexType = i64> {
     /// Unique node identifier.
     pub id: Ix,
@@ -253,7 +256,7 @@ impl<T, Ix: IndexType> NodeData<Ix> for PayloadNode<T, Ix> {
     }
     // `is_date_node` and `label_hash` intentionally keep their trait defaults
     // (see the struct-level doc): a generic payload is never a date node and
-    // the canonical hash stays structure-only.
+    // WL fingerprints and canonical forms stay structure-only.
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
