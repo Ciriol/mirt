@@ -500,6 +500,26 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   `date::scale` (MR #136).
 
 ### Corrigé
+- *(perf)* **Chantier A3 lot 1 — les chemins de validation récupèrent le
+  coût d'indirection de l'adjacence A2** (note vault 126, arbitrage
+  mainteneur 2026-12-30 « cache local des slices », sans breaking) :
+  `check_invariants`, les closures `dfs3` mutualisées de
+  `find_cycle`/`find_diamond`, `validate_coherence` et la collecte de liens
+  de `try_undirected` lient/itèrent désormais les entrées de `Graph::adj`
+  directement (invariant dense : clés adj == ids de nœuds) au lieu de payer
+  un `HashMap::get` par nœud/visite via `children()`/`parents()`. Changement
+  interne uniquement — nouvel accesseur `pub(crate)` en lecture seule
+  `adj_entries()`, aucune modification d'API publique. Bench A/B vs master
+  HEAD `6234e5e` en **protocole alterné** (A/B/A/B même session, 3 rounds ×
+  2 arbres, protocole du lot `a2-perf-avant`) : `check_invariants (n=1000)`
+  **−18 à −23 %** (constant sur les 3 rounds ; HEAD 2148/2224/2251 µs vs
+  corrigé 1754/1758/1737 µs), `try_undirected validation` **−13 à −15 %**
+  (constant sur 3 rounds et 3 tailles n=100/1000/5000). Contrôles neutres
+  (`validate_new_link` +0,6 %). Note (vault 126, suite 18.15) : les
+  comparaisons mono-passage à des moments différents ne sont pas fiables
+  pour les benches longs — toute claim perf utilise désormais le protocole
+  alterné ; les dettes algos A3-2 (transitive_reduction, canonical_hash)
+  ne s'y sont **pas reproduites** et ont été closes sans changement de code.
 - *(io)* **Durcissement fail-closed des lecteurs dans `src/io.rs` (rapport
   de revue review-io, 4 constats MAJEUR)** — plus aucune perte silencieuse
   de données sur entrée hostile :

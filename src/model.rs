@@ -922,6 +922,19 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         self.adj.get(&id).map_or(&[], |a| a.children.as_slice())
     }
 
+    /// Read-only crate-internal access to the whole adjacency map.
+    /// **Low-level** (chantier A3, lot A3-1, arbitrage mainteneur
+    /// 2026-12-30 « cache local des slices ») : lets validation code and hot
+    /// loops bind/iterate entries directly instead of paying one
+    /// `HashMap::get` per id through [`Graph::children`]/[`Graph::parents`].
+    /// Dense invariant: keys are exactly the graph's node ids (one entry per
+    /// node, maintained by construction — same key set as `nodes`).
+    /// Read-only; mutation stays behind `adj_mut_raw` (`#[cfg(test)]`).
+    #[must_use]
+    pub(crate) fn adj_entries(&self) -> &HashMap<Ix, Adj<Ix>> {
+        &self.adj
+    }
+
     /// Parent ids (incoming links) of `id`, in insertion order. Read-only;
     /// returns an empty slice for an unknown id (never panics). See
     /// [`Graph::children`].
@@ -2243,13 +2256,21 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         C: UniquePath,
     {
         let mut problems = Vec::new();
-        for &id in self.nodes.keys() {
-            for &c in self.children(id) {
+        // Chantier A3 (lot A3-1, arbitrage 2026-12-30 « cache local des
+        // slices ») : itérer `adj` directement — invariant dense (clés ==
+        // nœuds, maintenue par construction) — au lieu d'un get HashMap par
+        // nœud via children()/parents(). Sémantique préservée : un nœud sans
+        // entrée adj (incohérent, impossible par les chemins publics) ne
+        // produisait déjà aucun problème (slice vide) ; l'ordre de collecte
+        // n'est pas contractuel (Vec<String>, tests en .any() — l'itération
+        // HashMap de nodes.keys() ne l'était déjà pas).
+        for (id, a) in &self.adj {
+            for &c in &a.children {
                 if !self.nodes.contains_key(&c) {
                     problems.push(format!("node {id} has missing child {c}"));
                 }
             }
-            for &p in self.parents(id) {
+            for &p in &a.parents {
                 if !self.nodes.contains_key(&p) {
                     problems.push(format!("node {id} has missing parent {p}"));
                 }
@@ -3086,9 +3107,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         self.dfs3(
             &starts,
             false,
-            // get(), not indexing: an imported/incoherent graph may have
-            // dangling child ids (reported by check_invariants); never panic
-            |cur| self.nodes.get(&cur).map(|_| self.children(cur).to_vec()),
+            // A3-1 (arbitrage 2026-12-30 « cache local des slices ») : un
+            // seul get HashMap par visite — `adj` directement (invariant
+            // dense : clés == nœuds, donc `None` exactement pour les ids
+            // pendants, comme le nodes.get d'avant ; jamais de panic sur
+            // entrée incohérente, les ids pendants sont skippés). Évite le
+            // double get nodes.get + children(→ adj.get) introduit par A2.
+            |cur| self.adj.get(&cur).map(|a| a.children.clone()),
             |_| Some(2),
             |_, _, nxt| Some(nxt),
             |_, _, _| None,
@@ -3119,9 +3144,13 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         self.dfs3(
             &self.root_ids(),
             true,
-            // get(), not indexing: an imported/incoherent graph may have
-            // dangling child ids (reported by check_invariants); never panic
-            |cur| self.nodes.get(&cur).map(|_| self.children(cur).to_vec()),
+            // A3-1 (arbitrage 2026-12-30 « cache local des slices ») : un
+            // seul get HashMap par visite — `adj` directement (invariant
+            // dense : clés == nœuds, donc `None` exactement pour les ids
+            // pendants, comme le nodes.get d'avant ; jamais de panic sur
+            // entrée incohérente, les ids pendants sont skippés). Évite le
+            // double get nodes.get + children(→ adj.get) introduit par A2.
+            |cur| self.adj.get(&cur).map(|a| a.children.clone()),
             |_| None,
             |_, _, _| None,
             |r, _, nxt| Some((r, nxt)),
