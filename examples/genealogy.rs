@@ -40,7 +40,8 @@ fn main() {
     );
     println!("{dot:?}");
 
-    g.get_mut(7).unwrap().completed = Some(1_750_000_000);
+    g.update_payload(7, |n| n.completed = Some(1_750_000_000))
+        .unwrap();
     assert_eq!(g.status(7), Status::Completed);
     println!("backprop(7) = {:?}", g.backprop(7));
 

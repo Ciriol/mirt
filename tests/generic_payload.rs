@@ -95,10 +95,11 @@ fn payload_node_wrapper_end_to_end() {
     // payload access: accessor, Deref/DerefMut, payload_mut
     assert_eq!(g.get(2).unwrap().payload(), &("a".to_string(), 1));
     assert_eq!(g.get(2).unwrap().1, 1); // field access through `Deref`
-    if let Some(n) = g.get_mut(2) {
+    g.update_payload(2, |n| {
         n.payload_mut().1 = 9;
         n.0.push('+'); // method call through `DerefMut`
-    }
+    })
+    .unwrap();
     assert_eq!(g.get(2).unwrap().payload(), &("a+".to_string(), 9));
 
     // structure queries and algorithms work unchanged on the wrapper payload

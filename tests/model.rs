@@ -364,7 +364,7 @@ fn status_and_backprop_partial() {
         &[(1, "r"), (2, "a"), (3, "b"), (4, "c")],
     );
     assert_eq!(g.status(1), Status::Inactive);
-    g.get_mut(3).unwrap().completed = Some(100);
+    g.update_payload(3, |n| n.completed = Some(100)).unwrap();
     assert_eq!(g.status(2), Status::InProgress);
     assert_eq!(g.status(1), Status::InProgress);
     // Backprop from 3 completes 2, but not 1 (child 4 is still open).
@@ -373,7 +373,7 @@ fn status_and_backprop_partial() {
     assert_eq!(g.status(1), Status::InProgress);
     // Completing 4 as well makes all children of 1 done -> 1 completed
     // with its first child's (2) completion time.
-    g.get_mut(4).unwrap().completed = Some(200);
+    g.update_payload(4, |n| n.completed = Some(200)).unwrap();
     let updates = g.backprop(4);
     assert_eq!(updates, vec![(1, Some(100))]);
     assert_eq!(g.status(1), Status::Completed);
@@ -382,15 +382,15 @@ fn status_and_backprop_partial() {
 #[test]
 fn backprop_all_children_completed() {
     let mut g = graph_with(&[(1, 2), (1, 3)], &[(1, "r"), (2, "a"), (3, "b")]);
-    g.get_mut(2).unwrap().completed = Some(100);
-    g.get_mut(3).unwrap().completed = Some(150);
+    g.update_payload(2, |n| n.completed = Some(100)).unwrap();
+    g.update_payload(3, |n| n.completed = Some(150)).unwrap();
     let updates = g.backprop(2);
     assert_eq!(updates, vec![(1, Some(100))]);
     assert_eq!(g.get(1).unwrap().completed, Some(100));
     assert_eq!(g.status(1), Status::Completed);
     // uncheck one child -> parent no longer completed (but still in
     // progress, since the other child remains completed)
-    g.get_mut(3).unwrap().completed = None;
+    g.update_payload(3, |n| n.completed = None).unwrap();
     let updates = g.backprop(3);
     assert_eq!(updates, vec![(1, None)]);
     assert_eq!(g.status(1), Status::InProgress);
@@ -520,7 +520,7 @@ fn duplicate_subtree_grafts_a_fresh_copy() {
     assert!(g.has_child(6, copy_root));
     // completion state is not copied
     let mut g2 = p1_graph();
-    g2.get_mut(4).unwrap().completed = Some(123);
+    g2.update_payload(4, |n| n.completed = Some(123)).unwrap();
     let c2 = g2.duplicate_subtree(2, 6).unwrap();
     let copy4 = g2
         .descendant_ids(c2)
@@ -683,7 +683,8 @@ fn canonical_hash_invariant_under_renumbering() {
     assert_eq!(g.canonical_hash(), h.canonical_hash());
     // different structure -> different hash (change a name)
     let mut g2 = g.clone();
-    g2.get_mut(2).unwrap().name = "changed".to_string();
+    g2.update_payload(2, |n| n.name = "changed".to_string())
+        .unwrap();
     assert_ne!(g.canonical_hash(), g2.canonical_hash());
 }
 

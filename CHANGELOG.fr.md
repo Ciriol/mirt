@@ -10,6 +10,13 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Ajouté
+- *(model)* `Graph::update_payload(id, update)` — mutation du payload qui
+  **préserve la closure incrémentale** (structure inchangée) ; un id inconnu
+  renvoie `Err(LinkError::NodeNotFound)`. Chantier A3-3 (note vault 126,
+  arbitrage #3) : l'alternative à `get_mut` qui préserve la closure.
+  Bench intra-run (groupe `payload_update`) : le workflow édition +
+  `validate_new_link` est **~9,1× plus rapide** (42,4 µs vs 385,7 µs).
+  3 tests unitaires.
 - *(model)* `Graph::children(id)` / `Graph::parents(id)` — accesseurs publics
   en lecture seule de l'adjacence (chantier A2, note vault 126), qui remplacent
   les `Node::children()` / `Node::parents()` / `PayloadNode` au niveau payload.
@@ -175,6 +182,11 @@ d'ignorer l'erreur. Nœuds et enfants sont ré-appliqués dans l'ordre trié,
   10 tests unitaires.
 
 ### Modifié
+- *(model)* `Graph::get_mut` est désormais `#[deprecated]` (non-breaking) :
+  utiliser `Graph::update_payload`, qui préserve la closure incrémentale.
+  `get_mut` conserve son invalidation conservative (`closure_valid = false`)
+  et reste disponible ; sites d'appel internes, tests et exemples migrés
+  vers `update_payload`.
 - *(model)* **BREAKING (pre-1.0, autorisé par la tâche batch `wl-bidir-impl`,
   2026-12-29) : `canonical_hash` / `canonical_hash_fast` utilisent désormais
   un 1-WL bidirectionnel** — le raffinement de couleurs hashe, à chaque round,

@@ -899,18 +899,59 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// dedicated payload-mutation API (chantier A3, `update_payload`, which
     /// preserves the closure) for payload-only edits.
     ///
-    /// **Low-level access** (kept until A3, arbitrage note 126 #4): **the
-    /// incremental closure is still invalidated conservatively before
+    /// **Deprecated low-level access** (A3-3, arbitrage note 126 #4):
+    /// **the incremental closure is still invalidated conservatively before
     /// returning the reference**, even though the mutation is now
     /// payload-only: the flag can no longer be trusted, and queries fall back
     /// to on-the-fly reachability until an explicit
-    /// [`Graph::try_rebuild_closure`].
+    /// [`Graph::try_rebuild_closure`]. Use [`Graph::update_payload`] for
+    /// payload-only edits — it preserves the closure.
+    #[deprecated(
+        since = "0.18.0",
+        note = "use `Graph::update_payload` for payload edits — it preserves the incremental closure; `get_mut` remains available as a low-level bypass that conservatively invalidates the closure"
+    )]
     pub fn get_mut(&mut self, id: Ix) -> Option<&mut N> {
         // Conservative invalidation (plan P0 MR 2): the caller may mutate
         // structure through the returned reference, so the closure maps can
         // no longer be authoritative.
         self.closure_valid = false;
         self.nodes.get_mut(&id)
+    }
+
+    /// Apply `update` to the payload of node `id`, **preserving the
+    /// incremental closure** (chantier A3, arbitrage mainteneur 2026-12-30
+    /// note 126 #3 — replaces [`Graph::get_mut`] for payload edits).
+    ///
+    /// The structure is untouched (post-A2 a payload exposes no structural
+    /// mutator anyway), so the reachability closure stays authoritative:
+    /// unlike [`Graph::get_mut`], this does **not** set `closure_valid` to
+    /// false, and subsequent reachability queries keep their O(1) closure
+    /// lookup instead of falling back to on-the-fly BFS.
+    ///
+    /// Fail-closed on unknown id: returns [`LinkError::NodeNotFound`] and
+    /// changes nothing. Never panics.
+    ///
+    /// Note: if the payload's [`NodeData::label_hash`] changes,
+    /// [`Graph::canonical_hash`] changes accordingly (documented contract) —
+    /// the *structural* closure is unaffected.
+    ///
+    /// Note: calling `NodeData::set_id` inside `update` desynchronizes the
+    /// storage key from the payload id (`ValidationError::NodeIdMismatch`,
+    /// caught by `validate_structure`) — the adjacency is untouched, so the
+    /// structural closure remains valid.
+    pub fn update_payload(
+        &mut self,
+        id: Ix,
+        update: impl FnOnce(&mut N),
+    ) -> Result<(), LinkError<Ix>> {
+        let Some(n) = self.nodes.get_mut(&id) else {
+            return Err(LinkError::NodeNotFound(id));
+        };
+        update(n);
+        // Structure unchanged → the incremental closure stays authoritative.
+        // Deliberately NO `self.closure_valid = false` here (contrast with
+        // [`Graph::get_mut`], arbitrage note 126 #3).
+        Ok(())
     }
 
     /// Child ids (outgoing links) of `id`, in insertion order. Read-only;
@@ -5605,6 +5646,7 @@ mod closure_characterization_tests {
     }
 
     #[test]
+    #[allow(deprecated)] // épingle volontairement la sémantique de get_mut (A3-3)
     fn get_mut_invalidates_the_closure_conservatively() {
         // P0 MR 2 (inverted characterization): get_mut marks the closure
         // stale BEFORE returning &mut N — even for a payload-only mutation.
@@ -5711,6 +5753,7 @@ mod closure_characterization_tests {
     /// behavioral consequence.
     #[cfg(not(feature = "unchecked"))]
     #[test]
+    #[allow(deprecated)] // épingle volontairement la sémantique de get_mut (A3-3)
     fn get_mut_payload_only_mutation_also_invalidates() {
         let mut g: Graph<Dag> = Graph::new();
         for id in 1..=3 {
@@ -5726,6 +5769,63 @@ mod closure_characterization_tests {
             Err(LinkError::Cycle),
             "cycle must be refused even after a payload-only get_mut"
         );
+    }
+
+    /// A3-3 (arbitrage note 126 #3) : update_payload applique la mutation
+    /// payload et préserve la closure incrémentale (contrast with get_mut).
+    #[test]
+    fn update_payload_applies_and_preserves_the_closure() {
+        let mut g: Graph = Graph::new();
+        for id in 1..=3 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(2, 3).unwrap();
+        g.try_rebuild_closure().unwrap();
+        assert!(g.closure_fresh());
+
+        g.update_payload(2, |n| n.name = "renamed".to_string())
+            .expect("nœud 2 présent");
+        assert_eq!(g.get(2).unwrap().name, "renamed");
+        // Structure inchangée → la closure reste authoritative (contrast
+        // get_mut qui la marque stale conservativement).
+        assert!(
+            g.closure_fresh(),
+            "update_payload doit préserver la closure (arbitrage A3 #3)"
+        );
+        assert!(g.reaches(1, 3), "requête closure toujours O(1)");
+    }
+
+    /// A3-3 : update_payload est fail-closed sur id inconnu (never panics).
+    #[test]
+    fn update_payload_unknown_id_is_refused_fail_closed() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "n1"));
+        assert_eq!(
+            g.update_payload(99, |n| n.name = "x".to_string()),
+            Err(LinkError::NodeNotFound(99))
+        );
+        assert_eq!(g.get(1).unwrap().name, "n1", "rien n'a changé");
+    }
+
+    /// A3-3 : documenté — si label_hash change, canonical_hash change (la
+    /// closure structurelle, elle, est préservée).
+    #[test]
+    fn update_payload_label_change_updates_canonical_hash_but_not_closure() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        g.add_node(Node::new(2, "b"));
+        g.link(1, 2).unwrap();
+        g.try_rebuild_closure().unwrap();
+        let before = g.canonical_hash();
+        g.update_payload(1, |n| n.name = "z".to_string())
+            .expect("nœud 1 présent");
+        assert_ne!(
+            g.canonical_hash(),
+            before,
+            "label_hash entre dans canonical_hash (contrat documenté)"
+        );
+        assert!(g.closure_fresh(), "closure structurelle préservée");
     }
 
     /// P0 MR 2 exit criterion: on an invalid graph the error is returned and

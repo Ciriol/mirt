@@ -996,7 +996,7 @@ mod a2_moved_undirected_fixture_tests {
             }))
         ));
         let mut mismatched = graph_with_ids(&[0]);
-        mismatched.get_mut(0).unwrap().set_id(4);
+        mismatched.update_payload(0, |n| n.set_id(4)).unwrap();
         assert!(matches!(
             mismatched.try_undirected(),
             Err(UndirectedError::Validation(

@@ -66,7 +66,8 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   `try_undirected_compacted`), owned conversions and projections with `IdMap`
 - **Validation, hashing & generation**: `validate_global` / `check_invariants`,
   canonical hashes, fail-closed random generation (`try_random_multitree`),
-  incremental transitive closure (`try_rebuild_closure`)
+  incremental transitive closure (`try_rebuild_closure`), closure-preserving
+  payload mutation (`Graph::update_payload`, chantier A3-3)
 - **Domain helpers**: `status`/`backprop`, `sort_children`, `date` module behind
   the opt-in `dates` feature, `DateRooted<C>` combinator (the grit-rs
   "date nodes stay rooted" rule, opt-in)

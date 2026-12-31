@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- *(model)* `Graph::update_payload(id, update)` — payload mutation that
+  **preserves the incremental closure** (structure unchanged); an unknown id
+  returns `Err(LinkError::NodeNotFound)`. Chantier A3-3 (vault note 126,
+  arbitrage #3): the closure-preserving alternative to `get_mut`.
+  Intra-run bench (`payload_update` group): the edit + `validate_new_link`
+  workflow is **~9.1× faster** (42.4 µs vs 385.7 µs). 3 unit tests.
 - *(model)* `Graph::children(id)` / `Graph::parents(id)` — public read-only
   adjacency accessors (chantier A2, note vault 126), replacing the
   payload-level `Node::children()` / `Node::parents()` / `PayloadNode` ones.
@@ -163,6 +169,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   change; 10 unit tests.
 
 ### Changed
+- *(model)* `Graph::get_mut` is now `#[deprecated]` (non-breaking): use
+  `Graph::update_payload`, which preserves the incremental closure.
+  `get_mut` keeps its conservative invalidation (`closure_valid = false`)
+  and remains available; internal call sites, tests and examples migrated
+  to `update_payload`.
 - *(model)* **BREAKING (pre-1.0, authorized by batch task `wl-bidir-impl`,
   2026-12-29): `canonical_hash` / `canonical_hash_fast` now use bidirectional
   1-WL** — colour refinement hashing, at each round, the node's colour

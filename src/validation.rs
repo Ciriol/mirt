@@ -357,7 +357,7 @@ mod tests {
     fn node_id_mismatch_is_detected() {
         let mut g = dag_with(&[1, 2]);
         g.link(1, 2).unwrap();
-        g.get_mut(1).unwrap().set_id(99);
+        g.update_payload(1, |n| n.set_id(99)).unwrap();
         assert_eq!(
             validate_structure(&g),
             Err(ValidationError::NodeIdMismatch { key: 1, id: 99 })
