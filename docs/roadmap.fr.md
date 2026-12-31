@@ -39,6 +39,28 @@ autour de minuit (ex. v0.3.0, v0.6.0).
 ## Prochaines étapes prévues 📋
 
 ### Court terme (v0.17.x)
+- [x] **Chantier A3 — API payload préservant la closure** (note vault 126,
+      arbitrages 2026-12-30, **livré le 2026-12-31**) : `update_payload`
+      API publique remplaçant le `get_mut` low-level (les éditions payload
+      ne doivent pas invalider la closure incrémentale ; `get_mut`
+      déprécié à la livraison A3, non-breaking). État de la dette perf
+      (lot `a2-verify` + re-mesure en protocole alterné, 2026-12-30,
+      note vault 126 suite 18.15) : la dette **validation** était réelle et
+      **traitée en A3-1 (PR #152)** — `check_invariants` **−18 à −23 %**,
+      `try_undirected` **−13 à −15 %** (protocole alterné, constant sur
+      les rounds). Les dettes **algos** (`transitive_reduction`,
+      `canonical_hash`) ne se sont **pas reproduites** en protocole alterné
+      (les arbres s'inversent entre rounds — les comparaisons mono-passage
+      inter-temps étaient du bruit) → **A3-2 clos sans changement de code** ;
+      `canonical_hash_fast` ~+4-5 % borderline (bande de bruit).
+      Leçon actée : claims perf uniquement en protocole alterné
+      (A/B/A/B même session). **Livraison A3-3 (PR #154, mergée le
+      2026-12-31)** : `Graph::update_payload(id, f)` préserve la closure
+      incrémentale (fail-closed sur id inconnu) et `get_mut` est déprécié
+      non-breaking (`#[deprecated(since = "0.18.0")]`) ; bench intra-run
+      (édition + `validate_new_link`, deux graphes n=600 identiques, même
+      session) : **385,65 µs → 42,38 µs, ~9,1× plus rapide (−89 %)** pour
+      l'API qui préserve la closure.
 - [ ] Stabiliser l'API publique en vue de la v1.0
 - [ ] Audit de sécurité complet avant v1.0 — **lots A, B et C résolus**
       (v0.14.0 + PR #18) : 11 alertes corrigées dans les lots A+B ;
