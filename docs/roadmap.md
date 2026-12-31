@@ -62,7 +62,12 @@ dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
       non-breaking (`#[deprecated(since = "0.18.0")]`); intra-run benchmark
       (edit + `validate_new_link`, two identical n=600 graphs, same session):
       **385.65 µs → 42.38 µs, ~9.1× faster (−89 %)** for the
-      closure-preserving API.
+      closure-preserving API. **Hardening in progress on the local
+      `agent/fix-update-payload-atomic` branch (no PR yet):** candidate-based
+      atomic identity/global validation with strict rollback and
+      `PayloadUpdateError`; fresh built-in fast path, full validation for
+      stale closures and external constraints. Updated intra-run benchmark:
+      **192.79 µs → 21.458 µs, ~9.0× faster (−88.9 %)**.
 - [ ] Stabilize public API in preparation for v1.0
 - [ ] Full security audit before v1.0 — **lots A, B and C resolved**
       (v0.14.0 + PR #18): 11 alerts fixed in lots A+B; alert #4 (XML

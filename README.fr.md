@@ -73,7 +73,8 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
 - **Validation, hashs & génération** : `validate_global` / `check_invariants`,
   hashs canoniques, génération aléatoire fail-closed (`try_random_multitree`),
   fermeture transitive incrémentale (`try_rebuild_closure`), mutation du
-  payload préservant la fermeture (`Graph::update_payload`, chantier A3-3)
+  payload atomique, validée globalement et préservant la fermeture
+  (`Graph::update_payload`, chantier A3-3)
 - **Helpers de domaine** : `status`/`backprop`, `sort_children`, module `date`
   derrière la feature optionnelle `dates`, combinateur `DateRooted<C>` (la
   règle grit-rs « les nœuds de date restent des racines », optionnelle)

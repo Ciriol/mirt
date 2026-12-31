@@ -10,13 +10,22 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Ajouté
-- *(model)* `Graph::update_payload(id, update)` — mutation du payload qui
-  **préserve la closure incrémentale** (structure inchangée) ; un id inconnu
-  renvoie `Err(LinkError::NodeNotFound)`. Chantier A3-3 (note vault 126,
-  arbitrage #3) : l'alternative à `get_mut` qui préserve la closure.
-  Bench intra-run (groupe `payload_update`) : le workflow édition +
-  `validate_new_link` est **~9,1× plus rapide** (42,4 µs vs 385,7 µs).
-  3 tests unitaires.
+- *(model)* **BREAKING (pre-1.0, API non publiée) :** `Graph::update_payload(id, update)`
+  — mutation du payload **atomique et validée globalement** sur un candidat privé (`N: Clone`,
+  `C: GlobalConstraints`). Les changements d’identité et les violations de
+  contraintes renvoient `PayloadUpdateError` en laissant nœuds, adjacence,
+  poids et closure incrémentale strictement inchangés ; un id inconnu renvoie
+  `PayloadUpdateError::NodeNotFound` sans exécuter la closure. Les éditions
+  acceptées préservent la closure et `label_hash` continue d’affecter
+  `canonical_hash`. Les hooks `NodeData` sont désormais explicitement documentés
+  comme déterministes et sans effet de bord partagé entre payloads. Le nouveau
+  hook `GlobalConstraints::check_payload_update`
+  utilise par défaut `validate_global` complet pour les contraintes externes ;
+  les contraintes intégrées exploitent le certificat de validité d’une closure
+  fraîche, avec validation complète si elle est périmée. Bench Criterion
+  intra-run (2026-12-31, 100 échantillons) : édition + `validate_new_link` en
+  **21,46 µs contre 192,79 µs** pour `get_mut` (**~9,0× plus rapide**).
+  6 tests unitaires + 9 tests d’intégration publics.
 - *(model)* `Graph::children(id)` / `Graph::parents(id)` — accesseurs publics
   en lecture seule de l'adjacence (chantier A2, note vault 126), qui remplacent
   les `Node::children()` / `Node::parents()` / `PayloadNode` au niveau payload.

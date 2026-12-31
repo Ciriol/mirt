@@ -942,6 +942,7 @@ mod a2_moved_undirected_fixture_tests {
     }
 
     #[test]
+    #[allow(deprecated)] // the id-mismatch fixture intentionally uses get_mut
     fn rejects_incoherent_and_non_simple_graphs() {
         // Missing weight with otherwise symmetric adjacency.
         let mut missing_weight = graph_with_ids(&[0, 1]);
@@ -996,7 +997,7 @@ mod a2_moved_undirected_fixture_tests {
             }))
         ));
         let mut mismatched = graph_with_ids(&[0]);
-        mismatched.update_payload(0, |n| n.set_id(4)).unwrap();
+        mismatched.get_mut(0).unwrap().set_id(4);
         assert!(matches!(
             mismatched.try_undirected(),
             Err(UndirectedError::Validation(

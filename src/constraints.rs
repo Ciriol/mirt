@@ -80,6 +80,25 @@ pub trait GlobalConstraints: Constraints {
     fn check_global<G: GlobalConstraints, N: NodeData<Ix>, E, Ix: IndexType>(
         g: &Graph<G, N, E, Ix>,
     ) -> Result<(), ValidationError<Ix>>;
+
+    /// Validate a graph after [`Graph::update_payload`] installed a candidate
+    /// at `id`. The candidate identity has already been checked and adjacency
+    /// and weights are unchanged.
+    ///
+    /// The default runs [`Graph::validate_global`], so external constraint
+    /// sets remain fail-closed even when the incremental closure is fresh.
+    /// An implementation may override this only when its cheaper check is
+    /// equivalent for every graph state accepted by its public mutators.
+    /// Freshness alone is not a certificate for arbitrary external rules:
+    /// [`Graph::backprop`] and [`Graph::edge_weight_mut`] can change payload
+    /// or weight values while preserving it.
+    fn check_payload_update<G: GlobalConstraints, N: NodeData<Ix>, E, Ix: IndexType>(
+        g: &Graph<G, N, E, Ix>,
+        id: Ix,
+    ) -> Result<(), ValidationError<Ix>> {
+        let _ = id;
+        g.validate_global()
+    }
 }
 
 /// Strict multitree constraints (default): no self-loops, no cycles, no
@@ -174,6 +193,22 @@ impl GlobalConstraints for Multitree {
         }
         Ok(())
     }
+
+    fn check_payload_update<G: GlobalConstraints, N: NodeData<Ix>, E, Ix: IndexType>(
+        g: &Graph<G, N, E, Ix>,
+        _id: Ix,
+    ) -> Result<(), ValidationError<Ix>> {
+        // Rebuilding validates first and structural bypasses invalidate the
+        // closure. backprop/sort_children/edge_weight_mut may preserve it,
+        // but do not alter the state Multitree reads: key==id, adjacency
+        // membership, weight keys, acyclicity and diamonds. NodeData's purity
+        // contract keeps payload hooks from changing other nodes implicitly.
+        if g.closure_fresh() {
+            Ok(())
+        } else {
+            g.validate_global()
+        }
+    }
 }
 
 /// Relaxed DAG constraints: acyclicity only, diamonds are allowed. Suitable
@@ -229,6 +264,19 @@ impl GlobalConstraints for Dag {
         // Acyclicity is already guaranteed by the structural checks;
         // `Dag` allows diamonds, so there is nothing left to verify.
         Ok(())
+    }
+
+    fn check_payload_update<G: GlobalConstraints, N: NodeData<Ix>, E, Ix: IndexType>(
+        g: &Graph<G, N, E, Ix>,
+        _id: Ix,
+    ) -> Result<(), ValidationError<Ix>> {
+        // Same fresh-closure validity certificate as Multitree; Dag adds no
+        // payload-sensitive rule and allows diamonds.
+        if g.closure_fresh() {
+            Ok(())
+        } else {
+            g.validate_global()
+        }
     }
 }
 
@@ -331,6 +379,27 @@ impl<C: GlobalConstraints> GlobalConstraints for DateRooted<C> {
                     node: id,
                 });
             }
+        }
+        Ok(())
+    }
+
+    fn check_payload_update<G: GlobalConstraints, N: NodeData<Ix>, E, Ix: IndexType>(
+        g: &Graph<G, N, E, Ix>,
+        id: Ix,
+    ) -> Result<(), ValidationError<Ix>> {
+        if !g.closure_fresh() {
+            return g.validate_global();
+        }
+
+        // Preserve the wrapped constraints. Their default implementation
+        // still performs full validation; built-ins use the fresh certificate.
+        C::check_payload_update(g, id)?;
+        // NodeData's purity contract confines hook changes to the edited payload.
+        if g.get(id).is_some_and(|n| n.is_date_node()) && !g.parents(id).is_empty() {
+            return Err(ValidationError::DomainRule {
+                rule: "date node stays rooted (no parents)",
+                node: id,
+            });
         }
         Ok(())
     }

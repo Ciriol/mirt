@@ -115,10 +115,14 @@ Three modules from the "Radiate" integration plan (PR #20–#23):
   without rebuilding it; queries then fall back to on-the-fly BFS
   reachability. A fresh closure can therefore never remain authoritative
   on a desynchronised graph (P0 review defect: cycle accepted after a
-  `get_mut` bypass). Chantier A3-3 (vault note 126, arbitrage #3):
-  `update_payload(id, f)` mutates the payload **without** invalidating the
-  closure (structure unchanged) — the recommended API for payload-only
-  mutation; `get_mut` is deprecated (low-level access kept, P1 debt).
+  `get_mut` bypass). Chantier A3-3 (vault note 126, arbitrage #3, hardened
+  2026-12-31): `update_payload(id, f)` applies `f` to a **cloned candidate**,
+  checks identity and global constraints, then commits atomically without
+  invalidating the closure. Every rejection returns `PayloadUpdateError` and
+  strictly restores nodes, adjacency, weights and closure. Built-in
+  constraints use the fresh-closure validity certificate; stale closures and
+  external constraints use full `validate_global`. `get_mut` remains
+  deprecated (low-level access kept, P1 debt).
 - **`src/transaction.rs` — `Graph::transaction()`**: atomic transaction by
   **clone-on-write**. The operations (`add_node`, `link`, `link_weighted`,
   `unlink`, `remove_node`) are validated one by one on the working copy;

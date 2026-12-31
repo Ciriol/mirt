@@ -54,8 +54,8 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// returned payload no longer exposes any structural mutator — it can only
     /// edit the payload. Use the validated operations ([`Graph::link`],
     /// [`Graph::unlink`], [`Graph::try_add_node`]) for structure, and the
-    /// dedicated payload-mutation API (chantier A3, `update_payload`, which
-    /// preserves the closure) for payload-only edits.
+    /// dedicated atomic, globally validated payload-mutation API (chantier
+    /// A3, `update_payload`) when `N: Clone` and `C: GlobalConstraints`.
     ///
     /// **Deprecated low-level access** (A3-3, arbitrage note 126 #4):
     /// **the incremental closure is still invalidated conservatively before
@@ -63,10 +63,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// payload-only: the flag can no longer be trusted, and queries fall back
     /// to on-the-fly reachability until an explicit
     /// [`Graph::try_rebuild_closure`]. Use [`Graph::update_payload`] for
-    /// payload-only edits — it preserves the closure.
+    /// atomic, validated edits when `N: Clone` and `C: GlobalConstraints`;
+    /// this method remains the low-level fallback for other payload/constraint
+    /// types and conservatively invalidates the closure.
     #[deprecated(
         since = "0.18.0",
-        note = "use `Graph::update_payload` for payload edits — it preserves the incremental closure; `get_mut` remains available as a low-level bypass that conservatively invalidates the closure"
+        note = "use `Graph::update_payload` when `N: Clone` and `C: GlobalConstraints` — it atomically validates edits and preserves the closure; `get_mut` remains the low-level fallback for other types and invalidates the closure"
     )]
     pub fn get_mut(&mut self, id: Ix) -> Option<&mut N> {
         // Conservative invalidation (plan P0 MR 2): the caller may mutate
@@ -74,42 +76,6 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         // no longer be authoritative.
         self.closure_valid = false;
         self.nodes.get_mut(&id)
-    }
-
-    /// Apply `update` to the payload of node `id`, **preserving the
-    /// incremental closure** (chantier A3, arbitrage mainteneur 2026-12-30
-    /// note 126 #3 — replaces [`Graph::get_mut`] for payload edits).
-    ///
-    /// The structure is untouched (post-A2 a payload exposes no structural
-    /// mutator anyway), so the reachability closure stays authoritative:
-    /// unlike [`Graph::get_mut`], this does **not** set `closure_valid` to
-    /// false, and subsequent reachability queries keep their O(1) closure
-    /// lookup instead of falling back to on-the-fly BFS.
-    ///
-    /// Fail-closed on unknown id: returns [`LinkError::NodeNotFound`] and
-    /// changes nothing. Never panics.
-    ///
-    /// Note: if the payload's [`NodeData::label_hash`] changes,
-    /// [`Graph::canonical_hash`] changes accordingly (documented contract) —
-    /// the *structural* closure is unaffected.
-    ///
-    /// Note: calling `NodeData::set_id` inside `update` desynchronizes the
-    /// storage key from the payload id (`ValidationError::NodeIdMismatch`,
-    /// caught by `validate_structure`) — the adjacency is untouched, so the
-    /// structural closure remains valid.
-    pub fn update_payload(
-        &mut self,
-        id: Ix,
-        update: impl FnOnce(&mut N),
-    ) -> Result<(), LinkError<Ix>> {
-        let Some(n) = self.nodes.get_mut(&id) else {
-            return Err(LinkError::NodeNotFound(id));
-        };
-        update(n);
-        // Structure unchanged → the incremental closure stays authoritative.
-        // Deliberately NO `self.closure_valid = false` here (contrast with
-        // [`Graph::get_mut`], arbitrage note 126 #3).
-        Ok(())
     }
 
     /// Child ids (outgoing links) of `id`, in insertion order. Read-only;

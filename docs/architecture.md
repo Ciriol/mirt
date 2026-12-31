@@ -118,10 +118,14 @@ Trois modules issus du plan d'intégration « Radiate » (PR #20–#23) :
   reachabilité BFS à la volée. Une closure fraîche ne peut donc jamais
   rester autoritaire sur un graphe désynchronisé (défaut P0 de la revue :
   cycle accepté après bypass `get_mut`). Chantier A3-3 (note vault 126,
-  arbitrage #3) : `update_payload(id, f)` mute le payload **sans** invalider
-  la closure (structure inchangée) — c'est l'API recommandée pour une
-  mutation limitée au payload ; `get_mut` est déprécié (accès low-level
-  conservé, dette P1).
+  arbitrage #3, durci le 2026-12-31) : `update_payload(id, f)` applique `f`
+  à un **candidat cloné**, vérifie l’identité et les contraintes globales,
+  puis committe atomiquement sans invalider la closure. Tout refus renvoie
+  `PayloadUpdateError` et restaure strictement nœuds, adjacence, poids et
+  closure. Les contraintes intégrées exploitent le certificat de validité
+  d’une closure fraîche ; une closure périmée et les contraintes externes
+  utilisent `validate_global` complet. `get_mut` reste déprécié (accès
+  low-level conservé, dette P1).
 - **`src/transaction.rs` — `Graph::transaction()`** : transaction atomique par
   **clone-on-write**. Les opérations (`add_node`, `link`, `link_weighted`,
   `unlink`, `remove_node`) sont validées une par une sur la copie de travail ;

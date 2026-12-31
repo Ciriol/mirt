@@ -60,7 +60,13 @@ autour de minuit (ex. v0.3.0, v0.6.0).
       non-breaking (`#[deprecated(since = "0.18.0")]`) ; bench intra-run
       (édition + `validate_new_link`, deux graphes n=600 identiques, même
       session) : **385,65 µs → 42,38 µs, ~9,1× plus rapide (−89 %)** pour
-      l'API qui préserve la closure.
+      l'API qui préserve la closure. **Durcissement en cours sur la branche
+      locale `agent/fix-update-payload-atomic` (pas encore de PR)** : candidat
+      cloné, validation atomique de l’identité et des contraintes globales,
+      rollback strict et `PayloadUpdateError` ; chemin rapide intégré sur
+      closure fraîche, validation complète sinon et pour les contraintes
+      externes. Nouveau bench intra-run : **192,79 µs → 21,458 µs, ~9,0×
+      plus rapide (−88,9 %)**.
 - [ ] Stabiliser l'API publique en vue de la v1.0
 - [ ] Audit de sécurité complet avant v1.0 — **lots A, B et C résolus**
       (v0.14.0 + PR #18) : 11 alertes corrigées dans les lots A+B ;
