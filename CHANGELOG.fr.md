@@ -10,6 +10,12 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Ajouté
+- *(tests)* Élargir l’oracle de la forme canonique exacte : les 65 536 graphes
+  à 4 nœuds avec chaque assignation de deux labels, 24 graphes déterministes
+  à 5/6 nœuds avec six renumérotations chacun, quatre fixtures
+  multi-composantes, et des vérifications de complétude/unicité des
+  permutations en force brute jusqu’à 6 nœuds. La cible d’intégration
+  `canonical_form` complète reste autour de 4 s en debug.
 
 ### Modifié
 - *(model)* **BREAKING (pre-1.0) :** `Graph::update_payload` prend désormais
