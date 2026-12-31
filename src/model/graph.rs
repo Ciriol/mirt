@@ -41,17 +41,22 @@ pub(crate) struct Adj<Ix: IndexType = i64> {
 ///
 /// **Security note (deserialization)**: since chantier A2 (note 126) the
 /// format is serde v2 (`nodes` + explicit `links`) and `Deserialize` is
-/// **fail-closed**: it rebuilds through the validated paths
-/// (`try_add_node` + `link_weighted`), so any incoherent input (duplicate id,
-/// link to an unknown id, cycle, diamond under `Multitree`, missing weight)
-/// is refused with a structured error instead of being accepted as-is.
-/// The incremental closure stays dormant after deserialization — call
-/// [`Graph::try_rebuild_closure`] explicitly. `Serialize` is fail-closed
-/// too: a link without a weight entry (incoherent graph) fails the
-/// serialization instead of being silently dropped. Algorithms remain hardened
-/// against incoherent graphs built through the documented low-level bypasses
-/// (no panic on the audited paths; **not** a blanket guarantee — the audit is
-/// path-by-path, and `get_mut` remains a documented low-level bypass).
+/// **fail-closed for per-node and per-link reconstruction**: it rebuilds
+/// through the validated paths (`try_add_node` + `link_weighted`), so any
+/// incoherent input (duplicate id, link to an unknown id, cycle, diamond under
+/// `Multitree`, missing weight) is refused with a structured error instead of
+/// being accepted as-is. It deliberately keeps only the `C: Constraints` bound
+/// and does not invoke arbitrary custom `GlobalConstraints::check_global`
+/// rules; use [`Graph::deserialize_validated`] (when `C: GlobalConstraints`)
+/// or call [`Graph::validate_global`] explicitly for whole-graph validation of
+/// untrusted input. The incremental closure stays dormant after
+/// deserialization — call [`Graph::try_rebuild_closure`] explicitly.
+/// `Serialize` is fail-closed too: a link without a weight entry (incoherent
+/// graph) fails the serialization instead of being silently dropped.
+/// Algorithms remain hardened against incoherent graphs built through the
+/// documented low-level bypasses (no panic on the audited paths; **not** a
+/// blanket guarantee — the audit is path-by-path, and `get_mut` remains a
+/// documented low-level bypass).
 pub struct Graph<C: Constraints = Multitree, N = Node, E = (), Ix: IndexType = i64> {
     /// Node storage. Private on purpose: mutating it directly would bypass link
     /// validation and could break the constraint invariants. Use `nodes()` to

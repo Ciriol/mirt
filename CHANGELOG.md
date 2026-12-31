@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- *(model)* `Graph::deserialize_validated(deserializer)` — backward-compatible,
+  opt-in deserialization helper for `C: GlobalConstraints`. It reuses the
+  existing serde v2 per-node/per-link reconstruction, then runs
+  `validate_global()` (structural checks plus `C::check_global`) and maps
+  failures through `serde::de::Error::custom`. The existing `Deserialize`
+  implementation keeps its `C: Constraints` bound. Public integration tests
+  pin a custom global-only rule, compatibility with constraints that do not
+  implement `GlobalConstraints`, and a valid graph round-trip.
 - *(model)* **BREAKING (pre-1.0, unreleased API):** `Graph::update_payload(id, update)`
   — **atomic, globally validated** payload mutation on a private candidate (`N: Clone`,
   `C: GlobalConstraints`). Identity changes and constraint violations return

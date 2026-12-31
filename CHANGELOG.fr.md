@@ -10,6 +10,15 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Ajouté
+- *(model)* `Graph::deserialize_validated(deserializer)` — helper de
+  désérialisation optionnel et rétrocompatible pour `C: GlobalConstraints`.
+  Il réutilise la reconstruction serde v2 existante par nœud et par lien,
+  puis appelle `validate_global()` (contrôles structurels et
+  `C::check_global`) et convertit les échecs avec
+  `serde::de::Error::custom`. L'implémentation `Deserialize` existante
+  conserve sa borne `C: Constraints`. Des tests d'intégration publics couvrent
+  une règle globale personnalisée, la compatibilité avec les contraintes sans
+  `GlobalConstraints` et le round-trip d'un graphe valide.
 - *(model)* **BREAKING (pre-1.0, API non publiée) :** `Graph::update_payload(id, update)`
   — mutation du payload **atomique et validée globalement** sur un candidat privé (`N: Clone`,
   `C: GlobalConstraints`). Les changements d’identité et les violations de

@@ -140,6 +140,14 @@ b.link(1, 2); // endpoints may be declared later; checked at build()
 let g = b.build()?; // Err(BuildError) if the graph violates the constraints
 ```
 
+For serialized input that must also satisfy whole-graph rules, use
+`Graph::deserialize_validated(deserializer)` when `C: GlobalConstraints`. It
+performs the same serde v2 reconstruction as `Deserialize`, then runs
+`validate_global()` (structural checks plus `C::check_global`). The existing
+`Deserialize` implementation remains backward-compatible with its
+`C: Constraints` bound; custom global-only rules are enforced by the new
+helper or by an explicit `validate_global()` call.
+
 A runnable genealogical-tree example (with Graphviz DOT export) lives in
 [`examples/genealogy.rs`](examples/genealogy.rs):
 `cargo run --example genealogy --features petgraph-compat`
