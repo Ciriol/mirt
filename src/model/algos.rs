@@ -1252,3 +1252,393 @@ impl<C: Constraints, E, Ix: IndexType> Graph<C, Node<Ix>, E, Ix> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod hardening_tests {
+    use super::super::*;
+
+    /// Chantier A2 (note 126): adjacency lives in `Graph::adj`, so the fixture
+    /// helper returns the payload and its adjacency entry separately.
+    fn node(id: i64, children: Vec<i64>) -> (Node, Adj<i64>) {
+        (
+            Node::new(id, format!("n{id}")),
+            Adj {
+                parents: Vec::new(),
+                children,
+            },
+        )
+    }
+
+    /// Build a graph literal from `(payload, adjacency)` pairs (same-module
+    /// test: direct access to the private `nodes`/`adj` fields).
+    fn graph_from(parts: Vec<(i64, Node, Adj<i64>)>) -> Graph {
+        let mut nodes = HashMap::new();
+        let mut adj = HashMap::new();
+        for (id, n, a) in parts {
+            nodes.insert(id, n);
+            adj.insert(id, a);
+        }
+        Graph {
+            nodes,
+            adj,
+            weights: HashMap::new(),
+            desc: HashMap::new(),
+            anc: HashMap::new(),
+            closure_valid: false,
+            _constraints: PhantomData,
+        }
+    }
+
+    /// Incoherent graph (e.g. hand-crafted or partially corrupted import):
+    /// node 1 lists child 2 which does not exist. Algorithms must not panic.
+    #[test]
+    fn dangling_child_never_panics() {
+        let (n1, a1) = node(1, vec![2, 3]);
+        let (n3, a3) = node(3, vec![]);
+        let g: Graph = graph_from(vec![(1, n1, a1), (3, n3, a3)]);
+        assert!(!g.has_back_edge());
+        assert!(!g.has_diamond());
+        let problems = g.check_invariants();
+        assert!(problems.iter().any(|p| p.contains("missing child 2")));
+        // traversals are safe too
+        let _ = g.topological_order();
+        let _ = g.ancestor_ids(3);
+        let _ = g.dag_longest_path_length(Some(1), |_, _| 1.0);
+    }
+
+    /// Regression (code-scanning alert #3): a cycle in a disconnected
+    /// component that has no root must be detected even when another
+    /// component has a root — check_invariants must not pass a cyclic graph.
+    #[test]
+    fn back_edge_in_disconnected_component_is_detected() {
+        // Isolated root: no parents, no children.
+        let (n1, a1) = node(1, vec![]);
+        // Disconnected 2-cycle 2 <-> 3 with consistent parent backlinks:
+        // no dangling id, and no root in this component.
+        let n2 = Node::new(2, "n2");
+        let a2 = Adj {
+            parents: vec![3],
+            children: vec![3],
+        };
+        let n3 = Node::new(3, "n3");
+        let a3 = Adj {
+            parents: vec![2],
+            children: vec![2],
+        };
+        let g: Graph = graph_from(vec![(1, n1, a1), (2, n2, a2), (3, n3, a3)]);
+        assert!(g.has_back_edge());
+        let problems = g.check_invariants();
+        assert!(problems.iter().any(|p| p.contains("cycle")));
+    }
+
+    /// Control: a valid multitree has no back edge and passes the audit.
+    /// Built by struct literal so the test is independent of the `unchecked`
+    /// feature (which skips link validation under `--all-features`).
+    #[test]
+    fn back_edge_absent_on_valid_multitree() {
+        // 1 -> {2, 3}, 2 -> 4 : a valid multitree (no cycle, no diamond).
+        let (n1, a1) = node(1, vec![2, 3]);
+        let n2 = Node::new(2, "n2");
+        let a2 = Adj {
+            parents: vec![1],
+            children: vec![4],
+        };
+        let n3 = Node::new(3, "n3");
+        let a3 = Adj {
+            parents: vec![1],
+            children: vec![],
+        };
+        let n4 = Node::new(4, "n4");
+        let a4 = Adj {
+            parents: vec![2],
+            children: vec![],
+        };
+        let g: Graph = graph_from(vec![(1, n1, a1), (2, n2, a2), (3, n3, a3), (4, n4, a4)]);
+        assert!(!g.has_back_edge());
+        assert!(g.check_invariants().is_empty());
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod generations_and_dot_tests {
+    use super::super::*;
+    use crate::constraints::Dag;
+
+    #[test]
+    fn topological_generations_diamond() {
+        // DAG with diamond: 1 -> {2,3} -> 4
+        // Note: Graph<Multitree> would reject the diamond, so we use Graph<Dag>
+        let mut g: Graph<Dag> = Graph::new();
+        g.add_node(Node::new(1, "root"));
+        g.add_node(Node::new(2, "a"));
+        g.add_node(Node::new(3, "b"));
+        g.add_node(Node::new(4, "leaf"));
+        g.link(1, 2).unwrap();
+        g.link(1, 3).unwrap();
+        g.link(2, 4).unwrap();
+        g.link(3, 4).unwrap();
+
+        let gens = g.topological_generations();
+        assert_eq!(gens.len(), 3);
+        assert_eq!(gens[0], vec![1]); // root
+        assert_eq!(gens[1], vec![2, 3]); // middle layer
+        assert_eq!(gens[2], vec![4]); // leaf (depth 2 via either path)
+    }
+
+    #[test]
+    fn topological_generations_chain() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "n1"));
+        g.add_node(Node::new(2, "n2"));
+        g.add_node(Node::new(3, "n3"));
+        g.link(1, 2).unwrap();
+        g.link(2, 3).unwrap();
+
+        let gens = g.topological_generations();
+        assert_eq!(gens.len(), 3);
+        assert_eq!(gens[0], vec![1]);
+        assert_eq!(gens[1], vec![2]);
+        assert_eq!(gens[2], vec![3]);
+    }
+
+    #[test]
+    fn topological_generations_empty() {
+        let g: Graph = Graph::new();
+        let gens = g.topological_generations();
+        assert!(gens.is_empty() || (gens.len() == 1 && gens[0].is_empty()));
+    }
+
+    #[test]
+    fn topological_generations_multiple_roots() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "r1"));
+        g.add_node(Node::new(2, "r2"));
+        g.add_node(Node::new(3, "child"));
+        g.link(1, 3).unwrap();
+        g.link(2, 3).unwrap();
+
+        let gens = g.topological_generations();
+        assert_eq!(gens.len(), 2);
+        assert_eq!(gens[0], vec![1, 2]); // both roots, sorted by id
+        assert_eq!(gens[1], vec![3]);
+    }
+
+    #[test]
+    fn to_dot_basic() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "root"));
+        g.add_node(Node::new(2, "child"));
+        g.link(1, 2).unwrap();
+
+        let dot = g.to_dot();
+        assert!(dot.contains("digraph {"));
+        assert!(dot.contains("\"1\" -> \"2\""));
+        assert!(dot.contains("rankdir=TB"));
+        assert!(dot.ends_with("}\n"));
+    }
+
+    #[test]
+    fn to_dot_with_weights() {
+        let mut g: Graph<Multitree, Node, i32> = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        g.add_node(Node::new(2, "b"));
+        g.link_weighted(1, 2, 42).unwrap();
+
+        let dot = g.to_dot();
+        assert!(dot.contains("\"1\" -> \"2\""));
+        assert!(dot.contains("42"));
+    }
+
+    #[test]
+    fn to_dot_empty() {
+        let g: Graph = Graph::new();
+        let dot = g.to_dot();
+        assert!(dot.contains("digraph {"));
+        assert!(dot.ends_with("}\n"));
+    }
+
+    // --- lexicographical_topological_sort ---
+
+    #[test]
+    fn lexicographical_topological_sort_by_name() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "zebra"));
+        g.add_node(Node::new(2, "apple"));
+        g.add_node(Node::new(3, "banana"));
+        g.link(1, 3).unwrap();
+        g.link(2, 3).unwrap();
+
+        // Both 1 and 2 are roots; "apple" < "zebra" so 2 comes first
+        let order = g.lexicographical_topological_sort(|n: &Node| n.name.clone());
+        assert_eq!(order, vec![2, 1, 3]);
+    }
+
+    #[test]
+    fn lexicographical_topological_sort_by_id() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(3, "c"));
+        g.add_node(Node::new(1, "a"));
+        g.add_node(Node::new(2, "b"));
+        g.link(1, 3).unwrap();
+        g.link(2, 3).unwrap();
+
+        let order = g.lexicographical_topological_sort(|n: &Node| n.id);
+        assert_eq!(order, vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn lexicographical_topological_sort_chain() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        g.add_node(Node::new(2, "b"));
+        g.add_node(Node::new(3, "c"));
+        g.link(1, 2).unwrap();
+        g.link(2, 3).unwrap();
+
+        let order = g.lexicographical_topological_sort(|n: &Node| n.name.clone());
+        assert_eq!(order, vec![1, 2, 3]);
+    }
+
+    // --- edge_weight_mut ---
+
+    #[test]
+    fn edge_weight_mut_updates_in_place() {
+        let mut g: Graph<Multitree, Node, i32> = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        g.add_node(Node::new(2, "b"));
+        g.link_weighted(1, 2, 10).unwrap();
+
+        assert_eq!(g.edge_weight(1, 2), Some(&10));
+
+        if let Some(w) = g.edge_weight_mut(1, 2) {
+            *w = 42;
+        }
+        assert_eq!(g.edge_weight(1, 2), Some(&42));
+    }
+
+    #[test]
+    fn edge_weight_mut_nonexistent_returns_none() {
+        let mut g: Graph<Multitree, Node, i32> = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        assert!(g.edge_weight_mut(1, 99).is_none());
+    }
+
+    // --- to_graphml ---
+
+    #[test]
+    fn to_graphml_basic() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "root"));
+        g.add_node(Node::new(2, "child"));
+        g.link(1, 2).unwrap();
+
+        let xml = g.to_graphml();
+        assert!(xml.contains("<graphml"));
+        assert!(xml.contains("<node id=\"1\">"));
+        assert!(xml.contains("<node id=\"2\">"));
+        assert!(xml.contains("<edge source=\"1\" target=\"2\"/>"));
+        assert!(xml.contains("</graphml>"));
+    }
+
+    #[test]
+    fn to_graphml_empty() {
+        let g: Graph = Graph::new();
+        let xml = g.to_graphml();
+        assert!(xml.contains("<graphml"));
+        assert!(xml.contains("</graphml>"));
+    }
+
+    // --- to_node_link_json ---
+
+    #[test]
+    fn to_node_link_json_basic() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "root"));
+        g.add_node(Node::new(2, "child"));
+        g.link(1, 2).unwrap();
+
+        let json = g.to_node_link_json();
+        assert!(json.contains("\"nodes\":["));
+        assert!(json.contains("\"links\":["));
+        assert!(json.contains("\"id\":1"));
+        assert!(json.contains("\"id\":2"));
+        assert!(json.contains("\"source\":1,\"target\":2"));
+    }
+
+    #[test]
+    fn to_node_link_json_empty() {
+        let g: Graph = Graph::new();
+        let json = g.to_node_link_json();
+        assert!(json.contains("\"nodes\":[]"));
+        assert!(json.contains("\"links\":[]"));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod meld_tests {
+    use super::super::*;
+
+    /// Regression (code-scanning alert #13): on id conflict, the node of
+    /// `other` must be added with a fresh id (documented behavior) and its
+    /// payload preserved; non-conflicting nodes keep their id.
+    #[test]
+    fn meld_conflict_gets_fresh_id_and_keeps_payload() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "self-one"));
+
+        let mut other: Graph = Graph::new();
+        other.add_node(Node::new(1, "other-one"));
+        other.add_node(Node::new(2, "other-two"));
+        other.link(1, 2).unwrap();
+
+        g.meld(&other).unwrap();
+
+        assert_eq!(g.nodes().len(), 3);
+        // Conflict on id 1: self's node is untouched…
+        assert_eq!(g.nodes()[&1].name, "self-one");
+        // …and other's node 1 is added under a fresh id (max id 2 + 1 = 3).
+        assert_eq!(g.nodes()[&3].name, "other-one");
+        // Non-conflicting node keeps its id.
+        assert_eq!(g.nodes()[&2].name, "other-two");
+        // The link of `other` is applied through the id mapping: 3 -> 2.
+        assert_eq!(g.children(3).to_vec(), vec![2]);
+        assert_eq!(g.parents(2).to_vec(), vec![3]);
+    }
+
+    /// Regression (alert #13, second vector): a dangling child id in `other`
+    /// must return an error, not panic — and `self` stays unchanged (atomic).
+    #[test]
+    fn meld_dangling_child_errors_without_panic() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "self-one"));
+
+        // Chantier A2: adjacency in `adj`, payload via `Node::new`.
+        let mut nodes = HashMap::new();
+        nodes.insert(1, Node::new(1, "other-one"));
+        let adj = HashMap::from([(
+            1,
+            Adj {
+                parents: vec![],
+                children: vec![99],
+            },
+        )]);
+        let other: Graph = Graph {
+            nodes,
+            adj,
+            weights: HashMap::new(),
+            desc: HashMap::new(),
+            anc: HashMap::new(),
+            closure_valid: false,
+            _constraints: PhantomData,
+        };
+
+        let err = g.meld(&other).unwrap_err();
+        assert_eq!(err, LinkError::NodeNotFound(99));
+        // Atomic: self is unchanged.
+        assert_eq!(g.nodes().len(), 1);
+        assert_eq!(g.nodes()[&1].name, "self-one");
+    }
+}
