@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use super::{Graph, NodeData};
-use crate::constraints::Constraints;
+use crate::constraints::{Constraints, GlobalConstraints};
 use crate::index::IndexType;
 use crate::validation::ValidationError;
 
@@ -99,12 +99,84 @@ impl<
     }
 }
 
-/// Manual `Deserialize` (serde v2, chantier A2) — **fail-closed**: the graph is
-/// rebuilt through the validated paths (`try_add_node` + `link_weighted`),
-/// and the `parents` lists are derived from the `children` by `link_weighted`.
-/// Any incoherent input (payload id ≠ map key, duplicate id, link to an
-/// unknown id, duplicate link, cycle, diamond under `Multitree`, …) is
-/// refused with a structured error; the closure stays dormant.
+/// Rebuild a graph from the serde v2 wire format through the validated
+/// per-node and per-link paths. Shared by `Deserialize` and
+/// [`Graph::deserialize_validated`] so both paths have exactly the same wire
+/// and reconstruction semantics.
+fn deserialize_graph<'de, C, N, E, Ix, D>(deserializer: D) -> Result<Graph<C, N, E, Ix>, D::Error>
+where
+    C: Constraints,
+    N: NodeData<Ix> + Clone + serde::Deserialize<'de>,
+    E: Clone + serde::Deserialize<'de>,
+    Ix: IndexType + serde::Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    let wire = <GraphWire<N, E, Ix> as serde::Deserialize>::deserialize(deserializer)?;
+    let mut g = Graph::<C, N, E, Ix>::new();
+    for (key, payload) in wire.nodes {
+        if payload.id() != key {
+            return Err(serde::de::Error::custom(ValidationError::NodeIdMismatch {
+                key,
+                id: payload.id(),
+            }));
+        }
+        g.try_add_node(payload).map_err(serde::de::Error::custom)?;
+    }
+    for link in wire.links {
+        g.link_weighted(link.origin, link.dest, link.weight)
+            .map_err(serde::de::Error::custom)?;
+    }
+    Ok(g)
+}
+
+impl<C, N, E, Ix> Graph<C, N, E, Ix>
+where
+    C: GlobalConstraints,
+    N: NodeData<Ix>,
+    Ix: IndexType,
+{
+    /// Deserialize a graph and validate the whole graph before returning it.
+    ///
+    /// This is the fail-closed counterpart of [`serde::Deserialize`] for
+    /// constraint sets implementing [`GlobalConstraints`]. It first performs
+    /// the same wire reconstruction as `Deserialize` (`try_add_node` +
+    /// `link_weighted`), then calls [`Graph::validate_global`], which runs the
+    /// structural checks and the constraint set's [`GlobalConstraints::check_global`]
+    /// rule. Arbitrary custom whole-graph rules are therefore enforced here,
+    /// while the incremental closure stays dormant.
+    ///
+    /// # Errors
+    ///
+    /// Returns the deserializer's error when the wire format, per-node or
+    /// per-link reconstruction, structural validation, or a custom global
+    /// constraint fails. Validation failures are converted with
+    /// [`serde::de::Error::custom`].
+    pub fn deserialize_validated<'de, D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        N: Clone + serde::Deserialize<'de>,
+        E: Clone + serde::Deserialize<'de>,
+        Ix: serde::Deserialize<'de>,
+        D: serde::Deserializer<'de>,
+    {
+        let graph: Self = deserialize_graph(deserializer)?;
+        graph.validate_global().map_err(serde::de::Error::custom)?;
+        Ok(graph)
+    }
+}
+
+/// Manual `Deserialize` (serde v2, chantier A2) — **fail-closed** for the
+/// per-node and per-link reconstruction: the graph is rebuilt through the
+/// validated paths (`try_add_node` + `link_weighted`), and the `parents` lists
+/// are derived from the `children` by `link_weighted`. Any incoherent input
+/// (payload id ≠ map key, duplicate id, link to an unknown id, duplicate link,
+/// cycle, diamond under `Multitree`, …) is refused with a structured error;
+/// the closure stays dormant.
+///
+/// This implementation deliberately keeps only the `C: Constraints` bound for
+/// backward compatibility. It does **not** call `GlobalConstraints::check_global`:
+/// use [`Graph::deserialize_validated`] when `C: GlobalConstraints`, or call
+/// [`Graph::validate_global`] explicitly after deserialization, when arbitrary
+/// custom whole-graph rules must also be enforced.
 impl<'de, C, N, E, Ix> serde::Deserialize<'de> for Graph<C, N, E, Ix>
 where
     C: Constraints,
@@ -113,22 +185,7 @@ where
     Ix: IndexType + serde::Deserialize<'de>,
 {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let wire = GraphWire::<N, E, Ix>::deserialize(deserializer)?;
-        let mut g = Graph::<C, N, E, Ix>::new();
-        for (key, payload) in wire.nodes {
-            if payload.id() != key {
-                return Err(serde::de::Error::custom(ValidationError::NodeIdMismatch {
-                    key,
-                    id: payload.id(),
-                }));
-            }
-            g.try_add_node(payload).map_err(serde::de::Error::custom)?;
-        }
-        for link in wire.links {
-            g.link_weighted(link.origin, link.dest, link.weight)
-                .map_err(serde::de::Error::custom)?;
-        }
-        Ok(g)
+        deserialize_graph(deserializer)
     }
 }
 

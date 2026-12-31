@@ -146,6 +146,15 @@ b.link(1, 2); // extrémités pouvant être déclarées plus tard ; vérifié au
 let g = b.build()?; // Err(BuildError) si le graphe viole les contraintes
 ```
 
+Pour une entrée sérialisée qui doit aussi satisfaire des règles globales,
+utiliser `Graph::deserialize_validated(deserializer)` lorsque
+`C: GlobalConstraints`. Cette méthode effectue la même reconstruction serde v2
+que `Deserialize`, puis appelle `validate_global()` (contrôles structurels et
+`C::check_global`). L'implémentation `Deserialize` existante conserve sa borne
+`C: Constraints` pour rester rétrocompatible ; les règles globales
+personnalisées sont appliquées par le nouvel helper ou par un appel explicite à
+`validate_global()`.
+
 Un exemple exécutable d'arbre généalogique (avec export Graphviz DOT) est
 dans [`examples/genealogy.rs`](examples/genealogy.rs) :
 `cargo run --example genealogy --features petgraph-compat`
