@@ -3,10 +3,11 @@
 //! commun (LCA), chemins, antichaînes et couvertures de chaînes (Dilworth),
 //! profondeur/hauteur, sous-arbres induits, filter/try_filter, diff_subtrees.
 //! Déplacé depuis `model/mod.rs` — chantier A4 lot 3 (note vault 127).
-//! Les helpers privés encore appelés par du code restant dans `mod.rs` ou
-//! `closure.rs` (reachable, copy_nodes_into, copy_all_nodes_into,
-//! copy_ids_into, reapply_edges_fail_closed, edge_is_redundant) y restent :
-//! visibles depuis les sous-modules descendants de `model`.
+//! Les helpers privés encore appelés par du code restant dans `mod.rs`,
+//! `closure.rs` ou `algos.rs` (reachable, copy_nodes_into, copy_ids_into,
+//! reapply_edges_fail_closed, edge_is_redundant) y restent : visibles depuis
+//! les sous-modules descendants de `model`. `copy_all_nodes_into` a rejoint
+//! `algos.rs` au lot A4-5b avec la paire transitive-reduction.
 
 use std::collections::{HashMap, HashSet};
 
