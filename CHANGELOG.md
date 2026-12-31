@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- *(tests)* Broaden the exact canonical-form oracle: all 65,536 graphs on 4
+  nodes with every assignment of two labels, 24 deterministic 5/6-node graphs
+  with six renumberings each, four multi-component fixtures, and
+  completeness/uniqueness checks for brute-force permutations through 6 nodes.
+  The full `canonical_form` integration target remains about 4 s in debug.
 
 ### Changed
 - *(model)* **BREAKING (pre-1.0):** `Graph::update_payload` now has the
