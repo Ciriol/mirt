@@ -981,6 +981,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on seeded random DAGs.
 
 ### Documentation
+- *(docs)* **Clarified the WL fingerprint contract**: `canonical_hash` and
+  `canonical_hash_fast` are not canonical forms or isomorphism proofs; equal
+  fingerprints do not imply isomorphism, including the documented alternating
+  C8 vs 2×C4 collision. They are not cryptographic identifiers or persistent
+  identifiers guaranteed across toolchains/releases. Corrected the fast-path
+  description to exactly 2 bidirectional WL rounds, aligned the rustdoc and
+  README EN/FR, and removed the implication that these fingerprints can serve
+  as Merkle/CAS content identifiers in `docs/domaines.md` and
+  `docs/domaines.fr.md`. No algorithm or public signature change.
 - *(docs)* **Claims-verification pass fixes** (2026-12-30 audit of documented
   claims vs code, `origin/master` `6234e5e`): migrated `docs/architecture.md`
   / `docs/en/architecture.md` / quickstarts to the post-chantier-A2 `NodeData`

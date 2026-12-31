@@ -1,9 +1,12 @@
-//! Hachage canonique de `Graph` : `canonical_hash` (refinement WL
-//! bidirectionnel jusqu'à point fixe), `canonical_hash_fast` (2 rounds
+//! Empreintes de graphe de `Graph` : `canonical_hash` (raffinement WL
+//! bidirectionnel jusqu'au point fixe), `canonical_hash_fast` (2 rounds
 //! exactement), `dfs_sequence_hash`, et leurs helpers privés
 //! (`bottom_up_labels`, `wl_bidir_colors` — tous leurs appelants sont dans
-//! ce module). Déplacé depuis `model/mod.rs` — chantier A4 lot 4
-//! (note vault 127).
+//! ce module). Les noms `canonical_hash*` sont historiques : il s'agit
+//! d'empreintes WL, pas de formes canoniques ni de preuves d'isomorphisme.
+//! Les valeurs `u64` ne sont pas des identifiants cryptographiques ou
+//! persistants garantis entre toolchains. Déplacé depuis `model/mod.rs` —
+//! chantier A4 lot 4 (note vault 127).
 
 use std::collections::{HashMap, HashSet};
 
@@ -13,11 +16,11 @@ use crate::index::IndexType;
 
 impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// One bottom-up pass of WL-style labelling: each node's label hashes its
-    /// (name, alias) and the **sorted** labels of its children. On a tree or
-    /// multitree a single post-order pass is already canonical (AHU-style),
-    /// O(V + E log E). Since the bidirectional-WL rework the canonical hashes
-    /// below use `wl_bidir_colors` instead; this helper now only feeds
-    /// `dfs_sequence_hash`.
+    /// (name, alias) and the **sorted** labels of its children. On a rooted
+    /// tree this is an AHU-style labeling, O(V + E log E), not a general
+    /// canonical-form or isomorphism proof. Since the bidirectional-WL rework
+    /// the fingerprints below use `wl_bidir_colors` instead; this helper now
+    /// only feeds `dfs_sequence_hash`.
     fn bottom_up_labels(&self) -> HashMap<Ix, u64> {
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
@@ -102,13 +105,21 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         color
     }
 
-    /// Fast canonical hash: **2 rounds of bidirectional WL refinement** —
+    /// Fast WL fingerprint: **2 rounds of bidirectional WL refinement** —
     /// each round hashes the node's colour with the sorted colours of its
     /// parents *and* its children (see [`Graph::canonical_hash`]) — instead
     /// of iterating WL to its fixpoint (up to `n` rounds). Same invariance as
     /// [`Graph::canonical_hash`] (under id renumbering and neighbour order)
-    /// and the same documented WL-1 limit (the biregular n=8 pair of
-    /// `tests/hash_wl.rs` still collides), at O(V + E log E) for the 2 rounds.
+    /// within the same implementation and toolchain, and the same documented
+    /// WL-1 limit (the biregular n=8 pair of `tests/hash_wl.rs` still
+    /// collides), at O(V + E log E) for the 2 rounds.
+    ///
+    /// **Contract limit:** this is not a canonical form or an isomorphism
+    /// proof: equal fingerprints do not imply isomorphic graphs. It is not a
+    /// cryptographic identifier or a persistent identifier guaranteed to be
+    /// stable across toolchains or releases. The `u64` uses `DefaultHasher`
+    /// and the payload's `NodeData::label_hash`; use a canonical serialization
+    /// and an appropriate cryptographic hash for content addressing.
     #[must_use]
     pub fn canonical_hash_fast(&self) -> u64 {
         use std::collections::hash_map::DefaultHasher;
@@ -164,18 +175,25 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
         h.finish()
     }
 
-    /// Canonical hash of the multitree, invariant under node-id renumbering
-    /// and neighbour order: **bidirectional 1-WL** (Weisfeiler & Lehman, 1968)
-    /// colour refinement — initial colour = `label_hash(name, alias)` (so the
-    /// hash compares structure *and* names), then each round sets
+    /// WL fingerprint of the multitree (the method name is historical),
+    /// invariant under node-id renumbering and neighbour order within the
+    /// same implementation and toolchain: **bidirectional 1-WL**
+    /// (Weisfeiler & Lehman, 1968) colour refinement — initial colour =
+    /// `label_hash(name, alias)` (so the fingerprint compares structure *and*
+    /// names), then each round sets
     /// `next[v] = H(color[v], sorted parent colours, sorted child colours)`,
     /// for at most `n` rounds (`n` = node count); the loop stops early only
     /// on a fixpoint (defensive break, generically never taken). The returned
-    /// hash is `H(sorted final colours)`.
+    /// value is `H(sorted final colours)`.
     ///
-    /// Documented limit: no 1-WL variant is adequate in general — the
+    /// **Contract limit:** no 1-WL variant is adequate in general — the
     /// biregular pair at n=8 (alternating C8 vs 2×C4, see `tests/hash_wl.rs`)
-    /// gets the same hash under every WL-1 refinement, this one included.
+    /// gets the same fingerprint under every WL-1 refinement, this one
+    /// included. Equal fingerprints therefore do not prove isomorphism. This
+    /// is not a cryptographic identifier or a persistent identifier
+    /// guaranteed to remain stable across toolchains or releases; use a
+    /// canonical serialization and an appropriate cryptographic hash for
+    /// content addressing.
     #[must_use]
     pub fn canonical_hash(&self) -> u64 {
         use std::collections::hash_map::DefaultHasher;

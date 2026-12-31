@@ -1067,6 +1067,16 @@ d'inclusion reste épinglé). `degree_centrality*` filtrait déjà et n'est pas
   seedés.
 
 ### Documentation
+- *(docs)* **Clarification du contrat des empreintes WL** : `canonical_hash`
+  et `canonical_hash_fast` ne sont pas des formes canoniques ni des preuves
+  d'isomorphisme ; des empreintes égales ne prouvent pas l'isomorphisme, y
+  compris pour la collision documentée C8 alterné / 2×C4 alterné. Ce ne sont
+  pas des identifiants cryptographiques ni persistants garantis entre
+  toolchains ou versions. Description du chemin rapide corrigée (exactement
+  2 rounds de WL bidirectionnel), rustdoc et README EN/FR alignés, et
+  suppression de l'implication que ces empreintes peuvent servir
+  d'identifiants de contenu Merkle/CAS dans `docs/domaines.md` et
+  `docs/domaines.fr.md`. Aucun changement d'algorithme ou de signature publique.
 - *(docs)* **Corrections de la passe de vérification des affirmations**
   (audit 2026-12-30 des affirmations documentées vs code, `origin/master`
   `6234e5e`) : migration de `docs/architecture.md` / `docs/en/architecture.md`
