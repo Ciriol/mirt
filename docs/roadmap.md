@@ -1,7 +1,7 @@
 # mirt-core Roadmap
 
 Project roadmap. Last updated: 2026-12-31
-(state: v0.18.0 of 2026-12-31).
+(state: v0.19.0 of 2026-12-31).
 
 🇫🇷 [Version française](roadmap.fr.md)
 
@@ -32,13 +32,14 @@ Project roadmap. Last updated: 2026-12-31
 | v0.16.0 | 2026-12-21 | **IP network analysis demo + graph analysis functions** — CIDR prefix-tree demo `examples/cidr_lpm.rs` + data helpers (`FromStr`, subnet anatomy, `subnets()`, `summarize()`) (PR #30–#32, #35), **betweenness centrality** (Brandes O(V·E), module `centrality`, PR #34/#35), **modularity score** (module `community`, PR #35), library-comparison « remaining gaps » section in roadmaps (PR #33) |
 | v0.17.0 | 2026-12-25 | **jgrapht-rs-inspired plan phases 1–5 + import router** — `centrality` module (closeness/harmonic/degree, #38), `structure` module (k-core, clustering, transitivity, #39), community detection (label propagation + Louvain, #40), enumeration & transformations (`count_paths`, `all_topological_sorts`, `is_antichain`, `contract_nodes`, `union`, #41), readers (node-link JSON PR #50, GraphML PR #53, #42), Dilworth pair `max_antichain`/`min_chain_cover` (PR #54), `intersection`/`difference` (PR #55), constraint classifier + auto-dispatched readers + fully routed imports to petgraph (PR #56/#57, **closes #7**), petgraph-compat visitor traits (PR #43/#44); **`time` opt-in behind `dates` feature — BREAKING, default tree 21→17 crates** (PR #52); TUI glyph rendering ab_glyph→skrifa, RUSTSEC-2026-0192 resolved (PR #59, closes #4); cargo-deny strict allow-list + criterion pin documented (PR #58, closes #3/#5) |
 | v0.18.0 | 2026-12-31 | **Exact canonical form + WL fingerprint rename (BREAKING)** — `CanonicalForm` / `canonical_form*` / `canonical_hash*` (returning `Result`) via individualization-refinement with isomorphism-invariant reductions (weakly-connected-component decomposition, smallest target cell, proven transposition pruning), work-based budget (`DEFAULT_CANONICAL_WORK_LIMIT`) + 2048-node cap (`MAX_CANONICAL_NODES`) — PR #173; `canonical_hash*` renamed `wl_fingerprint*` (PR #173, supersedes doc-only #172); atomic `Graph::update_payload` + `PayloadUpdateError`, `get_mut` deprecated (PR #161); `Graph::deserialize_validated` (PR #171); A4 `model.rs` split into `src/model/` (PR #168); 51-bench criterion series + baseline (PR #169/#170); import/validation hardening (PR #140/#144), centrality dangling-ids fix (PR #145), independent math oracles (PR #142), claims-verification docs pass (PR #153), bidirectional-WL fingerprint (PR #147) |
+| v0.19.0 | 2026-12-31 | **Payload-update API hardening + serde duplicate-id fix + canonical oracle expansion** — `Graph::update_payload(id, deep_clone, update)` makes the independent deep-copy precondition explicit and drops the `N: Clone` bound (BREAKING pre-1.0, PR #176); serde wire deserialization now refuses duplicate node ids immediately for both `Deserialize` and `deserialize_validated` (PR #175); exact canonical-form oracle expanded to exhaustive 4-node graphs, seeded 5/6-node graphs, renumberings and multi-component fixtures (PR #177) |
 
 Dates above are local publication dates (CET, UTC+1) — crates.io displays UTC
 dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
 
 ## Planned Next Steps 📋
 
-### Short term (v0.18.x)
+### Short term (v0.19.x)
 - [x] **Chantier A3 — payload API preserving the closure** (vault note 126,
       arbitrated 2026-12-30): `update_payload` public API replacing the
       low-level `get_mut` (payload edits must not invalidate the incremental
@@ -69,7 +70,7 @@ dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
       `PayloadUpdateError`; fresh built-in fast path, full validation for
       stale closures and external constraints. Updated intra-run benchmark:
       **192.79 µs → 21.458 µs, ~9.0× faster (−88.9 %)**.
-      **API revision (Unreleased):** `Graph::update_payload(id, deep_clone, f)`
+      **API revision (v0.19.0):** `Graph::update_payload(id, deep_clone, f)`
       now requires an explicit independent deep-copy callback and no longer
       assumes that `N: Clone` is deep; this supersedes the implicit-clone
       contract above and is a breaking pre-1.0 change.

@@ -1,7 +1,7 @@
 # Roadmap mirt-core
 
 Feuille de route du projet. Dernière mise à jour : 2026-12-31
-(état v0.18.0 du 2026-12-31).
+(état v0.19.0 du 2026-12-31).
 
 🇬🇧 [English version](roadmap.md)
 
@@ -32,6 +32,7 @@ Feuille de route du projet. Dernière mise à jour : 2026-12-31
 | v0.16.0 | 2026-12-21 | **Démo analyse réseaux IP + fonctions d'analyse de graphes** — démo CIDR `examples/cidr_lpm.rs` + helpers de données (`FromStr`, anatomie de subnet, `subnets()`, `summarize()`) (PR #30–#32, #35), **centralité de betweenness** (Brandes O(V·E), module `centrality`, PR #34/#35), **score de modularité** (module `community`, PR #35), section comparatif bibliothèques « lacunes restantes » dans les roadmaps (PR #33) |
 | v0.17.0 | 2026-12-25 | **Plan d'intégration jgrapht-rs phases 1–5 + routeur d'import** — module `centrality` (closeness/harmonique/degrés, #38), module `structure` (k-core, clustering, transitivity, #39), détection de communautés (label propagation + Louvain, #40), énumération & transformations (`count_paths`, `all_topological_sorts`, `is_antichain`, `contract_nodes`, `union`, #41), readers (node-link JSON PR #50, GraphML PR #53, #42), paire de Dilworth `max_antichain`/`min_chain_cover` (PR #54), `intersection`/`difference` (PR #55), classifieur de contraintes + readers auto-dispatchés + imports routés vers petgraph (PR #56/#57, **#7 close**), traits visiteur petgraph-compat (PR #43/#44) ; **`time` passe en opt-in** derrière la feature `dates` — BREAKING, arbre par défaut 21→17 crates (PR #52) ; rendu TUI ab_glyph→skrifa, RUSTSEC-2026-0192 résolu (PR #59, #4 close) ; deny.toml allow-list stricte + pin criterion documenté (PR #58, #3/#5 closes) |
 | v0.18.0 | 2026-12-31 | **Forme canonique exacte + renommage des empreintes WL (BREAKING)** — `CanonicalForm` / `canonical_form*` / `canonical_hash*` (retournant `Result`) par individualisation-raffinement avec réductions invariantes (décomposition en composantes faiblement connexes, cellule cible minimale, élagage par transpositions prouvées), budget sur le travail (`DEFAULT_CANONICAL_WORK_LIMIT`) + plafond 2048 nœuds (`MAX_CANONICAL_NODES`) — PR #173 ; `canonical_hash*` renommés `wl_fingerprint*` (PR #173, supplante la doc-only #172) ; `Graph::update_payload` atomique + `PayloadUpdateError`, `get_mut` déprécié (PR #161) ; `Graph::deserialize_validated` (PR #171) ; découpage A4 de `model.rs` en `src/model/` (PR #168) ; série de 51 benchs criterion + baseline (PR #169/#170) ; durcissement imports/validation (PR #140/#144), fix centralités ids pendants (PR #145), oracles mathématiques indépendants (PR #142), passe docs de vérification des affirmations (PR #153), empreinte WL bidirectionnelle (PR #147) |
+| v0.19.0 | 2026-12-31 | **Durcissement de l’API de mise à jour des payloads + fix des ids dupliqués serde + oracle canonique étendu** — `Graph::update_payload(id, deep_clone, update)` rend explicite la précondition de copie profonde indépendante et supprime la borne `N: Clone` (BREAKING pre-1.0, PR #176) ; la désérialisation wire serde refuse désormais immédiatement les ids de nœuds dupliqués pour `Deserialize` et `deserialize_validated` (PR #175) ; oracle de la forme canonique exacte étendu aux graphes exhaustifs à 4 nœuds, aux graphes seedés à 5/6 nœuds, aux renumérotations et aux fixtures multi-composantes (PR #177) |
 
 Les dates ci-dessus sont les dates de publication en heure locale (CET,
 UTC+1) — crates.io affiche des dates UTC, ce qui décale les versions publiées
@@ -39,7 +40,7 @@ autour de minuit (ex. v0.3.0, v0.6.0).
 
 ## Prochaines étapes prévues 📋
 
-### Court terme (v0.18.x)
+### Court terme (v0.19.x)
 - [x] **Chantier A3 — API payload préservant la closure** (note vault 126,
       arbitrages 2026-12-30, **livré le 2026-12-31**) : `update_payload`
       API publique remplaçant le `get_mut` low-level (les éditions payload
@@ -68,7 +69,7 @@ autour de minuit (ex. v0.3.0, v0.6.0).
       closure fraîche, validation complète sinon et pour les contraintes
       externes. Nouveau bench intra-run : **192,79 µs → 21,458 µs, ~9,0×
       plus rapide (−88,9 %)**.
-      **Révision de l’API (Unreleased) :** `Graph::update_payload(id,
+      **Révision de l’API (v0.19.0) :** `Graph::update_payload(id,
       deep_clone, f)` exige désormais un callback de copie profonde
       indépendante explicite et ne suppose plus que `N: Clone` est profond ;
       cela remplace le contrat de clone implicite ci-dessus et constitue un

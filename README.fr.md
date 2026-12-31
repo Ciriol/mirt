@@ -253,7 +253,7 @@ let lcas = g.lowest_common_ancestors(2, 3); // vec![1]
 
 Les changements cassants entre versions sont documentés version par version
 dans [CHANGELOG.fr.md](CHANGELOG.fr.md) — voir les entrées « Modifié
-(breaking) », qui incluent les notes de migration de 0.1.0 à 0.18.0.
+(breaking) », qui incluent les notes de migration de 0.1.0 à 0.19.0.
 
 ## Performance & CI
 
