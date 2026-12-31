@@ -835,6 +835,566 @@
       "rule_id": "rust/added-allow",
       "file": "src/model/types.rs",
       "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/model/algos.rs",
+      "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/model/algos.rs",
+      "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/model/algos.rs",
+      "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/model/closure.rs",
+      "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/model/closure.rs",
+      "evidence": "#[allow(deprecated)]"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/model/closure.rs",
+      "evidence": "#[allow(deprecated)]"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.has_back_edge())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.has_diamond())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(problems.iter().any(|p| p.contains(\"missing child 2\")))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.has_back_edge())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(problems.iter().any(|p| p.contains(\"cycle\")))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.has_back_edge())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.check_invariants().is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(gens.is_empty() || (gens.len() == 1 && gens[0].is_empty()))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(dot.contains(\"digraph {\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(dot.contains(\"\\\"1\\\" -> \\\"2\\\"\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(dot.contains(\"rankdir=TB\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(dot.ends_with(\"}\\n\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(dot.contains(\"\\\"1\\\" -> \\\"2\\\"\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(dot.contains(\"42\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(dot.contains(\"digraph {\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(dot.ends_with(\"}\\n\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.edge_weight_mut(1, 99).is_none())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(xml.contains(\"<graphml\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(xml.contains(\"<node id=\\\"1\\\">\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(xml.contains(\"</graphml>\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(xml.contains(\"<graphml\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(xml.contains(\"</graphml>\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(json.contains(\"\\\"nodes\\\":[\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(json.contains(\"\\\"links\\\":[\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(json.contains(\"\\\"id\\\":1\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(json.contains(\"\\\"id\\\":2\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(json.contains(\"\\\"source\\\":1,\\\"target\\\":2\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(json.contains(\"\\\"nodes\\\":[]\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(json.contains(\"\\\"links\\\":[]\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.desc.is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.anc.is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!( !d.closure_valid, \"Default derives from the same dormant state\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.closure_valid, \"closure must stay dormant after links\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.reaches(1, 4))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.reaches(4, 1))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.is_ancestor(1, 3))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!( !g.closure_valid, \"add_node invalidates the closure (P0 MR 2)\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.reaches(1, 4))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!( !g.closure_valid, \"unchecked links always mark the closure stale\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.reaches(1, 4))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.desc.get(&1).unwrap().contains(&3), \"stale map kept as-is\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.reaches(1, 3))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.reaches(2, 3))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.desc.get(&1).unwrap().contains(&2))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.reaches(1, 2))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.reaches(1, 3))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.reaches(0, 2))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.is_ancestor(0, 2))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.reaches(1, 99), \"marked-fresh maps are trusted\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!( !g.reaches(1, 2), \"real link ignored: the maps are authoritative\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!h.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(h.desc.values().all(|s| s.is_empty()))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(h.anc.values().all(|s| s.is_empty()))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!( h.state_eq(&g), \"full-state roundtrip: closure maps and flag included\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(h.reaches(1, 3))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(h.is_ancestor(1, 2))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(h.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(k.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(k.reaches(1, 3))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(serde_json::from_str::<Graph>(bad).is_err())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(serde_json::from_str::<Graph>(bad).is_err())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(serde_json::from_str::<Graph>(bad).is_err())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(serde_json::from_str::<Graph>(bad).is_err())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(v[\"nodes\"][\"1\"].get(\"children\").is_none())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(v[\"nodes\"][\"1\"].get(\"parents\").is_none())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.has_child(1, 2))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.parents(2).contains(&1))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.closure_valid, \"add_node invalidates even for a fresh id\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.reaches(1, 2))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.reaches(1, 3))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.closure_valid, \"add_node replace invalidates the closure\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!( !g.reaches(1, 2), \"BFS fallback: the replaced node 1 lists no children\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!( !g.closure_valid, \"payload-only get_mut invalidates (P0 MR 2)\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.reaches(2, 1), \"BFS fallback sees the hand-edited link\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.has_back_edge())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.check_invariants().is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.validate_global().is_err())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(matches!( err, ValidationError::MissingWeight { from: 1, to: 2 } ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.closure_valid, \"flag stays false on failure\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!( g.desc.values().all(|s| s.is_empty()) && g.anc.values().all(|s| s.is_empty()), \"no reachability data exposed (only the empty per-node entries add_node inserts)\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.reaches(1, 2))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.closure_valid)"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!( !g.has_child(3, 1), \"refused link leaves the graph unchanged\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.has_back_edge())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.closure_fresh())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!( g.closure_fresh(), \"update_payload doit préserver la closure (arbitrage A3 #3)\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.reaches(1, 3), \"requête closure toujours O(1)\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.closure_fresh(), \"closure structurelle préservée\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.is_ancestor(1, 2))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.is_ancestor(1, 2))"
     }
   ]
 }
