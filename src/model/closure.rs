@@ -676,22 +676,22 @@ mod closure_characterization_tests {
         assert_eq!(g.get(1).unwrap().name, "n1", "rien n'a changé");
     }
 
-    /// A3-3 : documenté — si label_hash change, canonical_hash change (la
-    /// closure structurelle, elle, est préservée).
+    /// A3-3 : label_hash entre dans le calcul de wl_fingerprint (sans
+    /// garantie d'unicité) ; la closure structurelle est préservée.
     #[test]
-    fn update_payload_label_change_updates_canonical_hash_but_not_closure() {
+    fn update_payload_label_change_updates_wl_fingerprint_but_not_closure() {
         let mut g: Graph = Graph::new();
         g.add_node(Node::new(1, "a"));
         g.add_node(Node::new(2, "b"));
         g.link(1, 2).unwrap();
         g.try_rebuild_closure().unwrap();
-        let before = g.canonical_hash();
+        let before = g.wl_fingerprint();
         g.update_payload(1, |n| n.name = "z".to_string())
             .expect("nœud 1 présent");
         assert_ne!(
-            g.canonical_hash(),
+            g.wl_fingerprint(),
             before,
-            "label_hash entre dans canonical_hash (contrat documenté)"
+            "label_hash entre dans wl_fingerprint (contrat documenté)"
         );
         assert!(g.closure_fresh(), "closure structurelle préservée");
     }

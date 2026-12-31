@@ -127,7 +127,7 @@ hyperfine -N -w 1 -r 5 -L n 100,300,1000 './target/release/examples/bench_graph 
 
 Binaire de workload pour [hyperfine](https://github.com/sharkdp/hyperfine) :
 construit un arbre binaire complet de `n` nœuds, exécute 100k requêtes LCA
-puis un `canonical_hash_fast`, et imprime les temps par phase. Sert aux
+puis un `wl_fingerprint_fast`, et imprime les temps par phase. Sert aux
 baselines de `docs/benchmarks.md` (comparaison des types d'id `Ix`, etc.).
 
 ## Démo v0.15.0 : builder, validation globale, transactions — `examples/builder_demo.rs`

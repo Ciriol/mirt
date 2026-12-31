@@ -32,13 +32,13 @@ fn try_add_node_inserts_a_fresh_node() {
 fn try_add_node_refuses_a_duplicate_id_with_exact_witness() {
     let mut g: Graph<Dag> = Graph::new();
     g.try_add_node(node(1, "a")).unwrap();
-    let before = g.canonical_hash();
+    let before = g.wl_fingerprint();
     match g.try_add_node(node(1, "b")) {
         Err(ValidationError::DuplicateId(id)) => assert_eq!(id, 1),
         other => panic!("expected DuplicateId(1), got {other:?}"),
     }
     // atomicity: graph strictly unchanged, original payload preserved
-    assert_eq!(g.canonical_hash(), before);
+    assert_eq!(g.wl_fingerprint(), before);
     assert_eq!(g.get(1).unwrap().name, "a");
 }
 

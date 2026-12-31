@@ -52,10 +52,11 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// and the incremental closure are left strictly unchanged.
     ///
     /// A successful update touches only the payload: the reachability closure
-    /// stays authoritative, unlike with [`Graph::get_mut`]. If
-    /// [`NodeData::label_hash`] changes, [`Graph::canonical_hash`] changes
-    /// accordingly. A change to [`NodeData::is_date_node`] is accepted only
-    /// when all global constraints still hold.
+    /// stays authoritative, unlike with [`Graph::get_mut`].
+    /// [`NodeData::label_hash`] is an input to `wl_fingerprint` and to the
+    /// labels of `canonical_form`; equality of a fingerprint or hash is not a
+    /// proof of payload equality. A change to [`NodeData::is_date_node`] is
+    /// accepted only when all global constraints still hold.
     ///
     /// # Errors
     ///

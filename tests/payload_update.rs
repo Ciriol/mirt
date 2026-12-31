@@ -184,17 +184,17 @@ fn unknown_id_does_not_run_closure() {
 }
 
 #[test]
-fn valid_label_update_still_changes_canonical_hash() {
+fn valid_label_update_still_changes_wl_fingerprint() {
     let mut g: Graph<Multitree> = Graph::new();
     g.add_node(Node::new(1, "a"));
     g.add_node(Node::new(2, "b"));
     g.link(1, 2).unwrap();
-    let before = g.canonical_hash();
+    let before = g.wl_fingerprint();
 
     g.update_payload(1, |n| n.name = "z".to_string())
         .expect("valid label update");
 
-    assert_ne!(g.canonical_hash(), before);
+    assert_ne!(g.wl_fingerprint(), before);
     assert_eq!(g.validate_global(), Ok(()));
 }
 

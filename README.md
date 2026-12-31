@@ -65,8 +65,10 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   `&Graph`, validated undirected views (`try_undirected` /
   `try_undirected_compacted`), owned conversions and projections with `IdMap`
 - **Validation, hashing & generation**: `validate_global` / `check_invariants`,
-  WL fingerprints (`canonical_hash` / `canonical_hash_fast`), fail-closed random
-  generation (`try_random_multitree`), incremental transitive closure
+  exact canonical forms (`CanonicalForm` / `canonical_form`, unweighted and
+  budgeted), `canonical_hash`, WL fingerprints (`wl_fingerprint` /
+  `wl_fingerprint_fast`), fail-closed random generation
+  (`try_random_multitree`), incremental transitive closure
   (`try_rebuild_closure`), atomic and globally validated payload mutation
   preserving the closure (`Graph::update_payload`, chantier A3-3)
 - **Domain helpers**: `status`/`backprop`, `sort_children`, `date` module behind
@@ -76,11 +78,14 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   doc-comment; full link-checked bibliography in
   [docs/references.md](docs/references.md)
 
-**Hash contract:** `canonical_hash` and `canonical_hash_fast` are WL
-fingerprints for diagnostics within the same implementation and toolchain,
-not canonical forms or isomorphism proofs. Equal fingerprints do not imply
-isomorphism; they are not cryptographic identifiers or persistent identifiers
-guaranteed across toolchains/releases.
+**Hashing contracts:** `canonical_form` returns an exact form for an unweighted
+directed graph colored by `NodeData::label_hash`; compare forms for exact
+equality of that representation. `canonical_hash` returns a `Result<u64>` and
+can still collide or vary across toolchains. `wl_fingerprint*` are faster WL
+diagnostics, not canonical forms or isomorphism proofs. Label hashes can
+collide, canonicalization has exponential worst-case complexity with a work
+budget and a 2048-node cap, and none of these values is a cryptographic or
+persistent identifier guaranteed across toolchains.
 
 Full API catalogue: [https://docs.rs/mirt-core](https://docs.rs/mirt-core).
 
@@ -275,7 +280,7 @@ algorithms run on a `&Graph`. When to pick which:
 | Structural invariants | enforced **at insertion time** (`link()` returns `Err` on cycle/diamond/…) | none — free graph, invariants checked on demand by algorithms |
 | Constraint sets | pluggable: `Multitree` (strict), `Dag`, combinators like `DateRooted<C>` | — (one graph type) |
 | Node payload | generic `N: NodeData` (built-in `PayloadNode<T>` wrapper or custom struct) | generic `N` too |
-| Built-in algorithms | LCA / plural LCA, dominators, Dijkstra/A*, canonical hashes, meld, random generation, subtree diff/duplicate | wider algorithm catalogue (max flow, matchings, SCC, …) |
+| Built-in algorithms | LCA / plural LCA, dominators, Dijkstra/A*, canonical forms and WL fingerprints, meld, random generation, subtree diff/duplicate | wider algorithm catalogue (max flow, matchings, SCC, …) |
 | Ecosystem bridge | `petgraph-compat`: supported `visit` traits + owned conversions/projections with `IdMap` | native, mature |
 | Typical use | hierarchical structures with hard constraints, temporal trees (genealogy, phylogeny, chronologies) | general-purpose graphs |
 

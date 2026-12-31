@@ -343,7 +343,7 @@ mod tests {
         let a = random_dag::<i64>(10, 0.3, 42);
         let b = random_dag::<i64>(10, 0.3, 42);
         assert_eq!(a.topological_order(), b.topological_order());
-        assert_eq!(a.canonical_hash(), b.canonical_hash());
+        assert_eq!(a.wl_fingerprint(), b.wl_fingerprint());
     }
 
     // ------------------------------------------------------------------
@@ -452,16 +452,16 @@ mod tests {
 
     #[test]
     fn try_variants_match_infallible_wrappers_on_valid_params() {
-        // canonical_hash est une boucle de raffinement bornée : sûre même sur
+        // wl_fingerprint est une boucle de raffinement bornée : sûre même sur
         // un graphe cyclique (possible sous la feature `unchecked`).
         let t = try_random_multitree::<i64>(30, 0.15, 42).unwrap();
         let w = random_multitree::<i64>(30, 0.15, 42);
-        assert_eq!(t.canonical_hash(), w.canonical_hash());
+        assert_eq!(t.wl_fingerprint(), w.wl_fingerprint());
         assert_eq!(t.all_ids(), w.all_ids());
 
         let td = try_random_dag::<i64>(30, 0.15, 42).unwrap();
         let wd = random_dag::<i64>(30, 0.15, 42);
-        assert_eq!(td.canonical_hash(), wd.canonical_hash());
+        assert_eq!(td.wl_fingerprint(), wd.wl_fingerprint());
         assert_eq!(td.all_ids(), wd.all_ids());
     }
 }

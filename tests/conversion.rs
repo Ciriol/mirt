@@ -116,7 +116,7 @@ fn petgraph_mirt_roundtrip_preserves_structure_and_weights() {
     let (roundtrip, _): (MirtDag, IdMap<i64>) = from_petgraph(&converted).unwrap();
     assert_eq!(roundtrip.all_ids(), original.all_ids());
     assert_eq!(mirt_edges(&roundtrip), mirt_edges(&original));
-    assert_eq!(roundtrip.canonical_hash(), original.canonical_hash());
+    assert_eq!(roundtrip.wl_fingerprint(), original.wl_fingerprint());
     assert_eq!(roundtrip.validate_global(), Ok(()));
     for (id, payload) in original.nodes() {
         assert_eq!(roundtrip.get(*id).unwrap().name, payload.name);

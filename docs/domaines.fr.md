@@ -17,7 +17,7 @@ Rappel des deux contraintes de base :
 | **Généalogie** | Gramps XML `.gramps` / SQLite `.gpkg`, GEDCOM 7.0 | `Dag` (pedigree collapse = diamants) | `lowest_common_ancestors` (cousins), `ancestor_ids`, `has_diamond` (consanguinité) | Facile — PoC validé |
 | **Phylogénie** | Newick, Nexus, PhyloXML | `Multitree` (arbre strict) ; `Dag` (réseau avec hybridation) | `lowest_common_ancestor` (MRCA), `has_diamond` (détection hybridation), `subtree_size` (taille clade), `depth` (distance racine), `topological_generations` (niveaux diversification) | Facile — `examples/phylo.rs` |
 | **Gestion de tâches** | Todo.txt, TaskPaper, **Taskwarrior JSON**, grit-rs | `Multitree` + `DateRooted` ; `Dag` pour Taskwarrior | `backprop` statuts, `dag_longest_path` (chemin critique), LCA | Facile (JSON/texte) |
-| **Build systems** | Bazel, Nix (store content-addressé, Merkle DAG/CAS) | `Dag` pour contraintes/requêtes ; **pas** de clé CAS avec l'empreinte WL | `dag_longest_path`, dominateurs (goulots), `check_invariants` | Moyen |
+| **Build systems** | Bazel, Nix (store content-addressé, Merkle DAG/CAS) | `Dag` pour contraintes/requêtes ; pas de clé CAS sans sérialisation canonique versionnée | `dag_longest_path`, dominateurs (goulots), `check_invariants` | Moyen |
 | **VC de données** | Dolt / Prolly Trees (Merkle DAG de commits) | `Dag` (diamants = fusions croisées) | `meld` (fusion confluente), `diff_subtrees`, LCA pluriel | Moyen |
 | **Knowledge management** | Obsidian / Logseq (vault = .md + `[[liens]]`), Zettelkasten | `Dag` (liens croisés libres) ; `Multitree` si arborescence stricte | `paths_between`, LCA, `diff_subtrees`, `has_diamond` | Très facile (markdown) |
 | **Curricula / prérequis** | schema.org `Course` + `coursePrerequisites` (JSON-LD), OWL 2 / RDF, SKOS, SHACL | `Dag` de prérequis | `dag_longest_path` = chaîne de prérequis la plus longue, dominateurs | Facile (JSON-LD/RDF) |
@@ -33,14 +33,15 @@ Rappel des deux contraintes de base :
    et graphes denses avec croisements (généalogie, KM, build, VC → `Dag`,
    LCA pluriel, `diff_subtrees`).
 
-2. **Un Merkle DAG/CAS exige un véritable identifiant de contenu**
-   (Nix/Bazel/Dolt) : `canonical_hash` et `canonical_hash_fast` sont des
-   empreintes WL, pas des formes canoniques ni des preuves d'isomorphisme ;
-   il ne faut pas les utiliser comme clés CAS. Des empreintes égales ne
-   prouvent pas un contenu égal. mirt peut modéliser des contraintes et des
-   requêtes au-dessus d'un stockage Merkle ; les identités de contenu exigent
-   une sérialisation canonique versionnée et un hash cryptographique
-   approprié.
+2. **Un Merkle DAG/CAS exige une identité de contenu versionnée**
+   (Nix/Bazel/Dolt) : `wl_fingerprint*` ne sont pas des formes canoniques.
+   `CanonicalForm` est exacte seulement pour la représentation non pondérée
+   colorée par les labels hashés et n'est pas une sérialisation stable ;
+   `canonical_hash` peut toujours collisionner en 64 bits. Aucune de ces
+   valeurs ne doit servir directement de clé CAS. mirt peut modéliser des
+   contraintes et requêtes au-dessus d'un stockage Merkle ; les identités de
+   contenu exigent une sérialisation canonique versionnée et un hash
+   cryptographique approprié.
 
 3. **Le chemin critique** (`dag_longest_path`, livré en 0.7.0) est directement
    utile pour tâches (grit) et curricula (plus longue chaîne de prérequis).

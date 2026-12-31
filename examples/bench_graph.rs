@@ -1,5 +1,5 @@
 //! Workload binary for hyperfine: build a full binary tree of `n` nodes, run
-//! 100k LCA queries, then one canonical_hash_fast. Prints timings per phase.
+//! 100k LCA queries, then one wl_fingerprint_fast. Prints timings per phase.
 //!
 //! Usage:
 //! ```text
@@ -48,7 +48,7 @@ fn run<Ix: IndexType>(n: usize) {
     let queries = t1.elapsed();
 
     let t2 = Instant::now();
-    let h = g.canonical_hash_fast();
+    let h = g.wl_fingerprint_fast();
     let hash = t2.elapsed();
 
     println!("n={n} build={build:?} lca100k={queries:?} hash_fast={hash:?} h={h} acc={acc}");

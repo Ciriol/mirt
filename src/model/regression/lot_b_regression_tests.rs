@@ -245,17 +245,18 @@ fn height_unchanged_on_valid_chain() {
     assert_eq!(g.height(3), 0);
 }
 
-/// Alert #7: canonical hashes indexed child labels by id — panic on a
-/// dangling child. All three hash functions must be panic-free.
+/// Alert #7: hash functions indexed child labels by id — panic on a
+/// dangling child. WL fingerprints and canonical forms must be panic-free.
 #[test]
-fn canonical_hashes_no_panic_on_dangling_child() {
+fn wl_fingerprints_no_panic_on_dangling_child() {
     let mut nodes = HashMap::new();
     nodes.insert(1, node(1, vec![], vec![2, 99])); // 99 dangling
     nodes.insert(2, node(2, vec![1], vec![]));
     let g = graph(nodes);
-    let _ = g.canonical_hash();
-    let _ = g.canonical_hash_fast();
+    let _ = g.wl_fingerprint();
+    let _ = g.wl_fingerprint_fast();
     let _ = g.dfs_sequence_hash();
+    assert!(g.canonical_form().is_ok());
 }
 
 /// Alert #10: compact_ids indexed the id map directly — panic on dangling

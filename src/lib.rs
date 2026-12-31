@@ -108,8 +108,9 @@ pub use io::NodeLinkError;
 ))]
 pub use io::RoutedImport;
 pub use model::{
-    ConstraintClass, ContractError, Graph, LinkError, Node, NodeData, NodeId, PayloadNode,
-    PayloadUpdateError, Status, TopologicalSortsError, UnionError, classify_raw_structure,
+    CanonicalError, CanonicalForm, ConstraintClass, ContractError, DEFAULT_CANONICAL_WORK_LIMIT,
+    Graph, LinkError, MAX_CANONICAL_NODES, Node, NodeData, NodeId, PayloadNode, PayloadUpdateError,
+    Status, TopologicalSortsError, UnionError, classify_raw_structure,
 };
 #[cfg(feature = "petgraph-compat")]
 pub use petgraph_compat::{CompactedUndirected, PetgraphNodeIdError, UndirectedError};

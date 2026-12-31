@@ -15,6 +15,12 @@ This page documents the **performance impact of the security-audit fixes**
 (lots A + B, released in v0.14.0) and the **follow-up optimization** (PR #16,
 merged 2026-12-21).
 
+> **API note (Unreleased):** historical tables use the former
+> `canonical_hash*` names; their current WL equivalents are
+> `wl_fingerprint*`. The new budgeted `canonical_form` / `canonical_hash`
+> canonization is not covered by these WL measurements and has exponential
+> worst-case complexity.
+
 ## Method
 
 - Criterion baseline saved on tag **v0.13.0** (`--save-baseline v0130`), then

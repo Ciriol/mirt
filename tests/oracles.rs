@@ -684,13 +684,13 @@ fn immediate_dominators_asymmetric_shortcut_fixture() {
     assert!(!g.dominates(1, 3, 4), "1→2→4 et 1→4 évitent 3");
 }
 
-// ─── 6. canonical_hash : invariance par ordre d'insertion ───────────────────
+// ─── 6. wl_fingerprint : invariance par ordre d'insertion ───────────────────
 
-/// Oracle : le hash canonique doit être invariant sous permutation de l'ordre
-/// d'insertion des nœuds et des liens (même graphe abstrait → même hash).
+/// Oracle : l'empreinte WL doit être invariante sous permutation de l'ordre
+/// d'insertion des nœuds et des liens (même graphe abstrait → même empreinte).
 /// Fixture asymétrique pour éviter les collisions triviales.
 #[test]
-fn canonical_hash_invariant_under_insertion_order() {
+fn wl_fingerprint_invariant_under_insertion_order() {
     let edges: [(i64, i64); 7] = [(1, 2), (1, 3), (2, 4), (2, 5), (3, 5), (4, 6), (5, 6)];
 
     // Construction A : nœuds et liens dans l'ordre naturel
@@ -721,35 +721,35 @@ fn canonical_hash_invariant_under_insertion_order() {
     }
 
     assert_eq!(
-        ga.canonical_hash(),
-        gb.canonical_hash(),
+        ga.wl_fingerprint(),
+        gb.wl_fingerprint(),
         "hash must not depend on node/link insertion order (A vs B)"
     );
     assert_eq!(
-        ga.canonical_hash(),
-        gc.canonical_hash(),
+        ga.wl_fingerprint(),
+        gc.wl_fingerprint(),
         "hash must not depend on node/link insertion order (A vs C)"
     );
     assert_eq!(
-        ga.canonical_hash_fast(),
-        gb.canonical_hash_fast(),
+        ga.wl_fingerprint_fast(),
+        gb.wl_fingerprint_fast(),
         "fast hash must also be insertion-order invariant"
     );
 }
 
-/// Le hash canonique doit **différer** pour des graphes non isomorphes (pas de
+/// L'empreinte WL doit **différer** pour ces graphes non isomorphes (pas de
 /// collision triviale sur des fixtures asymétriques).
 #[test]
-fn canonical_hash_distinguishes_non_isomorphic_graphs() {
+fn wl_fingerprint_distinguishes_non_isomorphic_graphs() {
     // Deux graphes à 4 nœuds et 4 arêtes, non isomorphes :
     // A : 1→2, 1→3, 2→4, 3→4 (diamant)
     // B : 1→2, 2→3, 3→4, 1→4 (chaîne + raccourci)
     let a = dag(&[(1, 2), (1, 3), (2, 4), (3, 4)], 4);
     let b = dag(&[(1, 2), (2, 3), (3, 4), (1, 4)], 4);
     assert_ne!(
-        a.canonical_hash(),
-        b.canonical_hash(),
-        "non-isomorphic graphs must have different canonical hashes"
+        a.wl_fingerprint(),
+        b.wl_fingerprint(),
+        "non-isomorphic graphs must have different WL fingerprints on these fixtures"
     );
 }
 
