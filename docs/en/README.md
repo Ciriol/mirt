@@ -2,7 +2,7 @@
 
 > 🇬🇧 **English** · 🇫🇷 [Version française](../README.md) · [Bilingual wiki](https://github.com/Ciriol/mirt/wiki)
 
-**mirt-core** (v0.17.0) is a Rust library for **constraint-based
+**mirt-core** (v0.18.0) is a Rust library for **constraint-based
 multitrees**: a DAG in which the subgraph reachable from any vertex induces a
 tree — no cycles, no "diamonds", a unique directed path between comparable
 nodes (Furnas & Zacks, CHI'94; Kirsh, CHI'94).

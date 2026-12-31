@@ -1,7 +1,7 @@
 # Roadmap mirt-core
 
-Feuille de route du projet. Dernière mise à jour : 2026-12-26
-(état v0.17.0 du 2026-12-25 + MR 1–4 fusionnées, Unreleased).
+Feuille de route du projet. Dernière mise à jour : 2026-12-31
+(état v0.18.0 du 2026-12-31).
 
 🇬🇧 [English version](roadmap.md)
 
@@ -31,6 +31,7 @@ Feuille de route du projet. Dernière mise à jour : 2026-12-26
 | v0.15.0 | 2026-12-21 | **Validation globale, builder déclaratif, transactions atomiques** — plan d'intégration issu de l'analyse Radiate (PR #20–#23) : `validate_global()` + `GlobalConstraints` + `ValidationError` structuré avec témoins (PR #21), `GraphBuilder` construction par lot fail-closed avec erreurs indexées par opération, références avant déclaration (PR #22), `Graph::transaction()` MVP clone-on-write + migrations `duplicate_subtree`/`meld` + variante stricte `try_compact_ids()` (PR #23) ; caractérisation phase 0 de la closure, décision closure dormante, témoins de cycle déterministes (PR #20) ; baselines documentées dans `docs/benchmarks.fr.md` (+EN) |
 | v0.16.0 | 2026-12-21 | **Démo analyse réseaux IP + fonctions d'analyse de graphes** — démo CIDR `examples/cidr_lpm.rs` + helpers de données (`FromStr`, anatomie de subnet, `subnets()`, `summarize()`) (PR #30–#32, #35), **centralité de betweenness** (Brandes O(V·E), module `centrality`, PR #34/#35), **score de modularité** (module `community`, PR #35), section comparatif bibliothèques « lacunes restantes » dans les roadmaps (PR #33) |
 | v0.17.0 | 2026-12-25 | **Plan d'intégration jgrapht-rs phases 1–5 + routeur d'import** — module `centrality` (closeness/harmonique/degrés, #38), module `structure` (k-core, clustering, transitivity, #39), détection de communautés (label propagation + Louvain, #40), énumération & transformations (`count_paths`, `all_topological_sorts`, `is_antichain`, `contract_nodes`, `union`, #41), readers (node-link JSON PR #50, GraphML PR #53, #42), paire de Dilworth `max_antichain`/`min_chain_cover` (PR #54), `intersection`/`difference` (PR #55), classifieur de contraintes + readers auto-dispatchés + imports routés vers petgraph (PR #56/#57, **#7 close**), traits visiteur petgraph-compat (PR #43/#44) ; **`time` passe en opt-in** derrière la feature `dates` — BREAKING, arbre par défaut 21→17 crates (PR #52) ; rendu TUI ab_glyph→skrifa, RUSTSEC-2026-0192 résolu (PR #59, #4 close) ; deny.toml allow-list stricte + pin criterion documenté (PR #58, #3/#5 closes) |
+| v0.18.0 | 2026-12-31 | **Forme canonique exacte + renommage des empreintes WL (BREAKING)** — `CanonicalForm` / `canonical_form*` / `canonical_hash*` (retournant `Result`) par individualisation-raffinement avec réductions invariantes (décomposition en composantes faiblement connexes, cellule cible minimale, élagage par transpositions prouvées), budget sur le travail (`DEFAULT_CANONICAL_WORK_LIMIT`) + plafond 2048 nœuds (`MAX_CANONICAL_NODES`) — PR #173 ; `canonical_hash*` renommés `wl_fingerprint*` (PR #173, supplante la doc-only #172) ; `Graph::update_payload` atomique + `PayloadUpdateError`, `get_mut` déprécié (PR #161) ; `Graph::deserialize_validated` (PR #171) ; découpage A4 de `model.rs` en `src/model/` (PR #168) ; série de 51 benchs criterion + baseline (PR #169/#170) ; durcissement imports/validation (PR #140/#144), fix centralités ids pendants (PR #145), oracles mathématiques indépendants (PR #142), passe docs de vérification des affirmations (PR #153), empreinte WL bidirectionnelle (PR #147) |
 
 Les dates ci-dessus sont les dates de publication en heure locale (CET,
 UTC+1) — crates.io affiche des dates UTC, ce qui décale les versions publiées
@@ -38,7 +39,7 @@ autour de minuit (ex. v0.3.0, v0.6.0).
 
 ## Prochaines étapes prévues 📋
 
-### Court terme (v0.17.x)
+### Court terme (v0.18.x)
 - [x] **Chantier A3 — API payload préservant la closure** (note vault 126,
       arbitrages 2026-12-30, **livré le 2026-12-31**) : `update_payload`
       API publique remplaçant le `get_mut` low-level (les éditions payload
@@ -60,8 +61,8 @@ autour de minuit (ex. v0.3.0, v0.6.0).
       non-breaking (`#[deprecated(since = "0.18.0")]`) ; bench intra-run
       (édition + `validate_new_link`, deux graphes n=600 identiques, même
       session) : **385,65 µs → 42,38 µs, ~9,1× plus rapide (−89 %)** pour
-      l'API qui préserve la closure. **Durcissement en cours sur la branche
-      locale `agent/fix-update-payload-atomic` (pas encore de PR)** : candidat
+      l'API qui préserve la closure. **Durcissement livré dans la PR #161** (mergée
+      le 2026-12-31) : candidat
       cloné, validation atomique de l’identité et des contraintes globales,
       rollback strict et `PayloadUpdateError` ; chemin rapide intégré sur
       closure fraîche, validation complète sinon et pour les contraintes

@@ -242,7 +242,7 @@ let lcas = g.lowest_common_ancestors(2, 3); // vec![1]
 
 Breaking changes between releases are documented version by version in
 [CHANGELOG.md](CHANGELOG.md) — see the « Changed (breaking) » entries, which
-include migration notes from 0.1.0 to 0.17.0.
+include migration notes from 0.1.0 to 0.18.0.
 
 ## Performance & CI
 
