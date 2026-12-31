@@ -22,8 +22,14 @@ mod builder;
 mod centrality;
 #[path = "bench/closure_baseline.rs"]
 mod closure_baseline;
+#[path = "bench/common.rs"]
+mod common;
 #[path = "bench/generators.rs"]
 mod generators;
+#[path = "bench/hash_series.rs"]
+mod hash_series;
+#[path = "bench/hot_paths.rs"]
+mod hot_paths;
 #[path = "bench/link_validation.rs"]
 mod link_validation;
 #[path = "bench/new_ops.rs"]
@@ -55,6 +61,8 @@ criterion_group!(
     closure_baseline::bench_closure_baseline,
     builder::bench_builder,
     transaction::bench_transaction,
-    payload_update::bench_payload_update
+    payload_update::bench_payload_update,
+    hash_series::bench_hash_series,
+    hot_paths::bench_hot_paths
 );
 criterion_main!(benches);
