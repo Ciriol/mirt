@@ -1470,6 +1470,106 @@
       "rule_id": "rust/added-allow",
       "file": "src/model/regression/mod.rs",
       "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!( g.find_diamond().is_none(), \"précondition cassée : diamant présent ({label} seed={seed}, n={n}, p={p})\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!( checked >= MIN_PAIRES_SONDEES, \"couverture effondrée : {checked} paires sondées (< {MIN_PAIRES_SONDEES})\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!( checked >= MIN_PAIRES_SONDEES, \"couverture effondrée (fresh) : {checked} paires sondées (< {MIN_PAIRES_SONDEES})\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.link_creates_diamond(1, 3))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g2.find_diamond().is_some())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.link_creates_diamond(2, 3))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g2.find_diamond().is_some())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.link_creates_diamond(2, 3))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g2.find_diamond().is_none())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!( g.reaches(1, 3), \"3 -> 1 créerait un cycle : hors du domaine de contrat sondé\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(matches!(g.link(3, 1), Err(LinkError::Cycle)))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(bad.check_invariants().iter().any(|p| p.contains(\"999\")))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(matches!( g.classify_constraints(), ConstraintClass::Dag { .. } ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(matches!( g.classify_constraints(), ConstraintClass::Cyclic { .. } ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!cycle.is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!( g.has_child(w[0], w[1]), \"witness step {} -> {} must be a real link\", w[0], w[1] )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!( g.has_child(*cycle.last().unwrap(), cycle[0]), \"witness must close the loop\" )"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.meld(&other).is_err())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.get(10).is_none())"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/model/regression/mod.rs",
+      "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
     }
   ]
 }
