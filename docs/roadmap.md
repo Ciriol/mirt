@@ -38,7 +38,7 @@ dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
 ## Planned Next Steps 📋
 
 ### Short term (v0.17.x)
-- [ ] **Chantier A3 — payload API preserving the closure** (vault note 126,
+- [x] **Chantier A3 — payload API preserving the closure** (vault note 126,
       arbitrated 2026-12-30): `update_payload` public API replacing the
       low-level `get_mut` (payload edits must not invalidate the incremental
       closure; `get_mut` deprecated at A3 delivery, non-breaking).
@@ -51,8 +51,18 @@ dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
       the alternating protocol (trees swap between rounds — single-pass
       cross-time comparisons were noise) → **A3-2 closed without code
       change**; `canonical_hash_fast` ~+4-5 % borderline (noise band).
-      Lesson actéd: perf claims only in alternating protocol (A/B/A/B same
+      Lesson recorded: perf claims only in alternating protocol (A/B/A/B same
       session). A2 gains banked: exporters to_json/graphml/dot (serde v2).
+      **Delivered 2026-12-31** (chantier A3 closed, arbitrages 5/5 delivered):
+      A3-1 perf validation merged in **PR #152** (`check_invariants`
+      −18 to −23 %, `try_undirected` −13 to −15 %, alternating protocol);
+      A3-2 closed without code (algo debts not reproduced); A3-3 merged in
+      **PR #154** — `Graph::update_payload(id, f)` preserves the incremental
+      closure (fail-closed on unknown id) and `get_mut` is deprecated
+      non-breaking (`#[deprecated(since = "0.18.0")]`); intra-run benchmark
+      (edit + `validate_new_link`, two identical n=600 graphs, same session):
+      **385.65 µs → 42.38 µs, ~9.1× faster (−89 %)** for the
+      closure-preserving API.
 - [ ] Stabilize public API in preparation for v1.0
 - [ ] Full security audit before v1.0 — **lots A, B and C resolved**
       (v0.14.0 + PR #18): 11 alerts fixed in lots A+B; alert #4 (XML
