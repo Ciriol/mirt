@@ -2,7 +2,6 @@
 //! propagation. Mirrors the `multitree` package of the Go original.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::fmt;
 #[cfg(test)]
 use std::marker::PhantomData;
 
@@ -21,7 +20,11 @@ mod graph;
 mod hashing;
 mod payload_update;
 mod queries;
+mod serde;
 mod types;
+
+#[cfg(test)]
+use self::serde::{JsonStrEsc, XmlAttrEsc, XmlContentEsc};
 
 pub use algos::classify_raw_structure;
 #[allow(unused_imports)]
@@ -34,127 +37,6 @@ pub use types::{
     ConstraintClass, ContractError, DAY_START_OFFSET_HOURS, LinkError, Node, NodeData, NodeId,
     PayloadNode, Status, SubtreeDiff, TopologicalSortsError, UnionError,
 };
-
-/// One link record of the serde v2 wire format: `{ "origin", "dest",
-/// "weight" }`.
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(bound(
-    serialize = "E: serde::Serialize, Ix: serde::Serialize",
-    deserialize = "E: serde::Deserialize<'de>, Ix: serde::Deserialize<'de>"
-))]
-struct LinkRecord<E, Ix> {
-    /// Link origin.
-    origin: Ix,
-    /// Link destination.
-    dest: Ix,
-    /// Edge weight (carried by the link, so no separate weight table).
-    weight: E,
-}
-
-/// Serde v2 wire format of [`Graph`] (chantier A2, note 126): `nodes` is a
-/// map id -> payload (no adjacency in the payload) sorted by id, and `links`
-/// is a sequence of `{ origin, dest, weight }` records sorted by
-/// `(origin, dest)` — deterministic output (note 126 #5). The incremental
-/// closure (`desc`/`anc`/`closure_valid`) is not serialized — it stays
-/// dormant after an import until an explicit [`Graph::try_rebuild_closure`].
-/// `Serialize` is fail-closed too: a link without a weight entry (incoherent
-/// graph) fails the serialization instead of being silently dropped.
-#[derive(serde::Deserialize)]
-#[serde(bound(
-    deserialize = "N: serde::Deserialize<'de>, E: serde::Deserialize<'de>, Ix: crate::index::IndexType + serde::Deserialize<'de>"
-))]
-struct GraphWire<N, E, Ix> {
-    /// Node payloads keyed by id (adjacency excluded).
-    nodes: HashMap<Ix, N>,
-    /// Link records with their weights.
-    links: Vec<LinkRecord<E, Ix>>,
-}
-
-/// Borrowed view serialized in place of [`GraphWire`] (no clone of payloads
-/// or weights).
-#[derive(serde::Serialize)]
-#[serde(bound(
-    serialize = "N: serde::Serialize, E: serde::Serialize, Ix: crate::index::IndexType + serde::Serialize"
-))]
-struct GraphWireRef<'a, N, E, Ix> {
-    /// Node payloads keyed by id (adjacency excluded), sorted by id.
-    nodes: std::collections::BTreeMap<Ix, &'a N>,
-    /// Link records with borrowed weights, sorted by `(origin, dest)`.
-    links: Vec<LinkRecord<&'a E, Ix>>,
-}
-
-/// Manual `Serialize` (serde v2, chantier A2): nodes map sorted by id +
-/// links sorted by `(origin, dest)` — deterministic output (note 126 #5).
-/// **Fail-closed**: a link without a weight entry (incoherent graph, only
-/// constructible through the low-level bypasses) fails the whole
-/// serialization with [`ValidationError::MissingWeight`] instead of silently
-/// dropping the link.
-impl<
-    C: Constraints,
-    N: NodeData<Ix> + serde::Serialize,
-    E: serde::Serialize,
-    Ix: IndexType + serde::Serialize,
-> serde::Serialize for Graph<C, N, E, Ix>
-{
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        // Links come from the adjacency (the link source of truth), each with
-        // its weight entry.
-        let mut links: Vec<LinkRecord<&E, Ix>> = Vec::new();
-        for &id in self.nodes.keys() {
-            for &c in self.children(id) {
-                let Some(w) = self.weights.get(&(id, c)) else {
-                    return Err(serde::ser::Error::custom(
-                        ValidationError::<Ix>::MissingWeight { from: id, to: c },
-                    ));
-                };
-                links.push(LinkRecord {
-                    origin: id,
-                    dest: c,
-                    weight: w,
-                });
-            }
-        }
-        links.sort_unstable_by_key(|l| (l.origin, l.dest));
-        // Nodes sorted by id (BTreeMap): a plain HashMap iterates in random
-        // order, which would make the output non-deterministic.
-        let nodes: std::collections::BTreeMap<Ix, &N> =
-            self.nodes.iter().map(|(id, n)| (*id, n)).collect();
-        GraphWireRef { nodes, links }.serialize(serializer)
-    }
-}
-
-/// Manual `Deserialize` (serde v2, chantier A2) — **fail-closed**: the graph is
-/// rebuilt through the validated paths (`try_add_node` + `link_weighted`),
-/// and the `parents` lists are derived from the `children` by `link_weighted`.
-/// Any incoherent input (payload id ≠ map key, duplicate id, link to an
-/// unknown id, duplicate link, cycle, diamond under `Multitree`, …) is
-/// refused with a structured error; the closure stays dormant.
-impl<'de, C, N, E, Ix> serde::Deserialize<'de> for Graph<C, N, E, Ix>
-where
-    C: Constraints,
-    N: NodeData<Ix> + Clone + serde::Deserialize<'de>,
-    E: Clone + serde::Deserialize<'de>,
-    Ix: IndexType + serde::Deserialize<'de>,
-{
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let wire = GraphWire::<N, E, Ix>::deserialize(deserializer)?;
-        let mut g = Graph::<C, N, E, Ix>::new();
-        for (key, payload) in wire.nodes {
-            if payload.id() != key {
-                return Err(serde::de::Error::custom(ValidationError::NodeIdMismatch {
-                    key,
-                    id: payload.id(),
-                }));
-            }
-            g.try_add_node(payload).map_err(serde::de::Error::custom)?;
-        }
-        for link in wire.links {
-            g.link_weighted(link.origin, link.dest, link.weight)
-                .map_err(serde::de::Error::custom)?;
-        }
-        Ok(g)
-    }
-}
 
 impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// Whether `b` is reachable from `a` by following child links (early-exit BFS).
@@ -295,165 +177,6 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             g.link_weighted(a, b, w)?;
         }
         Ok(())
-    }
-
-    /// Export the graph in DOT format (Graphviz). Node labels use the
-    /// payload's `Debug` representation. Edge weights (if `E: Debug`) are
-    /// included as edge labels.
-    ///
-    /// The output can be rendered with `dot -Tsvg graph.dot -o graph.svg`.
-    /// O(V + E).
-    ///
-    /// **Payload requirement**: the `Debug` implementation must escape double
-    /// quotes and backslashes (satisfied by `derive(Debug)` and the default
-    /// [`Node`] payload) — labels are embedded in DOT double-quoted strings,
-    /// and DOT un-escapes `\"`. A custom payload whose `Debug` does not
-    /// escape quotes could break out of the string; this is the caller's
-    /// responsibility (code-scanning alert #5 dismissed as false positive
-    /// for the default payload).
-    #[must_use]
-    pub fn to_dot(&self) -> String
-    where
-        N: fmt::Debug,
-        E: fmt::Debug,
-    {
-        use std::fmt::Write as _;
-
-        // Deterministic output: sort by id (`nodes` is a HashMap). The
-        // sorted (id, node) pairs are reused for both passes, avoiding one
-        // HashMap lookup per node per pass.
-        let mut nodes: Vec<(&Ix, &N)> = self.nodes.iter().collect();
-        nodes.sort_unstable_by_key(|entry| entry.0);
-        let edge_count: usize = self.nodes.keys().map(|&id| self.children(id).len()).sum();
-        let mut out = String::with_capacity(64 + nodes.len() * 48 + edge_count * 40);
-        out.push_str("digraph {\n  rankdir=TB;\n  node [shape=box];\n");
-        // Nodes
-        for (id, node) in nodes.iter() {
-            out.push_str("  \"");
-            write!(out, "{}", id).ok();
-            out.push_str("\" [label=\"");
-            write!(out, "{:?}", node).ok();
-            out.push_str("\"];\n");
-        }
-        // Edges
-        for (id, _node) in nodes.iter() {
-            for &child in self.children(**id) {
-                out.push_str("  \"");
-                write!(out, "{}", id).ok();
-                out.push_str("\" -> \"");
-                write!(out, "{}", child).ok();
-                out.push('"');
-                if let Some(w) = self.weights.get(&(**id, child)) {
-                    out.push_str(" [label=\"");
-                    write!(out, "{:?}", w).ok();
-                    out.push_str("\"]");
-                }
-                out.push_str(";\n");
-            }
-        }
-        out.push_str("}\n");
-        out
-    }
-
-    /// Export the graph in GraphML format (XML-based graph exchange standard).
-    /// Node labels use the payload's `Debug` representation, XML-escaped.
-    ///
-    /// GraphML is supported by Gephi, yEd, Cytoscape, and many graph tools.
-    /// O(V + E).
-    ///
-    /// Labels and ids are XML-escaped (`&`, `<`, `>` in content, plus `"` in
-    /// attribute values): a payload whose `Debug` output contains XML markup
-    /// cannot inject elements into the export (code-scanning alert #4).
-    #[must_use]
-    pub fn to_graphml(&self) -> String
-    where
-        N: fmt::Debug,
-    {
-        use std::fmt::Write as _;
-
-        // Deterministic output: sort by id (`nodes` is a HashMap); the
-        // sorted (id, node) pairs are reused for both passes.
-        let mut nodes: Vec<(&Ix, &N)> = self.nodes.iter().collect();
-        nodes.sort_unstable_by_key(|entry| entry.0);
-        let edge_count: usize = self.nodes.keys().map(|&id| self.children(id).len()).sum();
-        let mut out = String::with_capacity(128 + nodes.len() * 72 + edge_count * 40);
-        out.push_str(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-             <graphml xmlns=\"http://graphml.graphdrawing.org/xmlns\">\n\
-             \x20 <graph id=\"G\" edgedefault=\"directed\">\n",
-        );
-        for (id, node) in nodes.iter() {
-            out.push_str("    <node id=\"");
-            write!(XmlAttrEsc(&mut out), "{}", id).ok();
-            out.push_str("\">\n      <data key=\"label\">");
-            write!(XmlContentEsc(&mut out), "{:?}", node).ok();
-            out.push_str("</data>\n    </node>\n");
-        }
-        for (id, _node) in nodes.iter() {
-            for &child in self.children(**id) {
-                out.push_str("    <edge source=\"");
-                write!(XmlAttrEsc(&mut out), "{}", id).ok();
-                out.push_str("\" target=\"");
-                write!(XmlAttrEsc(&mut out), "{}", child).ok();
-                out.push_str("\"/>\n");
-            }
-        }
-        out.push_str("  </graph>\n</graphml>\n");
-        out
-    }
-
-    /// Export the graph in node-link JSON format (D3.js / networkx style).
-    /// Returns a JSON string with `nodes` and `links` arrays.
-    /// Node labels use the payload's `Debug` representation.
-    ///
-    /// Format: `{"nodes": [{"id": 1, "label": "..."}, ...], "links": [{"source": 1, "target": 2}, ...]}`
-    ///
-    /// JSON is generated manually to avoid adding a serialization dependency.
-    /// String bodies are escaped on the fly (`"`, `\`, and control chars),
-    /// so the output is valid JSON even for a custom `Debug` impl that emits
-    /// raw control characters. O(V + E).
-    #[must_use]
-    pub fn to_node_link_json(&self) -> String
-    where
-        N: fmt::Debug,
-    {
-        use std::fmt::Write as _;
-
-        // Deterministic output: sort by id (`nodes` is a HashMap); the
-        // sorted (id, node) pairs are reused for both passes.
-        let mut nodes: Vec<(&Ix, &N)> = self.nodes.iter().collect();
-        nodes.sort_unstable_by_key(|entry| entry.0);
-        let edge_count: usize = self.nodes.keys().map(|&id| self.children(id).len()).sum();
-        let mut out = String::with_capacity(32 + nodes.len() * 56 + edge_count * 28);
-
-        out.push_str("{\"nodes\":[");
-        for (i, (id, node)) in nodes.iter().enumerate() {
-            if i > 0 {
-                out.push(',');
-            }
-            out.push_str("{\"id\":");
-            write!(out, "{}", id).ok();
-            out.push_str(",\"label\":\"");
-            write!(JsonStrEsc(&mut out), "{:?}", node).ok();
-            out.push_str("\"}");
-        }
-        out.push_str("],\"links\":[");
-        let mut first = true;
-        for (id, _node) in nodes.iter() {
-            for &child in self.children(**id) {
-                if !first {
-                    out.push(',');
-                }
-                first = false;
-                out.push_str("{\"source\":");
-                write!(out, "{}", id).ok();
-                out.push_str(",\"target\":");
-                write!(out, "{}", child).ok();
-                out.push('}');
-            }
-        }
-        out.push_str("]}");
-        out
     }
 
     /// Audit of the multitree invariants; returns the list of problems found
@@ -722,78 +445,6 @@ fn kuhn_augment(
         }
     }
     false
-}
-
-/// `fmt::Write` adapter appending to the inner `String` with XML **content**
-/// escaping (`&`, `<`, `>`), char by char — same output as a chained
-/// `replace`, without the intermediate `String` allocation.
-struct XmlContentEsc<'a>(&'a mut String);
-
-impl fmt::Write for XmlContentEsc<'_> {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        let out = &mut self.0;
-        for c in s.chars() {
-            match c {
-                '&' => out.push_str("&amp;"),
-                '<' => out.push_str("&lt;"),
-                '>' => out.push_str("&gt;"),
-                c => out.push(c),
-            }
-        }
-        Ok(())
-    }
-}
-
-/// `fmt::Write` adapter for XML **attribute** values: content escapes plus
-/// `"` → `&quot;` (attributes are double-quoted in the GraphML export).
-struct XmlAttrEsc<'a>(&'a mut String);
-
-impl fmt::Write for XmlAttrEsc<'_> {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        let out = &mut self.0;
-        for c in s.chars() {
-            match c {
-                '&' => out.push_str("&amp;"),
-                '<' => out.push_str("&lt;"),
-                '>' => out.push_str("&gt;"),
-                '"' => out.push_str("&quot;"),
-                c => out.push(c),
-            }
-        }
-        Ok(())
-    }
-}
-
-/// `fmt::Write` adapter appending to the inner `String` with JSON string-body
-/// escaping: `"`, `\`, and control chars < U+0020 (`\n`, `\r`, `\t`, else
-/// `\u00XX`). A raw `write!(JsonStrEsc(&mut out), "{:?}", payload)` therefore
-/// always produces valid JSON — even for a custom `Debug` impl that emits raw
-/// control characters, which the previous chained `replace` (only `"` and
-/// `\`) let through.
-struct JsonStrEsc<'a>(&'a mut String);
-
-impl fmt::Write for JsonStrEsc<'_> {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        let out = &mut self.0;
-        for c in s.chars() {
-            match c {
-                '"' => out.push_str("\\\""),
-                '\\' => out.push_str("\\\\"),
-                '\n' => out.push_str("\\n"),
-                '\r' => out.push_str("\\r"),
-                '\t' => out.push_str("\\t"),
-                c if (c as u32) < 0x20 => {
-                    const HEX: &[u8; 16] = b"0123456789abcdef";
-                    let n = c as u32;
-                    out.push_str("\\u00");
-                    out.push(char::from(HEX[((n >> 4) & 0xF) as usize]));
-                    out.push(char::from(HEX[(n & 0xF) as usize]));
-                }
-                c => out.push(c),
-            }
-        }
-        Ok(())
-    }
 }
 
 /// Date-node name check, all scales (D1, semantic zoom).
