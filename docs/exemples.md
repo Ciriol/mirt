@@ -189,8 +189,11 @@ d'un préfixe est le plus long préfixe qui le contient, la route par défaut
 strict — un `Multitree` valide.
 
 - **LPM par descente d'arbre** (O(profondeur), profondeur ≤ 32) vs **scan
-  naïf** (O(n)) : validés identiques sur 20 000 requêtes aléatoires seedées
-  (`lpm_tree_matches_naive_on_random_tables`) ; speedup mesuré en release :
+  naïf** (O(n)) : équivalence vérifiée par le test automatisé
+  `lpm_tree_matches_naive_on_random_tables` (12 000 requêtes sur 3 tables
+  seedées, avec `assert_eq`) et par le check runtime de la démo
+  `check_correctness` (20 000 requêtes seedées, compte de divergences
+  imprimé) ; speedup mesuré en release :
   ~2x à 1 000 préfixes, ~10x à 10 000.
 - **Helpers de données** : `FromStr` pour les littéraux CIDR
   (`"10.1.2.0/24".parse::<Prefix>()`, bits hôte mis à zéro ; IP nue =
@@ -212,3 +215,35 @@ strict — un `Multitree` valide.
 - Limite documentée (`docs/domaines.md`) : la topologie IP *physique*
   (liens redondants, boucles) est cyclique → routeur d'import vers petgraph
   `StableGraph` ; mirt couvre les projections acycliques.
+
+## Lignée d'algorithme génétique OneMax — `examples/onemax_lineage.rs`
+
+```text
+cargo run --example onemax_lineage --all-features
+```
+
+Le benchmark GA canonique **OneMax** (maximiser les bits à 1 d'une chaîne de
+L=8) modélisé en DAG avec mirt-core : chaque individu est un nœud
+(`PayloadNode<OneMaxGenome>`), chaque lien une relation parent → enfant
+pondérée par le coût d'évaluation de l'enfant ; les croisements (deux
+parents) créent des diamants → `Graph<Dag>`, pas un `Multitree` strict.
+Démontre les patrons de construction v0.15.0 : `GraphBuilder` (population
+initiale, fail-closed) et `Graph::transaction()` (opérateurs de croisement /
+mutation atomiques, clone-on-write avec rollback). Logique partagée dans
+`examples/demos/onemax.rs`.
+
+## Banc de référence `topological_order` — `examples/bench_topological_order.rs`
+
+```text
+cargo run --example bench_topological_order -- antichain 10000 20
+cargo run --example bench_topological_order -- chain 10000 20
+cargo run --example bench_topological_order -- random 10000 20
+```
+
+Banc de référence pour `Graph::topological_order` (Kahn) : formes
+`antichain` / `chain` / `random` (DAG seedé xorshift64), impression de
+`per_call` (temps moyen par appel), `first5` (5 premiers ids émis), `acc`
+(checksum **sensible à l'ordre** : Σ (position+1)×(id+1)) et `valid`
+(auto-vérification que chaque nœud précède ses enfants). Sert de référence
+avant/après pour toute modification de l'algorithme : `first5`/`acc`
+détectent un changement d'ordre d'émission, `valid` garantit la correction.

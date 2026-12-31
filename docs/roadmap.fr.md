@@ -17,7 +17,7 @@ Feuille de route du projet. Dernière mise à jour : 2026-12-26
 | v0.5.1 | 2026-12-15 | Docs bilingues à jour sur crates.io |
 | v0.5.2 | 2026-12-15 | Documentation utilisateur FR complète dans `docs/` |
 | v0.6.0 | 2026-12-16 | Généricité `Ix: IndexType` (u16/u32/u64/…) |
-| v0.7.0 | 2026-12-20 | `remove_node` + ids stables, `dag_longest_path` O(V+E), fermeture transitive incrémentale |
+| v0.7.0 | 2026-12-20 | `remove_node` + ids stables, `dag_longest_path` O((V+E) log V), fermeture transitive incrémentale |
 | v0.7.1 | 2026-12-20 | Correctif détection diamant, hardening robustesse import |
 | v0.8.0 | 2026-12-20 | Module `date` (DateRange, parse_date_flexible), module `entropy`, exemple `vault_import`, docs bilingues, AGENTS.md |
 | v0.9.0 | 2026-12-20 | `topological_generations()` (couches), `to_dot()` (export Graphviz), keywords/topics enrichis |
@@ -92,7 +92,8 @@ Lacunes restantes, par priorité :
 - [x] **Détection de communautés** (Louvain) — flagship networkx/igraph ;
       prospectives KM Phase 2. *Partie 1 faite : score `modularity`
       (module `community`, projection non orientée) ; Louvain lui-même
-      prévu* — issue #40, milestone v0.19.0. *Fait :
+      prévu* — issue #40, milestone v0.19.0 planifié — livré en avance en
+      v0.17.0. *Fait :
       `label_propagation_communities` (Raghavan 2007) +
       `louvain_communities` (Blondel 2008, déplacements locaux +
       agrégation sur la projection non orientée partagée), déterministes
@@ -128,11 +129,13 @@ Lacunes restantes, par priorité :
       couvre les ids à trous via une copie compactée et des maps d'ids
       bidirectionnelles ; la vue personnalisée zero-copy pour ids à trous
       reste reportée à un ré-arbitrage avant la 1.0.*
-- [ ] **Classifieur public brut et conversions possédées mappées** — *implémenté
-      localement sur `agent/feat-raw-classifier-projection`, en attente de
-      revue/merge : `classify_raw_structure`, plus `from_petgraph` /
-      `to_petgraph` / `project_petgraph` avec `IdMap`, construction
-      fail-closed, poids préservés et rapport des arêtes frontières.
+- [x] **Classifieur public brut et conversions possédées mappées** — *livré
+      (Unreleased, mergé sur master) : `classify_raw_structure`
+      (`src/model.rs`, exporté depuis la racine du crate), plus
+      `from_petgraph` / `to_petgraph` / `project_petgraph` avec `IdMap`
+      (`src/conversion.rs`), construction fail-closed, poids préservés et
+      rapport des arêtes frontières ; tests dans `tests/raw_classifier.rs`
+      et `tests/conversion.rs`.
       `petgraph::StableGraph` et les multi-arêtes natives restent hors scope.*
 - [x] **Centralités de closeness / harmonique** — complètent la betweenness
       livrée ; issue #38, milestone v0.17.0. *Fait : `closeness_centrality`
@@ -141,7 +144,8 @@ Lacunes restantes, par priorité :
       entrante, property-testées vs référence naïve all-pairs ; eigenvector
       volontairement écartée (adjacence de DAG nilpotente)*
 - [x] k-core / degeneracy + coefficient de clustering — petits, classiques —
-      issue #39, milestone v0.18.0. *Fait : helper de projection non
+      issue #39, milestone v0.18.0 planifié — livré en avance en v0.17.0.
+      *Fait : helper de projection non
       orientée partagé (`src/projection.rs`, refactor de
       `community::modularity` inclus), nouveau module `structure` avec
       `core_number` (élimination par degré min + tas paresseux),
@@ -149,8 +153,9 @@ Lacunes restantes, par priorité :
       property-testés vs pruning naïf / énumération de triplets*
 - [x] Énumération & transformations (`count_paths`, `all_topological_sorts`
       à limite configurable, antichaînes, `contract_nodes`, union
-      ensembliste) — issue #41, milestone v0.20.0. *Fait : `count_paths`
-      (DP O(V+E), saturant), `all_topological_sorts(limit)` (backtracking
+      ensembliste) — issue #41, milestone v0.20.0 planifié — livré en avance
+      en v0.17.0. *Fait : `count_paths`
+      (DP O((V+E) log V) tri topologique inclus, saturant), `all_topological_sorts(limit)` (backtracking
       Kahn + garde `LimitExceeded` obligatoire), `is_antichain`,
       **`max_antichain` + `min_chain_cover` (Dilworth via couplage
       biparti maximum + reconstruction de König, property-testés vs force
@@ -161,7 +166,8 @@ Lacunes restantes, par priorité :
 - [x] Readers — *node-link JSON fait (feature `node-link-json`, module
       `io`, import fail-closed validé) ;* **GraphML fait** (feature
       `graphml`, dépendance optionnelle `quick-xml` selon la politique du
-      mainteneur) — issue #42, milestone v0.21.0
+      mainteneur) — issue #42, milestone v0.21.0 planifié — livré en avance
+      en v0.17.0
 - [ ] Structurel, seulement sur besoin réel : multi-arêtes (petgraph
       `Graph` les supporte, mirt non), no_std/rayon, GraphMap à clé
       payload, layouts

@@ -15,7 +15,7 @@
 //! projection ([`structure`]: k-core, clustering, transitivity), a random
 //! multitree generator ([`random`]) and — behind the `dates` feature — date
 //! helpers (module `date`). Readers (import) live in the `io` module behind
-//! the `node-link-json` feature. It is a
+//! the `node-link-json` and `graphml` features. It is a
 //! general-purpose library: `Graph<C = Multitree, N = Node, E = ()>` is generic
 //! over the link constraints, the node payload ([`model::NodeData`]) and the
 //! edge weight, and the optional `petgraph-compat` feature plugs directed

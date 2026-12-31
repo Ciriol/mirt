@@ -42,10 +42,13 @@ Les ids de nœuds sont le `Ix` de mirt (défaut `i64`), **pas** le
 
 ## Vérifiés fonctionnels sur tout graphe mirt (petgraph 0.8.3)
 
-Vérifiés le 2026-12-22 en compilant **et en exécutant** chaque algorithme
+Vérifiés en compilant **et en exécutant** chaque algorithme
 sur un `Graph<Dag>` avec des **ids 1-based à trous** (la convention mirt —
-ids stables, trous autorisés), avec assertions de correction. Contrepartie
-exécutable : `tests/petgraph_compat.rs`.
+ids stables, trous autorisés), avec assertions de correction — première
+vérification le 2026-12-22, surface revérifiée le 2026-12-26 contre
+petgraph 0.8.3 (cf. le doc du module `src/petgraph_compat.rs`) et épinglée
+depuis en continu par la contrepartie exécutable `tests/petgraph_compat.rs`
+en CI.
 
 **Périmètre du « vérifié » sur `&Graph` : algorithmes orientés uniquement.**
 `&Graph` n'expose que les voisins **sortants** via `IntoNeighbors` ; les

@@ -124,7 +124,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   graph strictly unchanged on error; on success delegates to `add_node`
   (closure invalidation included). Also new `Node::parents()` /
   `Node::children()` read-only getters (the fields are now private — see
-  Changed).
+  Changed). *(Superseded by chantier A2 below: the payload no longer carries
+  adjacency, so the `UnexpectedAdjacency` refusal is vacuous — documented in
+  `src/model.rs` — and the `Node::parents()`/`Node::children()` getters were
+  removed; adjacency is read via `Graph::parents(id)`/`Graph::children(id)`.)*
 - *(tests)* **Lot 2 testgen (C3+C4, note 119)** — 13 new tests: `natural_cmp`
   edge cases in `src/sort.rs` (long digit runs compared as strings — no
   overflow past `u64::MAX`, numbers-before-text at any chunk position,
@@ -134,18 +137,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `intersect_dom` walk with a root shortcut edge), and public `sort_children`
   integration tests in `tests/model.rs` (`SortMode::Id` / `Name` / `Status`).
 - *(model)* **`PayloadNode<T, Ix = i64>`** (issue #82, point 1) — generic node
-  wrapper that stores `id`, the user payload `T` and the `parents`/`children`
-  adjacency internally and implements `NodeData<Ix>`, so a custom payload no
-  longer needs its own adjacency vectors and hand-written `NodeData` impl.
+  wrapper that stores `id` and the user payload `T` and implements
+  `NodeData<Ix>`, so a custom payload needs no hand-written `NodeData` impl.
   Payload accessors: `payload()`, `payload_mut()`, `into_payload()`, plus
-  `Deref`/`DerefMut` to `T`; adjacency stays private and is mutated only through
+  `Deref`/`DerefMut` to `T`; adjacency is mutated only through
   the validated `Graph::link`/`unlink` (same rule as `Node`). Documented
   defaults: `is_date_node()` is `false` (a generic payload is never a date
   node — use the domain `Node` with `DateRooted` when date nodes matter) and
-  `label_hash` stays structure-only. Backward-compatible addition only: `Node`
-  and `Graph` are unchanged. Unit tests in `src/model.rs`
+  `label_hash` stays structure-only. Unit tests in `src/model.rs`
   (`payload_node_tests`), public integration test in
   `tests/generic_payload.rs` (`payload_node_wrapper_end_to_end`).
+  *(Chantier A2 below moved adjacency out of all payloads into `Graph::adj`:
+  an earlier revision of this entry described `PayloadNode` as storing the
+  `parents`/`children` adjacency internally and as leaving `Node`/`Graph`
+  unchanged — no longer true; `PayloadNode` now stores only `id` + payload.)*
 - *(date)* **`date::scale` — semantic zoom on dates (PoC, additive, behind the
   `dates` feature)** — new `Scale` (Nano…MegaYear) and `Stamp` (`Day` /
   `Instant` / `Deep`) carrying the declared precision as metadata:
@@ -353,7 +358,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - *(model)* **BREAKING — `Node` adjacency fields are private** (P1 chantier
   A1, `agent/refactor-p1a-node-hardening`, plan note 116): `Node.parents`
   and `Node.children` are no longer public fields — read them with the new
-  `parents()` / `children()` getters; structural writes go through the
+  `parents()` / `children()` getters *(removed by chantier A2 below: adjacency
+  moved into `Graph::adj`, read via `Graph::parents(id)`/`Graph::children(id)`)*; structural writes go through the
   validated link operations (or the `NodeData` trait mutators, which remain
   the documented low-level bypass until chantier A2 moves adjacency into
   `Graph`). Struct literals `Node { .. }` outside the crate no longer
@@ -947,6 +953,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on seeded random DAGs.
 
 ### Documentation
+- *(docs)* **Claims-verification pass fixes** (2026-12-30 audit of documented
+  claims vs code, `origin/master` `6234e5e`): migrated `docs/architecture.md`
+  / `docs/en/architecture.md` / quickstarts to the post-chantier-A2 `NodeData`
+  (identity + labelling only, adjacency in `Graph::adj` read via
+  `Graph::children`/`Graph::parents`); annotated the [Unreleased] entries
+  superseded by chantier A2 (`try_add_node`'s vacuous `UnexpectedAdjacency`,
+  removed `Node::parents()`/`children()` getters, `PayloadNode` adjacency);
+  marked the raw classifier + owned conversions as delivered in
+  `docs/roadmap{,.fr}.md`; fixed the `io` feature doc in `src/lib.rs`
+  (also `graphml`), the stale `bottom_up_labels` rustdoc and a broken
+  intra-doc link to the A2-removed `NodeData::add_child` (`src/entropy.rs`), documented
+  `day_bounds`'s `[start, end)` interval, corrected the entropy "damping
+  factor 0.15" terminology (lazy/teleport probability), aligned the
+  `dag_longest_path`/`count_paths` complexity claims (O((V+E) log V) with the
+  heap-based Kahn sort included), refreshed the README performance figures
+  (migration notes range, 665 ms → 39–57 ms at v0.7.0, current ~4.5 µs/link),
+  completed `docs/algorithmes.md` (missing
+  `topological_generations`/`lexicographical_topological_sort`/`to_dot`/
+  `try_*` entries), documented `examples/onemax_lineage.rs` and
+  `examples/bench_topological_order.rs` in `docs/exemples.md`, added
+  `domaines.md` to the `docs/README.md` index, and fixed the CIDR
+  "20 000 lookups" formulation (runtime check vs the 12 000-query automated
+  test). Known open item left for maintainer arbitration: the Cormen
+  chapter reference for `dag_longest_path` (ch. 24.2 in `docs/references.md`
+  vs ch. 24.5 in `src/shortest_path.rs`).
 - *(model)* **Corrected the "unique path ⇒ unique LCA" claims** (plan note
   2026-12-29): path uniqueness holds between *comparable* nodes only, and the
   LCA is unique only when the common ancestors are comparable (single root per

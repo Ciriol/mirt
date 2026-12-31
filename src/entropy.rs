@@ -35,8 +35,10 @@ fn shannon(counts: &HashMap<usize, usize>) -> f64 {
 }
 
 /// Self-loop probability mixed into the power iteration of
-/// [`Graph::random_walk_entropy_rate`] (lazy chain, PageRank-style damping
-/// factor 0.15). Makes the iterated chain aperiodic so that π converges even
+/// [`Graph::random_walk_entropy_rate`] (lazy chain: at each step the walk
+/// stays put with probability α = 0.15 — the PageRank-style *lazy/teleport*
+/// probability, **not** the classic PageRank damping factor, which is 0.85).
+/// Makes the iterated chain aperiodic so that π converges even
 /// on periodic graphs; the entropy rate itself is still computed on the
 /// original transition matrix.
 const LAZY_WALK_ALPHA: f64 = 0.15;
@@ -108,8 +110,9 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// approximation that converges geometrically with `iterations`.
     /// 0.0 on an empty graph.
     ///
-    /// Fail-closed on incoherent graphs (ids injected through the low-level
-    /// [`Graph::get_mut`] + [`NodeData::add_child`] bypass): a dangling
+    /// Fail-closed on incoherent graphs (ids injected through low-level
+    /// bypasses such as the crate-internal `adj_mut_raw` or
+    /// [`Graph::get_mut`]): a dangling
     /// **child** id is ignored and the row is renormalized over the *existing*
     /// children — symmetric with [`Graph::in_degree_entropy`], which ignores
     /// dangling parents — and a node with no existing child (dangling node,

@@ -66,7 +66,8 @@ trous (copie compactée + maps d'ids bidirectionnelles).
 - [Catalogue des algorithmes](algorithmes.md) — requêtes, LCA, dominateurs, plus courts chemins, hashs canoniques
 - [petgraph-compat](petgraph-compat.fr.md) — algorithmes orientés vérifiés sur `&Graph` et algorithmes non orientés via la vue fail-closed `try_undirected()` (aussi [EN](petgraph-compat.md))
 - Conversions possédées et projections avec `IdMap` — [catalogue des algorithmes](algorithmes.md) et [guide petgraph-compat](petgraph-compat.fr.md)
-- [Exemples](exemples.md) — arbre généalogique, payload personnalisé, poids, petgraph-compat
+- [Exemples](exemples.md) — arbre généalogique, payload personnalisé, poids, petgraph-compat, CIDR, OneMax
+- [Domaines d'application](domaines.fr.md) — carte des cas d'usage (GA, vaults, CIDR, phylo, curriculæ…) et contrainte mirt adaptée (aussi [EN](domaines.md))
 - [Benchmarks](benchmarks.fr.md) — impact perfs des correctifs de sécurité (lots A+B) et follow-up d'optimisation (aussi [EN](benchmarks.md)) ; historique cross-bibliothèques sur le [wiki](https://github.com/Ciriol/mirt/wiki/Benchmarks)
 - [Feuille de route](roadmap.md) — versions livrées et chantiers
 - [Rejouer le workflow batch sur une nouvelle machine](rejouer-batch.md) — installation, `doctor` sans appel API, tests shim et smoke réel payant

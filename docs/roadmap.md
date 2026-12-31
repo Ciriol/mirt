@@ -17,7 +17,7 @@ Project roadmap. Last updated: 2026-12-26
 | v0.5.1 | 2026-12-15 | Bilingual docs updated on crates.io |
 | v0.5.2 | 2026-12-15 | Complete French user documentation in `docs/` |
 | v0.6.0 | 2026-12-16 | Genericity `Ix: IndexType` (u16/u32/u64/…) |
-| v0.7.0 | 2026-12-20 | `remove_node` + stable ids, `dag_longest_path` O(V+E), incremental transitive closure |
+| v0.7.0 | 2026-12-20 | `remove_node` + stable ids, `dag_longest_path` O((V+E) log V), incremental transitive closure |
 | v0.7.1 | 2026-12-20 | Diamond detection fix, import robustness hardening |
 | v0.8.0 | 2026-12-20 | `date` module (DateRange, parse_date_flexible), `entropy` module, `vault_import` example, bilingual docs, AGENTS.md |
 | v0.9.0 | 2026-12-20 | `topological_generations()` (layers), `to_dot()` (Graphviz export), enriched keywords/topics |
@@ -103,7 +103,8 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
 - [x] **Community detection** (Louvain) — networkx/igraph flagship; KM
       Phase 2 prospectives. *Part 1 done: `modularity` score (module
       `community`, undirected projection); Louvain itself planned* —
-      issue #40, milestone v0.19.0. *Done: `label_propagation_communities`
+      issue #40, planned milestone v0.19.0 — delivered early in v0.17.0.
+      *Done: `label_propagation_communities`
       (Raghavan 2007) + `louvain_communities` (Blondel 2008, local moving +
       aggregation on the shared undirected projection), deterministic given
       a seed, partitions compatible with `modularity`; verified on the
@@ -135,12 +136,13 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
       (Unreleased) covers holed ids via a compacted copy plus bidirectional id
       maps; the custom zero-copy view for holed ids remains deferred to a
       pre-1.0 re-arbitration.*
-- [ ] **Public raw classifier and mapped owned conversions** — *implemented
-      locally on `agent/feat-raw-classifier-projection`, pending review/merge:
-      `classify_raw_structure`, plus `from_petgraph` / `to_petgraph` /
-      `project_petgraph` with `IdMap`, fail-closed construction, preserved
-      weights and crossing-edge reporting. `petgraph::StableGraph` and native
-      multi-edges remain out of scope.*
+- [x] **Public raw classifier and mapped owned conversions** — *delivered
+      (Unreleased, merged on master): `classify_raw_structure`
+      (`src/model.rs`, exported from the crate root), plus `from_petgraph` /
+      `to_petgraph` / `project_petgraph` with `IdMap` (`src/conversion.rs`),
+      fail-closed construction, preserved weights and crossing-edge reporting;
+      tests in `tests/raw_classifier.rs` and `tests/conversion.rs`.
+      `petgraph::StableGraph` and native multi-edges remain out of scope.*
 - [x] **Closeness / harmonic centrality** — complements the delivered
       betweenness; issue #38, milestone v0.17.0. *Done: `closeness_centrality`
       (Wasserman–Faust improved scaling), `harmonic_centrality`,
@@ -148,14 +150,16 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
       semantics, property-tested vs naive all-pairs; eigenvector
       deliberately skipped (nilpotent DAG adjacency)*
 - [x] k-core / degeneracy + clustering coefficient — small, classic —
-      issue #39, milestone v0.18.0. *Done: shared undirected-projection
+      issue #39, planned milestone v0.18.0 — delivered early in v0.17.0.
+      *Done: shared undirected-projection
       helper (`src/projection.rs`, also refactors `community::modularity`),
       new module `structure` with `core_number` (min-degree elimination +
       lazy heap), `degeneracy`, `clustering_coefficient`, `transitivity`;
       property-tested vs naive pruning / triple enumeration*
 - [x] Enumeration & transformations (`count_paths`, `all_topological_sorts`
       with configurable limit, antichains, `contract_nodes`, set union) —
-      issue #41, milestone v0.20.0. *Done: `count_paths` (DP O(V+E),
+      issue #41, planned milestone v0.20.0 — delivered early in v0.17.0.
+      *Done: `count_paths` (DP O((V+E) log V) including the topological sort,
       saturating), `all_topological_sorts(limit)` (backtracking Kahn +
       mandatory `LimitExceeded` guard), `is_antichain`, **`max_antichain` +
       `min_chain_cover` (Dilworth via max bipartite matching + König
@@ -166,7 +170,7 @@ the 2026-12-20 audit are now delivered (`remove_node`, `dag_longest_path`,
 - [x] Readers — *node-link JSON done (feature `node-link-json`, module
       `io`, fail-closed validated import);* **GraphML done** (feature
       `graphml`, optional `quick-xml` dependency per maintainer policy) —
-      issue #42, milestone v0.21.0
+      issue #42, planned milestone v0.21.0 — delivered early in v0.17.0
 - [ ] Structural, only on real need: multi-edges (petgraph `Graph` supports
       them, mirt does not), no_std/rayon, GraphMap payload keys, layouts
 

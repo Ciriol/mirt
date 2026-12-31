@@ -51,9 +51,15 @@ Sous `Dag`, le LCA singulier n'existe plus : utilisez
 use mirt_core::model::{Graph, NodeData, NodeId};
 use mirt_core::Multitree;
 
+// Depuis le chantier A2 le payload ne porte PLUS d'adjacence (elle vit dans le
+// graphe, lue via g.children(id)/g.parents(id)) ; NodeData = identité + labelling.
 #[derive(Clone)]
-struct MaTache { id: NodeId, parents: Vec<NodeId>, children: Vec<NodeId> }
-// impl NodeData for MaTache { … }  (voir tests/generic_payload.rs)
+struct MaTache { id: NodeId, label: String }
+// impl NodeData for MaTache {
+//     fn id(&self) -> NodeId { self.id }
+//     fn set_id(&mut self, id: NodeId) { self.id = id; }
+//     fn label_hash<H: std::hash::Hasher>(&self, state: &mut H) { … }
+// }  (exemple complet : tests/generic_payload.rs ; ou PayloadNode<MaTache>)
 
 let mut g: Graph<Multitree, MaTache, f64> = Graph::new();
 // g.link_weighted(1, 2, 3.0)?; puis g.dijkstra(1, None, |a, b| …);

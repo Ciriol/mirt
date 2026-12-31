@@ -147,6 +147,10 @@ pub fn format_ts_local(ts: i64) -> Result<String, DateError> {
 /// Start/end Unix timestamps of the local day containing `date`, where the
 /// "day" starts at `offset_hours` A.M. (upstream convention: 4 A.M.).
 ///
+/// The returned interval is **`[start, end)`**: `start` inclusive, `end`
+/// exclusive (the day spans `start .. start + 24h`; callers test
+/// `ts >= start && ts < end`, e.g. `Node::is_completed_on_date`).
+///
 /// Fail-closed (P1 MR 2, plan note 111): propagates
 /// [`DateError::LocalOffsetUnavailable`] instead of silently falling back
 /// to UTC. Fail-closed (MR date-panics, backlog note 119 F2): extreme
