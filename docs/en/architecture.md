@@ -1,7 +1,7 @@
 # Architecture and constraints 🇬🇧
 
 > 🇬🇧 **English** · 🇫🇷 [Version française](../architecture.md) · back to the [index](README.md)
-> Up to date v0.18.0 (2026-12-31).
+> Up to date v0.19.0 (2026-12-31).
 
 ## `Graph<C: Constraints = Multitree, N = Node, E = (), Ix: IndexType = i64>` (v0.6.0)
 

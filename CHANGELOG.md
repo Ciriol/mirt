@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+
+### Changed
+
+### Fixed
+
+## [0.19.0] — 2026-12-31
+
+### Added
 - *(tests)* Broaden the exact canonical-form oracle: all 65,536 graphs on 4
   nodes with every assignment of two labels, 24 deterministic 5/6-node graphs
   with six renumberings each, four multi-component fixtures, and
@@ -1766,6 +1774,7 @@ needs `Graph<Multitree>`.
 - `model.rs` + 16 functions + `random.rs` + `date.rs` + `sort.rs`.
 - First crates.io publication.
 
+[0.19.0]: https://github.com/Ciriol/mirt/releases/tag/v0.19.0
 [0.18.0]: https://github.com/Ciriol/mirt/releases/tag/v0.18.0
 [0.12.0]: https://github.com/Ciriol/mirt/releases/tag/v0.12.0
 [0.11.1]: https://github.com/Ciriol/mirt/releases/tag/v0.11.1

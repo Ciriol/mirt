@@ -10,6 +10,14 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Ajouté
+
+### Modifié
+
+### Corrigé
+
+## [0.19.0] — 2026-12-31
+
+### Ajouté
 - *(tests)* Élargir l’oracle de la forme canonique exacte : les 65 536 graphes
   à 4 nœuds avec chaque assignation de deux labels, 24 graphes déterministes
   à 5/6 nœuds avec six renumérotations chacun, quatre fixtures
@@ -1901,6 +1909,7 @@ signature doit écrire `Graph<Multitree>`.
 - `model.rs` + 16 fonctions + `random.rs` + `date.rs` + `sort.rs`.
 - Première publication sur crates.io.
 
+[0.19.0]: https://github.com/Ciriol/mirt/releases/tag/v0.19.0
 [0.18.0]: https://github.com/Ciriol/mirt/releases/tag/v0.18.0
 [0.12.0]: https://github.com/Ciriol/mirt/releases/tag/v0.12.0
 [0.11.1]: https://github.com/Ciriol/mirt/releases/tag/v0.11.1
