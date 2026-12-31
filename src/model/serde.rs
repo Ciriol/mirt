@@ -27,6 +27,54 @@ struct LinkRecord<E, Ix> {
     weight: E,
 }
 
+/// Strict deserialization of the `nodes` wire map.
+///
+/// The derived `HashMap` deserialization silently keeps the LAST payload
+/// when a key appears several times, so `try_add_node` would never see the
+/// duplicate and the documented « duplicate id refused » contract was
+/// violated (MAJOR fix 2026-12-31, maintainer review). This visitor sees
+/// every occurrence and refuses a duplicate id immediately with
+/// [`ValidationError::DuplicateId`], before any reconstruction. The wire
+/// format is unchanged (still a JSON object id -> payload); the `links`
+/// sequence needs no such guard because `link_weighted` already refuses
+/// duplicate links (`LinkError::AlreadyExists`).
+fn de_nodes_strict<'de, D, N, Ix>(deserializer: D) -> Result<HashMap<Ix, N>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    N: serde::Deserialize<'de>,
+    Ix: IndexType + serde::Deserialize<'de>,
+{
+    struct StrictNodes<N, Ix>(std::marker::PhantomData<fn() -> (N, Ix)>);
+
+    impl<'de, N, Ix> serde::de::Visitor<'de> for StrictNodes<N, Ix>
+    where
+        N: serde::Deserialize<'de>,
+        Ix: IndexType + serde::Deserialize<'de>,
+    {
+        type Value = HashMap<Ix, N>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+            formatter.write_str("a map of node id to payload without duplicate ids")
+        }
+
+        fn visit_map<A>(self, mut access: A) -> Result<Self::Value, A::Error>
+        where
+            A: serde::de::MapAccess<'de>,
+        {
+            let mut nodes = HashMap::with_capacity(access.size_hint().unwrap_or(0));
+            while let Some((key, payload)) = access.next_entry::<Ix, N>()? {
+                if nodes.contains_key(&key) {
+                    return Err(serde::de::Error::custom(ValidationError::DuplicateId(key)));
+                }
+                nodes.insert(key, payload);
+            }
+            Ok(nodes)
+        }
+    }
+
+    deserializer.deserialize_map(StrictNodes(std::marker::PhantomData))
+}
+
 /// Serde v2 wire format of [`Graph`] (chantier A2, note 126): `nodes` is a
 /// map id -> payload (no adjacency in the payload) sorted by id, and `links`
 /// is a sequence of `{ origin, dest, weight }` records sorted by
@@ -40,7 +88,10 @@ struct LinkRecord<E, Ix> {
     deserialize = "N: serde::Deserialize<'de>, E: serde::Deserialize<'de>, Ix: crate::index::IndexType + serde::Deserialize<'de>"
 ))]
 struct GraphWire<N, E, Ix> {
-    /// Node payloads keyed by id (adjacency excluded).
+    /// Node payloads keyed by id (adjacency excluded). Deserialized
+    /// strictly via [`de_nodes_strict`]: a duplicate id is refused
+    /// immediately instead of being silently overwritten.
+    #[serde(deserialize_with = "de_nodes_strict")]
     nodes: HashMap<Ix, N>,
     /// Link records with their weights.
     links: Vec<LinkRecord<E, Ix>>,
@@ -168,9 +219,10 @@ where
 /// per-node and per-link reconstruction: the graph is rebuilt through the
 /// validated paths (`try_add_node` + `link_weighted`), and the `parents` lists
 /// are derived from the `children` by `link_weighted`. Any incoherent input
-/// (payload id ≠ map key, duplicate id, link to an unknown id, duplicate link,
-/// cycle, diamond under `Multitree`, …) is refused with a structured error;
-/// the closure stays dormant.
+/// (payload id ≠ map key, duplicate id — refused at the wire level by
+/// `de_nodes_strict` before reconstruction —, link to an unknown id,
+/// duplicate link, cycle, diamond under `Multitree`, …) is refused with a
+/// structured error; the closure stays dormant.
 ///
 /// This implementation deliberately keeps only the `C: Constraints` bound for
 /// backward compatibility. It does **not** call `GlobalConstraints::check_global`:

@@ -424,6 +424,27 @@ mod closure_characterization_tests {
         assert_eq!(g.parents(4), &[2, 3]);
     }
 
+    /// MAJOR fix 2026-12-31 (maintainer review): the derived `HashMap`
+    /// deserialization of `GraphWire.nodes` silently kept the LAST payload
+    /// on a duplicate JSON key, so `try_add_node` never saw the duplicate
+    /// and the documented "duplicate id refused" contract was violated.
+    /// The wire deserializer now refuses any duplicate id immediately
+    /// (`ValidationError::DuplicateId`), before reconstruction.
+    #[test]
+    fn serde_v2_duplicate_node_id_is_refused() {
+        let dup = r#"{"nodes":{"1":{"id":1,"name":"first","alias":null,"created":0,"completed":null},"1":{"id":1,"name":"second","alias":null,"created":0,"completed":null}},"links":[]}"#;
+        match serde_json::from_str::<Graph>(dup) {
+            Err(e) => assert!(
+                e.to_string().contains("duplicate node id 1"),
+                "unexpected error message: {e}"
+            ),
+            Ok(g) => panic!(
+                "duplicate node id silently accepted ({} node(s) kept)",
+                g.all_ids().len()
+            ),
+        }
+    }
+
     /// Constraint refusals at import — only meaningful without the
     /// `unchecked` feature, which skips `Constraints::check_link`
     /// (cycle/diamond) by design.

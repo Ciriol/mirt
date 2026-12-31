@@ -94,6 +94,26 @@ fn plain_deserialize_still_supports_constraints_without_global_constraints() {
 }
 
 #[test]
+fn duplicate_node_id_is_refused_by_deserialize_validated() {
+    // MAJOR fix 2026-12-31: same wire path as `Deserialize` — duplicate JSON
+    // keys in `nodes` were silently collapsed by the derived `HashMap`
+    // deserialization before reconstruction (`try_add_node` never saw the
+    // duplicate). The wire deserializer now refuses them at the wire level,
+    // so this helper refuses them too.
+    let dup = r#"{"nodes":{"1":{"id":1,"name":"first","alias":null,"created":0,"completed":null},"1":{"id":1,"name":"second","alias":null,"created":0,"completed":null}},"links":[]}"#;
+    match deserialize_validated(dup) {
+        Err(e) => assert!(
+            e.to_string().contains("duplicate node id 1"),
+            "unexpected error message: {e}"
+        ),
+        Ok(g) => panic!(
+            "duplicate node id silently accepted ({} node(s) kept)",
+            g.all_ids().len()
+        ),
+    }
+}
+
+#[test]
 fn valid_graph_round_trips_through_deserialize_validated() {
     let mut original = graph_with_node(12);
     original.add_node(Node::new(14, "node-14"));
