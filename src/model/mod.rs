@@ -19,6 +19,7 @@ mod algos;
 mod closure;
 mod graph;
 mod hashing;
+mod payload_update;
 mod queries;
 mod types;
 
@@ -28,6 +29,7 @@ pub use algos::classify_raw_structure;
 pub(crate) use algos::classify_structure;
 pub(crate) use graph::Adj;
 pub use graph::Graph;
+pub use payload_update::PayloadUpdateError;
 pub use types::{
     ConstraintClass, ContractError, DAY_START_OFFSET_HOURS, LinkError, Node, NodeData, NodeId,
     PayloadNode, Status, SubtreeDiff, TopologicalSortsError, UnionError,
@@ -3296,7 +3298,7 @@ mod closure_characterization_tests {
         g.add_node(Node::new(1, "n1"));
         assert_eq!(
             g.update_payload(99, |n| n.name = "x".to_string()),
-            Err(LinkError::NodeNotFound(99))
+            Err(PayloadUpdateError::NodeNotFound(99))
         );
         assert_eq!(g.get(1).unwrap().name, "n1", "rien n'a changé");
     }

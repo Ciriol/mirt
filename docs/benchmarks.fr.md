@@ -232,28 +232,28 @@ suivantes basculent sur le BFS à la volée jusqu'au prochain
 partagée à cette taille d'échantillon — re-mesurer sur un runner dédié avant
 toute conclusion de performance.
 
-### Note A/B — A3-3 `update_payload` (2026-12-30, `agent/feat-a3-update-payload`)
+### Note A/B — `update_payload` atomique A3-3 (2026-12-31, `agent/fix-update-payload-atomic`)
 
-Comparaison **intra-run** (Criterion, même session, deux graphes n=600
-identiques construits depuis la même seed avec closure reconstruite à neuf
-dans chaque cas ; `--warm-up-time 2 --measurement-time 5 --sample-size 20`,
-filtre `payload_update`, groupe `payload_update` dans `benches/bench.rs`).
-Chaque itération édite le payload d'un nœud (ids rotatifs) puis appelle
-`validate_new_link` sur une paire valide fixe — le workflow dont le coût
-dépend de la préservation de la closure par l'édition :
+Comparaison **intra-run** de l’implémentation atomique et validée globalement,
+basée sur `14d8075` (valeurs Criterion par défaut : 3 s de warm-up, 5 s de
+mesure, 100 échantillons ; `cargo bench --bench bench -- payload_update`).
+Deux graphes n=600 identiques sont construits depuis la même seed avec closure
+reconstruite à neuf dans chaque cas. Chaque itération édite le payload d’un
+nœud (ids rotatifs) puis appelle `validate_new_link` sur une paire valide fixe :
 
 | Bench (intra-run) | temps (moyenne) |
 |---|---|
-| édition `get_mut` + `validate_new_link` (closure **invalidée** → chemin dormant BFS) | **385,65 µs** [365,46 – 411,99] |
-| édition `update_payload` + `validate_new_link` (closure **préservée** → lookups O(1)) | **42,38 µs** [41,01 – 43,50] |
+| édition `get_mut` + `validate_new_link` (closure **invalidée** → chemin dormant BFS) | **192,79 µs** [192,32 – 193,32] |
+| édition `update_payload` + `validate_new_link` (closure **préservée** → lookups O(1)) | **21,458 µs** [21,430 – 21,490] |
 
-Lecture : l'API qui préserve la closure rend le workflow édition +
-validation **~9,1× plus rapide (−89 %)**. Les deux bras ont tourné
-immédiatement l'un après l'autre dans la même session (protocole intra-run,
-sans biais inter-sessions) ; des outliers étaient présents des deux côtés
-(machine partagée) mais le ratio ~9× est très au-dessus du bruit. C'est la
-justification mesurée de la dépréciation de `get_mut` au profit d'
-`update_payload` (note vault 126, arbitrage #3).
+Lecture : sur le chemin rapide `Multitree` intégré avec closure fraîche,
+la mutation atomique par candidat rend le workflow édition + validation
+**~9,0× plus rapide (−88,9 %)**. Les deux bras ont tourné immédiatement l’un
+après l’autre dans la même session ; des outliers étaient présents des deux
+côtés (machine partagée), mais le ratio est très au-dessus du bruit. Cette
+mesure remplace la note pré-atomique du 2026-12-30. Elle ne représente **pas**
+les closures périmées ni les contraintes externes : ceux-ci conservent par
+défaut la validation complète `validate_global`.
 
 ## Baseline GraphBuilder (phase 2, 2026-12-21)
 

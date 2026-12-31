@@ -13,6 +13,8 @@ use crate::validation::ValidationError;
 
 impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// True when the incremental closure maps are in sync with `nodes`.
+    /// For built-in constraints, freshness also certifies `validate_global`:
+    /// every mutator that preserves freshness must preserve that validity.
     pub(crate) fn closure_fresh(&self) -> bool {
         self.closure_valid
     }
@@ -35,6 +37,12 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
     /// wrongly-fresh state is ever exposed. The maps are built in local
     /// variables and assigned only after the validation and the construction
     /// both succeed.
+    ///
+    /// Built-in payload-update validation uses this freshness as a validity
+    /// certificate. Any current or future mutator that keeps the closure fresh
+    /// must therefore preserve global validity for built-in constraint sets,
+    /// or mark the closure stale instead. External constraints still default
+    /// to full validation on every payload update.
     ///
     /// # Errors
     /// [`ValidationError`] from [`Graph::validate_global`] (first violation,

@@ -110,6 +110,12 @@ impl<Ix: IndexType> fmt::Display for Node<Ix> {
 /// hooks. `link`/`unlink` mutate `Graph::adj` directly, which keeps the
 /// constraint validation (`Constraints`) in control of every structural
 /// change.
+///
+/// Hook implementations must be deterministic and free of payload side
+/// effects (apart from writing to the `Hasher` passed to `label_hash`).
+/// Sharing mutable state between payloads so that updating one node changes
+/// another node's `id`, `is_date_node` or `label_hash` result is outside the
+/// `Graph` contract: incremental validation relies on this purity.
 pub trait NodeData<Ix: IndexType = i64> {
     /// Unique node identifier.
     fn id(&self) -> Ix;

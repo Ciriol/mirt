@@ -354,10 +354,11 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // intentional low-level fixture, not a valid update
     fn node_id_mismatch_is_detected() {
         let mut g = dag_with(&[1, 2]);
         g.link(1, 2).unwrap();
-        g.update_payload(1, |n| n.set_id(99)).unwrap();
+        g.get_mut(1).unwrap().set_id(99);
         assert_eq!(
             validate_structure(&g),
             Err(ValidationError::NodeIdMismatch { key: 1, id: 99 })

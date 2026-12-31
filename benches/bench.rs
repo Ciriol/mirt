@@ -281,8 +281,11 @@ fn bench_serialization(c: &mut Criterion) {
 /// `get_mut` invalide la closure incrémentale (conservative) : la
 /// `validate_new_link` qui suit retombe sur le chemin **dormant** (BFS
 /// on-the-fly, O(V+E) pour le cycle, une traversée par ancêtre pour le
-/// diamant). `update_payload` **préserve** la closure : la même validation
-/// utilise les lookups O(1) des maps `desc`/`anc`.
+/// diamant). `update_payload` applique la mutation à un candidat validé puis
+/// **préserve** la closure : la même validation utilise les lookups O(1) des
+/// maps `desc`/`anc`. Ce bench mesure le chemin rapide `Multitree` intégré sur
+/// closure fraîche ; les closures périmées et contraintes externes conservent
+/// `validate_global` complet et ne sont pas représentées ici.
 ///
 /// Comparaison **intra-run** sur deux graphes identiques (même seed, closure
 /// reconstruite à neuf dans les deux cas) : pas de biais inter-sessions.

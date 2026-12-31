@@ -10,12 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- *(model)* `Graph::update_payload(id, update)` — payload mutation that
-  **preserves the incremental closure** (structure unchanged); an unknown id
-  returns `Err(LinkError::NodeNotFound)`. Chantier A3-3 (vault note 126,
-  arbitrage #3): the closure-preserving alternative to `get_mut`.
-  Intra-run bench (`payload_update` group): the edit + `validate_new_link`
-  workflow is **~9.1× faster** (42.4 µs vs 385.7 µs). 3 unit tests.
+- *(model)* **BREAKING (pre-1.0, unreleased API):** `Graph::update_payload(id, update)`
+  — **atomic, globally validated** payload mutation on a private candidate (`N: Clone`,
+  `C: GlobalConstraints`). Identity changes and constraint violations return
+  `PayloadUpdateError` and leave nodes, adjacency, weights and the incremental
+  closure strictly unchanged; an unknown id returns
+  `PayloadUpdateError::NodeNotFound` without running the closure. Successful
+  edits preserve the closure, and `label_hash` changes still affect
+  `canonical_hash`. `NodeData` hooks are now explicitly documented as
+  deterministic and free of shared payload side effects. The new
+  `GlobalConstraints::check_payload_update` hook
+  defaults to full `validate_global` for external constraints; built-ins use
+  their fresh-closure validity certificate, with full validation on stale
+  graphs. Intra-run Criterion bench (2026-12-31, 100 samples): edit +
+  `validate_new_link` takes **21.46 µs vs 192.79 µs** for `get_mut`
+  (**~9.0× faster**). 6 unit tests + 9 public integration tests.
 - *(model)* `Graph::children(id)` / `Graph::parents(id)` — public read-only
   adjacency accessors (chantier A2, note vault 126), replacing the
   payload-level `Node::children()` / `Node::parents()` / `PayloadNode` ones.
