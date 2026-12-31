@@ -56,9 +56,16 @@
   acyclicité) puis `C::check_global` via le trait `GlobalConstraints`
   (`Multitree` y détecte les diamants) ; erreurs `ValidationError` à témoins
   structurés, ordre déterministe
-- `canonical_hash` (WL itéré), `canonical_hash_fast` (1 passe AHU, ~465× plus
-  rapide à n=1000), `dfs_sequence_hash` — invariants sous renumérotation des ids
-  et réordonnancement des enfants
+- `canonical_hash` (WL bidirectionnel jusqu'au point fixe) et
+  `canonical_hash_fast` (exactement 2 rounds de WL bidirectionnel) — empreintes
+  invariantes sous renumérotation des ids et réordonnancement des enfants dans
+  une même implémentation/toolchain. **Ce ne sont pas des formes canoniques ni
+  des preuves d'isomorphisme** : la paire C8 alterné / 2×C4 alterné collisionne
+  (`tests/hash_wl.rs`). Les valeurs `u64` ne sont ni des identifiants
+  cryptographiques ni des identifiants persistants garantis entre toolchains
+  ou versions.
+- `dfs_sequence_hash` — empreinte structurelle issue d'un parcours DFS,
+  invariante sous renumérotation des ids et réordonnancement des enfants
 
 ## Chemins pondérés et dominateurs
 

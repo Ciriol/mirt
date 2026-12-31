@@ -71,16 +71,22 @@ base de multitree), dont le modèle de domaine est le `Node` par défaut.
   `try_undirected_compacted`), conversions et projections possédées avec
   `IdMap`
 - **Validation, hashs & génération** : `validate_global` / `check_invariants`,
-  hashs canoniques, génération aléatoire fail-closed (`try_random_multitree`),
-  fermeture transitive incrémentale (`try_rebuild_closure`), mutation du
-  payload atomique, validée globalement et préservant la fermeture
-  (`Graph::update_payload`, chantier A3-3)
+  empreintes WL (`canonical_hash` / `canonical_hash_fast`), génération
+  aléatoire fail-closed (`try_random_multitree`), fermeture transitive
+  incrémentale (`try_rebuild_closure`), mutation du payload atomique, validée
+  globalement et préservant la fermeture (`Graph::update_payload`, chantier A3-3)
 - **Helpers de domaine** : `status`/`backprop`, `sort_children`, module `date`
   derrière la feature optionnelle `dates`, combinateur `DateRooted<C>` (la
   règle grit-rs « les nœuds de date restent des racines », optionnelle)
 - **Fondement scientifique** : chaque algorithme cite sa source dans son
   commentaire de doc ; bibliographie complète et vérifiée (liens) dans
   [docs/references.md](docs/references.md)
+
+**Contrat des hash :** `canonical_hash` et `canonical_hash_fast` sont des
+empreintes WL pour diagnostic dans une même implémentation et toolchain, pas
+des formes canoniques ni des preuves d'isomorphisme. Des empreintes égales ne
+prouvent pas l'isomorphisme ; ce ne sont pas des identifiants
+cryptographiques ou persistants garantis entre toolchains ou versions.
 
 Catalogue API complet : [https://docs.rs/mirt-core](https://docs.rs/mirt-core).
 

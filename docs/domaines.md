@@ -17,7 +17,7 @@ Reminder of the two base constraints:
 | **Genealogy** | Gramps XML `.gramps` / SQLite `.gpkg`, GEDCOM 7.0 | `Dag` (pedigree collapse = diamonds) | `lowest_common_ancestors` (cousins), `ancestor_ids`, `has_diamond` (inbreeding) | Easy — PoC validated |
 | **Phylogenetics** | Newick, Nexus, PhyloXML | `Multitree` (strict tree); `Dag` (network with hybridization) | `lowest_common_ancestor` (MRCA), `has_diamond` (hybridization detection), `subtree_size` (clade size), `depth` (distance from root), `topological_generations` (diversification levels) | Easy — `examples/phylo.rs` |
 | **Task management** | Todo.txt, TaskPaper, **Taskwarrior JSON**, grit-rs | `Multitree` + `DateRooted`; `Dag` for Taskwarrior | `backprop` statuses, `dag_longest_path` (critical path), LCA | Easy (JSON/text) |
-| **Build systems** | Bazel, Nix (content-addressed store, Merkle DAG/CAS) | `Dag` + canonical hash | `dag_longest_path`, dominators (bottlenecks), `check_invariants` | Medium |
+| **Build systems** | Bazel, Nix (content-addressed store, Merkle DAG/CAS) | `Dag` for constraints/queries; **not** a CAS key with the WL fingerprint | `dag_longest_path`, dominators (bottlenecks), `check_invariants` | Medium |
 | **Data version control** | Dolt / Prolly Trees (commit Merkle DAG) | `Dag` (diamonds = cross-merges) | `meld` (confluent merge), `diff_subtrees`, plural LCA | Medium |
 | **Knowledge management** | Obsidian / Logseq (vault = .md + `[[links]]`), Zettelkasten | `Dag` (free cross-links); `Multitree` if strict hierarchy | `paths_between`, LCA, `diff_subtrees`, `has_diamond` | Very easy (markdown) |
 | **Curricula / prerequisites** | schema.org `Course` + `coursePrerequisites` (JSON-LD), OWL 2 / RDF, SKOS, SHACL | Prerequisite `Dag` | `dag_longest_path` = longest prerequisite chain, dominators | Easy (JSON-LD/RDF) |
@@ -33,9 +33,12 @@ Reminder of the two base constraints:
    and dense graphs with crossings (genealogy, KM, build, VC → `Dag`,
    plural LCA, `diff_subtrees`).
 
-2. **mirt's canonical hash joins Merkle DAG** (Nix/Bazel/Dolt): same
-   content-addressing idea — mirt can serve as a "constraints + queries" layer
-   on top of Merkle storage.
+2. **Merkle DAG/CAS needs a real content identifier** (Nix/Bazel/Dolt):
+   `canonical_hash` and `canonical_hash_fast` are WL fingerprints, not
+   canonical forms or isomorphism proofs, and must not be used as CAS keys.
+   Equal fingerprints do not prove equal content. mirt can model constraints
+   and queries over Merkle storage; content identities require a versioned
+   canonical serialization and an appropriate cryptographic hash.
 
 3. **The critical path** (`dag_longest_path`, delivered in 0.7.0) is directly
    useful for tasks (grit) and curricula (longest prerequisite chain).

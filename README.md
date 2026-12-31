@@ -65,16 +65,22 @@ It was originally extracted from [grit-rs](https://github.com/Ciriol/grit-rs)
   `&Graph`, validated undirected views (`try_undirected` /
   `try_undirected_compacted`), owned conversions and projections with `IdMap`
 - **Validation, hashing & generation**: `validate_global` / `check_invariants`,
-  canonical hashes, fail-closed random generation (`try_random_multitree`),
-  incremental transitive closure (`try_rebuild_closure`), atomic and globally
-  validated payload mutation preserving the closure (`Graph::update_payload`,
-  chantier A3-3)
+  WL fingerprints (`canonical_hash` / `canonical_hash_fast`), fail-closed random
+  generation (`try_random_multitree`), incremental transitive closure
+  (`try_rebuild_closure`), atomic and globally validated payload mutation
+  preserving the closure (`Graph::update_payload`, chantier A3-3)
 - **Domain helpers**: `status`/`backprop`, `sort_children`, `date` module behind
   the opt-in `dates` feature, `DateRooted<C>` combinator (the grit-rs
   "date nodes stay rooted" rule, opt-in)
 - **Scientific grounding**: every algorithm cites its source in its
   doc-comment; full link-checked bibliography in
   [docs/references.md](docs/references.md)
+
+**Hash contract:** `canonical_hash` and `canonical_hash_fast` are WL
+fingerprints for diagnostics within the same implementation and toolchain,
+not canonical forms or isomorphism proofs. Equal fingerprints do not imply
+isomorphism; they are not cryptographic identifiers or persistent identifiers
+guaranteed across toolchains/releases.
 
 Full API catalogue: [https://docs.rs/mirt-core](https://docs.rs/mirt-core).
 
