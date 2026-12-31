@@ -615,6 +615,226 @@
       "rule_id": "rust/deleted-test",
       "file": "tests/validation.rs",
       "evidence": "#[test]"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/model/graph.rs",
+      "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/model/graph.rs",
+      "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.has_diamond())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.link(1, 99).is_err())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.link(99, 1).is_err())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.link(1, 1).is_err())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.link(1, 2).is_err())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(xml.contains(\"&lt;script&gt;\"), \"xml: {xml}\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(xml.contains(\"&amp;\"), \"xml: {xml}\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!xml.contains(\"<script>\"), \"xml: {xml}\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!xml.contains(\"</script>\"), \"xml: {xml}\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(xml.contains(\"<node id=\\\"2\\\">\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(xml.contains(\"<edge source=\\\"1\\\" target=\\\"2\\\"/>\"))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!tr.has_child(1, 4), \"transitive edge must be dropped\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(tr.has_child(1, 2))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(tr.has_child(1, 3))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(tr.has_child(2, 4))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(tr.has_child(3, 4))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(tr.has_child(0, 1))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!tr.has_child(0, 2), \"skip edge must be dropped\")"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(tr.has_child(N - 1, N))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!tr.has_child(N - 2, N))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(matches!( g.try_compact_ids(), Err(ValidationError::OrphanWeight { from: 1, to: 99 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(h.edge_weight(0, 1).is_some())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(matches!( g.try_compact_ids(), Err(ValidationError::DanglingLink { from: 1, to: 99 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.state_eq(&h))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(matches!( g.try_compact_ids(), Err(ValidationError::DanglingLink { from: 1, to: 99 }) ))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!h.has_child(0, 99))"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.has_child(1, 99))"
+    },
+    {
+      "rule_id": "rust/deleted-test",
+      "file": "src/model/mod.rs",
+      "evidence": "#[cfg(test)]"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.parents(7).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.children(7).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.parents(1).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.children(1).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.children(1).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.parents(1).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.children(1).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!a.is_date_node())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.children(1).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(!g.parents(2).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(g.parents(3).is_empty())"
+    },
+    {
+      "rule_id": "rust/assertion-weakened",
+      "file": "src/model/mod.rs",
+      "evidence": "assert!(matches!(g.link(2, 3), Err(LinkError::Diamond)))"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/model/serde.rs",
+      "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
+    },
+    {
+      "rule_id": "rust/added-allow",
+      "file": "src/model/types.rs",
+      "evidence": "#[allow(clippy::unwrap_used, clippy::expect_used)]"
     }
   ]
 }

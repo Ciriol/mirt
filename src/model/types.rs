@@ -428,3 +428,142 @@ pub struct SubtreeDiff<Ix: IndexType = i64> {
     /// Edges only in the second subtree, sorted.
     pub edges_only_b: Vec<(Ix, Ix)>,
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod payload_node_tests {
+    use super::super::*;
+    use super::*;
+    use crate::constraints::Dag;
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::Hasher;
+
+    #[test]
+    fn new_and_payload_accessors() {
+        let mut n = PayloadNode::new(7, String::from("hello"));
+        assert_eq!(n.id, 7);
+        assert_eq!(n.payload(), "hello");
+        // Chantier A2 (note 126): a payload carries no adjacency — root/leaf
+        // are graph-level notions now, read with `Graph::parents` /
+        // `Graph::children` (see `adjacency_lists_live_in_the_graph_not_the_payload`).
+        let mut g: Graph<Dag, PayloadNode<String>> = Graph::new();
+        g.add_node(PayloadNode::new(7, String::from("hello")));
+        assert!(g.parents(7).is_empty()); // root
+        assert!(g.children(7).is_empty()); // leaf
+
+        n.payload_mut().push('!');
+        assert_eq!(n.payload(), "hello!");
+        // `Deref`/`DerefMut` reach the payload directly
+        assert_eq!(n.len(), 6);
+        n.push('?');
+        assert_eq!(&*n, "hello!?");
+
+        assert_eq!(n.into_payload(), "hello!?");
+    }
+
+    #[test]
+    fn adjacency_lists_live_in_the_graph_not_the_payload() {
+        // Chantier A2 (note 126): the historical `NodeData` mutators
+        // (`add_parent`/`add_child`/`remove_*`/`clear_links`) are gone from
+        // the payload; the same push/retain/clear semantics now apply to the
+        // graph's `adj` entries, through the documented raw bypass
+        // `adj_mut_raw` (test builds only).
+        let mut g: Graph<Dag, PayloadNode<u32, u32>, (), u32> = Graph::new();
+        g.add_node(PayloadNode::new(1, 10u32));
+        let a = g.adj_mut_raw(1).unwrap();
+        a.parents.push(2);
+        a.parents.push(3);
+        a.children.push(4);
+        a.children.push(4);
+        assert_eq!(g.parents(1), &[2, 3]);
+        assert_eq!(g.children(1), &[4, 4]);
+        assert!(!g.parents(1).is_empty());
+        assert!(!g.children(1).is_empty());
+
+        // `remove_*` semantics = `retain`: every matching id is removed.
+        let a = g.adj_mut_raw(1).unwrap();
+        a.parents.retain(|&p| p != 2);
+        a.children.retain(|&c| c != 4);
+        assert_eq!(g.parents(1), &[3]);
+        assert!(g.children(1).is_empty());
+
+        g.adj_mut_raw(1).unwrap().children.push(5);
+        g.adj_mut_raw(1).unwrap().parents.clear();
+        g.adj_mut_raw(1).unwrap().children.clear();
+        assert!(g.parents(1).is_empty());
+        assert!(g.children(1).is_empty());
+
+        // `set_id` (the `compact_ids` renumbering hook) still rewrites the
+        // payload id — checked on a standalone payload, as before chantier A2.
+        let mut n: PayloadNode<u32, u32> = PayloadNode::new(1, 10u32);
+        n.set_id(9);
+        assert_eq!(n.id(), 9);
+        assert_eq!(n.id, 9);
+    }
+
+    #[test]
+    fn date_node_and_label_hash_keep_documented_defaults() {
+        let a: PayloadNode<u8> = PayloadNode::new(1, 1u8);
+        let b: PayloadNode<u8> = PayloadNode::new(1, 2u8);
+        // a generic payload is never a date node
+        assert!(!a.is_date_node());
+        // structure-only hashing: the payload does not participate, so two
+        // nodes with the same id but different payloads hash identically
+        let hash_of = |n: &PayloadNode<u8>| {
+            let mut h = DefaultHasher::new();
+            n.label_hash(&mut h);
+            h.finish()
+        };
+        assert_eq!(hash_of(&a), hash_of(&b));
+    }
+
+    #[test]
+    fn graph_drives_adjacency_through_link_unlink() {
+        let mut g: Graph<Multitree, PayloadNode<String>> = Graph::new();
+        g.add_node(PayloadNode::new(1, "root".to_string()));
+        g.add_node(PayloadNode::new(2, "a".to_string()));
+        g.add_node(PayloadNode::new(3, "b".to_string()));
+        g.link(1, 2).unwrap();
+        g.link(1, 3).unwrap();
+
+        assert_eq!(g.children(1), &[2, 3]);
+        assert!(!g.children(1).is_empty()); // not a leaf
+        assert_eq!(g.parents(2), &[1]);
+        assert!(!g.parents(2).is_empty()); // not a root
+
+        g.unlink(1, 3).unwrap();
+        assert_eq!(g.parents(3), &[] as &[i64]);
+        assert_eq!(g.children(1), &[2]);
+        assert!(g.parents(3).is_empty()); // root again
+    }
+
+    #[cfg(not(feature = "unchecked"))]
+    #[test]
+    fn multitree_still_rejects_diamonds_with_payload_node() {
+        let mut g: Graph<Multitree, PayloadNode<String>> = Graph::new();
+        for id in 1..=3 {
+            g.add_node(PayloadNode::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(1, 3).unwrap();
+        // 2 -> 3 would give two paths from 1 to 3: diamond, rejected
+        assert!(matches!(g.link(2, 3), Err(LinkError::Diamond)));
+        assert_eq!(g.parents(3), &[1]);
+    }
+
+    #[test]
+    fn compact_ids_renumbers_through_set_id() {
+        let mut g: Graph<Dag, PayloadNode<u32>, ()> = Graph::new();
+        g.add_node(PayloadNode::new(10, 100u32));
+        g.add_node(PayloadNode::new(20, 200u32));
+        g.link(10, 20).unwrap();
+
+        let map = g.compact_ids();
+        assert_eq!(map[&10], 0);
+        assert_eq!(map[&20], 1);
+        assert_eq!(g.get(0).unwrap().id, 0);
+        assert_eq!(g.get(0).unwrap().payload(), &100);
+        assert_eq!(g.parents(1), &[0]);
+        assert_eq!(g.children(0), &[1]);
+    }
+}
