@@ -1,7 +1,7 @@
 # mirt-core Roadmap
 
-Project roadmap. Last updated: 2026-12-26
-(state: v0.17.0 of 2026-12-25 + MR 1–4 merged, Unreleased).
+Project roadmap. Last updated: 2026-12-31
+(state: v0.18.0 of 2026-12-31).
 
 🇫🇷 [Version française](roadmap.fr.md)
 
@@ -31,13 +31,14 @@ Project roadmap. Last updated: 2026-12-26
 | v0.15.0 | 2026-12-21 | **Whole-graph validation, declarative builder, atomic transactions** — integration plan from the Radiate analysis (PR #20–#23): `validate_global()` + `GlobalConstraints` + structured `ValidationError` with witnesses (PR #21), `GraphBuilder` fail-closed batch construction with op-indexed errors, references before declaration (PR #22), `Graph::transaction()` clone-on-write MVP + `duplicate_subtree`/`meld` migrations + `try_compact_ids()` strict variant (PR #23); phase-0 closure characterization, dormant-closure decision, deterministic cycle witnesses (PR #20); baselines documented in `docs/benchmarks.md` (+fr) |
 | v0.16.0 | 2026-12-21 | **IP network analysis demo + graph analysis functions** — CIDR prefix-tree demo `examples/cidr_lpm.rs` + data helpers (`FromStr`, subnet anatomy, `subnets()`, `summarize()`) (PR #30–#32, #35), **betweenness centrality** (Brandes O(V·E), module `centrality`, PR #34/#35), **modularity score** (module `community`, PR #35), library-comparison « remaining gaps » section in roadmaps (PR #33) |
 | v0.17.0 | 2026-12-25 | **jgrapht-rs-inspired plan phases 1–5 + import router** — `centrality` module (closeness/harmonic/degree, #38), `structure` module (k-core, clustering, transitivity, #39), community detection (label propagation + Louvain, #40), enumeration & transformations (`count_paths`, `all_topological_sorts`, `is_antichain`, `contract_nodes`, `union`, #41), readers (node-link JSON PR #50, GraphML PR #53, #42), Dilworth pair `max_antichain`/`min_chain_cover` (PR #54), `intersection`/`difference` (PR #55), constraint classifier + auto-dispatched readers + fully routed imports to petgraph (PR #56/#57, **closes #7**), petgraph-compat visitor traits (PR #43/#44); **`time` opt-in behind `dates` feature — BREAKING, default tree 21→17 crates** (PR #52); TUI glyph rendering ab_glyph→skrifa, RUSTSEC-2026-0192 resolved (PR #59, closes #4); cargo-deny strict allow-list + criterion pin documented (PR #58, closes #3/#5) |
+| v0.18.0 | 2026-12-31 | **Exact canonical form + WL fingerprint rename (BREAKING)** — `CanonicalForm` / `canonical_form*` / `canonical_hash*` (returning `Result`) via individualization-refinement with isomorphism-invariant reductions (weakly-connected-component decomposition, smallest target cell, proven transposition pruning), work-based budget (`DEFAULT_CANONICAL_WORK_LIMIT`) + 2048-node cap (`MAX_CANONICAL_NODES`) — PR #173; `canonical_hash*` renamed `wl_fingerprint*` (PR #173, supersedes doc-only #172); atomic `Graph::update_payload` + `PayloadUpdateError`, `get_mut` deprecated (PR #161); `Graph::deserialize_validated` (PR #171); A4 `model.rs` split into `src/model/` (PR #168); 51-bench criterion series + baseline (PR #169/#170); import/validation hardening (PR #140/#144), centrality dangling-ids fix (PR #145), independent math oracles (PR #142), claims-verification docs pass (PR #153), bidirectional-WL fingerprint (PR #147) |
 
 Dates above are local publication dates (CET, UTC+1) — crates.io displays UTC
 dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
 
 ## Planned Next Steps 📋
 
-### Short term (v0.17.x)
+### Short term (v0.18.x)
 - [x] **Chantier A3 — payload API preserving the closure** (vault note 126,
       arbitrated 2026-12-30): `update_payload` public API replacing the
       low-level `get_mut` (payload edits must not invalidate the incremental
@@ -62,8 +63,8 @@ dates, which shift versions published around midnight (e.g. v0.3.0, v0.6.0).
       non-breaking (`#[deprecated(since = "0.18.0")]`); intra-run benchmark
       (edit + `validate_new_link`, two identical n=600 graphs, same session):
       **385.65 µs → 42.38 µs, ~9.1× faster (−89 %)** for the
-      closure-preserving API. **Hardening in progress on the local
-      `agent/fix-update-payload-atomic` branch (no PR yet):** candidate-based
+      closure-preserving API. **Hardening delivered in PR #161** (merged
+      2026-12-31): candidate-based
       atomic identity/global validation with strict rollback and
       `PayloadUpdateError`; fresh built-in fast path, full validation for
       stale closures and external constraints. Updated intra-run benchmark:

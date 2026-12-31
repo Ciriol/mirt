@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+
+### Changed
+
+### Fixed
+
+## [0.18.0] — 2026-12-31
+
+### Added
 - *(model)* `Graph::deserialize_validated(deserializer)` — backward-compatible,
   opt-in deserialization helper for `C: GlobalConstraints`. It reuses the
   existing serde v2 per-node/per-link reconstruction, then runs
@@ -185,6 +193,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   variant (cross-variant incomparable). Deep time uses years before 1950
   (BP/ka/Ma), outside `time::Date` (±9999 years). No existing behavior
   change; 10 unit tests.
+
+- *(ci)* **testwash anti test-washing guard** (PR #127, testwash v0.21.0
+  pinned by SHA + `verify-provenance`): CI job on every PR diff, batch-kit
+  `TESTWASH` guard and prek hook; blocks weakened/skipped/removed tests and
+  CI tampering. Reviewed migrations are recorded append-only in the
+  `.testwash-baseline.json` ratchet (any *new* weakening stays blocked).
+- *(ci)* **Repo tooling & secrets hardening** — prek hook standard
+  (replacing lefthook), betterleaks secret scanning in CI/pre-commit,
+  sops-encrypted API keys in batch `load_api_key` (parsed, not sourced),
+  batch-kit hardening: multi-agent isolation guards, global exit codes,
+  key-leak scan, offline replay guide + `doctor`.
+- *(examples)* **Real-use-case demos** — `examples/ga_lineage.rs`
+  (genetic-algorithm lineage as a `Dag`, PR #106) and
+  `examples/loop_export.rs` (independent loops toward a cluster, PR #107),
+  with cross-review.
 
 ### Changed
 - *(model)* **BREAKING (pre-1.0): complete canonical forms and explicit WL
@@ -1002,6 +1025,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   invariant oracle « adding dangling ids must not change any centrality »
   on seeded random DAGs.
 
+- *(model)* **Non-breaking refactor — `model.rs` split into `src/model/`**
+  (chantier A4, PR #155–#168): types, graph, closure, queries, algos,
+  hashing, serde and regression tests moved into module files; the public
+  API is unchanged (reexports preserved), MSRV 1.89 intact.
+
 ### Documentation
 - *(docs)* **Clarified the WL fingerprint contract** (PR #172, names
   updated by this PR): `wl_fingerprint` and `wl_fingerprint_fast` are not
@@ -1710,6 +1738,7 @@ needs `Graph<Multitree>`.
 - `model.rs` + 16 functions + `random.rs` + `date.rs` + `sort.rs`.
 - First crates.io publication.
 
+[0.18.0]: https://github.com/Ciriol/mirt/releases/tag/v0.18.0
 [0.12.0]: https://github.com/Ciriol/mirt/releases/tag/v0.12.0
 [0.11.1]: https://github.com/Ciriol/mirt/releases/tag/v0.11.1
 [0.11.0]: https://github.com/Ciriol/mirt/releases/tag/v0.11.0
