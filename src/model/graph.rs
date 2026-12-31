@@ -140,6 +140,21 @@ impl<C: Constraints, N: NodeData<Ix> + PartialEq, E: PartialEq, Ix: IndexType> E
 {
 }
 
+#[cfg(test)]
+impl<C: Constraints, N: NodeData<Ix> + PartialEq, E: PartialEq, Ix: IndexType> Graph<C, N, E, Ix> {
+    /// Test helper: full state equality, including the incremental closure
+    /// maps and flag — comparing only nodes/weights would not catch a
+    /// closure desynchronization. Used by the transaction atomicity tests.
+    pub(crate) fn state_eq(&self, other: &Self) -> bool {
+        self.nodes == other.nodes
+            && self.adj == other.adj // chantier A2 (note 126): adjacency compared too
+            && self.weights == other.weights
+            && self.desc == other.desc
+            && self.anc == other.anc
+            && self.closure_valid == other.closure_valid
+    }
+}
+
 impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Default for Graph<C, N, E, Ix> {
     fn default() -> Self {
         Graph {
@@ -490,5 +505,194 @@ impl<C: Constraints, N: NodeData<Ix>, E, Ix: IndexType> Graph<C, N, E, Ix> {
             return Err(err);
         }
         Ok(self.compact_ids())
+    }
+}
+
+#[cfg(all(test, feature = "unchecked"))]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod unchecked_tests {
+    use super::super::*;
+    use super::*;
+
+    #[test]
+    fn unchecked_allows_diamond() {
+        // With `unchecked`, diamond detection is skipped
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "root"));
+        g.add_node(Node::new(2, "a"));
+        g.add_node(Node::new(3, "b"));
+        g.add_node(Node::new(4, "leaf"));
+        g.link(1, 2).unwrap();
+        g.link(1, 3).unwrap();
+        g.link(2, 4).unwrap();
+        // This would be rejected without `unchecked` (diamond in strict multitree)
+        g.link(3, 4).unwrap();
+        // Verify the diamond exists
+        assert!(g.has_diamond());
+    }
+
+    #[test]
+    fn unchecked_still_checks_node_existence() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        // Node 99 doesn't exist — should still error
+        assert!(g.link(1, 99).is_err());
+        assert!(g.link(99, 1).is_err());
+    }
+
+    #[test]
+    fn unchecked_still_checks_self_loop() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        assert!(g.link(1, 1).is_err());
+    }
+
+    #[test]
+    fn unchecked_still_checks_duplicate() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "a"));
+        g.add_node(Node::new(2, "b"));
+        g.link(1, 2).unwrap();
+        // Duplicate link should still error
+        assert!(g.link(1, 2).is_err());
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod try_compact_ids_tests {
+    //! Unit tests for `try_compact_ids` (phase 3): the orphan-weight case is
+    //! not constructible through the public API (weights are private and
+    //! JSON cannot carry tuple keys), hence struct literals here, like the
+    //! hardening tests.
+    use super::super::*;
+    use super::*;
+    use crate::constraints::Dag;
+
+    /// Chantier A2 (note 126): fixture helper returns `(payload, adjacency)`;
+    /// `graph` splits the map into the private `nodes`/`adj` fields.
+    fn node(id: i64, parents: Vec<i64>, children: Vec<i64>) -> (Node, Adj<i64>) {
+        (Node::new(id, format!("n{id}")), Adj { parents, children })
+    }
+
+    fn graph(
+        nodes: HashMap<i64, (Node, Adj<i64>)>,
+        weights: HashMap<(i64, i64), f64>,
+    ) -> Graph<Dag, Node, f64> {
+        let mut adj = HashMap::new();
+        let nodes = nodes
+            .into_iter()
+            .map(|(k, (n, a))| {
+                adj.insert(k, a);
+                (k, n)
+            })
+            .collect();
+        Graph {
+            nodes,
+            adj,
+            weights,
+            desc: HashMap::new(),
+            anc: HashMap::new(),
+            closure_valid: false,
+            _constraints: PhantomData,
+        }
+    }
+
+    #[test]
+    fn strict_refuses_orphan_weight_with_unknown_endpoint() {
+        // Weight (1, 99): endpoint 99 unknown — compact_ids would drop it.
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2]));
+        nodes.insert(2, node(2, vec![1], vec![]));
+        let mut weights = HashMap::new();
+        weights.insert((1, 2), 1.0);
+        weights.insert((1, 99), 2.0);
+        let mut g = graph(nodes, weights);
+        assert!(matches!(
+            g.try_compact_ids(),
+            Err(ValidationError::OrphanWeight { from: 1, to: 99 })
+        ));
+        // Strict refusal left the graph untouched.
+        assert_eq!(g.weights().len(), 2);
+        // The plain variant still drops it silently (documented behavior).
+        let mut h = g.clone();
+        let _ = h.compact_ids();
+        assert_eq!(h.weights().len(), 1);
+        assert!(h.edge_weight(0, 1).is_some());
+    }
+
+    #[test]
+    fn strict_refuses_dangling_reference() {
+        let mut nodes = HashMap::new();
+        nodes.insert(1, node(1, vec![], vec![2, 99]));
+        nodes.insert(2, node(2, vec![1], vec![]));
+        let mut g = graph(nodes, HashMap::new());
+        assert!(matches!(
+            g.try_compact_ids(),
+            Err(ValidationError::DanglingLink { from: 1, to: 99 })
+        ));
+    }
+
+    #[test]
+    fn strict_matches_plain_on_coherent_graph() {
+        let mut nodes = HashMap::new();
+        nodes.insert(10, node(10, vec![], vec![20]));
+        nodes.insert(20, node(20, vec![10], vec![30]));
+        nodes.insert(30, node(30, vec![20], vec![]));
+        let mut weights = HashMap::new();
+        weights.insert((10, 20), 1.5);
+        weights.insert((20, 30), 2.5);
+        let mut g = graph(nodes, weights);
+        let mut h = g.clone();
+        let map_strict = g.try_compact_ids().unwrap();
+        let map_plain = h.compact_ids();
+        assert_eq!(map_strict, map_plain);
+        assert!(g.state_eq(&h));
+        assert_eq!(g.edge_weight(0, 1), Some(&1.5));
+        assert_eq!(g.edge_weight(1, 2), Some(&2.5));
+    }
+
+    /// Chain 1 -> 2 -> ... -> n built through the public API.
+    fn chain(n: i64) -> Graph<Dag> {
+        let mut g: Graph<Dag> = Graph::new();
+        for id in 1..=n {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        for id in 1..n {
+            g.link(id, id + 1).unwrap();
+        }
+        g
+    }
+
+    /// Moved from tests/transaction.rs (chantier A2, arbitrage #5): the
+    /// dangling-reference fixture needs the crate-internal raw adjacency
+    /// bypass `adj_mut_raw`.
+    #[test]
+    fn try_compact_ids_refuses_incoherent_input_and_matches_compact_ids_otherwise() {
+        // Coherent graph: identical behaviour to compact_ids.
+        let mut g = chain(3);
+        g.remove_node(2).unwrap(); // holes: ids 1, 3
+        let mut h = g.clone();
+        let map_strict = g.try_compact_ids().unwrap();
+        let map_plain = h.compact_ids();
+        assert_eq!(map_strict, map_plain);
+        assert_eq!(g.nodes(), h.nodes());
+        assert_eq!(g.all_ids(), vec![0, 1]);
+
+        // Dangling reference (raw adjacency bypass): strict refuses with a
+        // structured error; the plain variant still drops silently
+        // (documented behavior).
+        let mut g = chain(2);
+        g.adj_mut_raw(1).unwrap().children.push(99);
+        assert!(matches!(
+            g.try_compact_ids(),
+            Err(ValidationError::DanglingLink { from: 1, to: 99 })
+        ));
+        let mut h = chain(2);
+        h.adj_mut_raw(1).unwrap().children.push(99);
+        let _ = h.compact_ids();
+        assert!(!h.has_child(0, 99));
+        // The strict refusal left the graph untouched.
+        assert!(g.has_child(1, 99));
     }
 }

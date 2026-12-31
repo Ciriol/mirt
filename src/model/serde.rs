@@ -364,3 +364,115 @@ impl fmt::Write for JsonStrEsc<'_> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod lot_c_tests {
+    //! Regression tests for code-scanning audit lot C (alerts #4, #6).
+    use super::super::*;
+    use super::*;
+    use crate::constraints::Dag;
+
+    /// Alert #4: a payload whose Debug output contains XML markup must not
+    /// inject elements into the GraphML export.
+    #[test]
+    fn to_graphml_escapes_xml_entities() {
+        let mut g: Graph = Graph::new();
+        g.add_node(Node::new(1, "\"><script>alert(1)</script>&"));
+        g.add_node(Node::new(2, "plain"));
+        g.link(1, 2).unwrap();
+
+        let xml = g.to_graphml();
+        assert!(xml.contains("&lt;script&gt;"), "xml: {xml}");
+        assert!(xml.contains("&amp;"), "xml: {xml}");
+        assert!(!xml.contains("<script>"), "xml: {xml}");
+        assert!(!xml.contains("</script>"), "xml: {xml}");
+        // the plain node and the edge are still exported
+        assert!(xml.contains("<node id=\"2\">"));
+        assert!(xml.contains("<edge source=\"1\" target=\"2\"/>"));
+    }
+
+    /// Direct coverage of every escaping arm of the `fmt::Write` adapters used
+    /// by `to_graphml` / `to_node_link_json` (the GraphML export only feeds
+    /// integer ids to `XmlAttrEsc`, so its special-char arms are not
+    /// reachable through the public API — `IndexType` is not sealed, a custom
+    /// `Display` could emit them).
+    #[test]
+    fn escape_adapters_cover_all_arms() {
+        use std::fmt::Write as _;
+
+        let mut s = String::new();
+        write!(XmlContentEsc(&mut s), "a&b<c>d\"e").unwrap();
+        assert_eq!(s, "a&amp;b&lt;c&gt;d\"e");
+
+        let mut s = String::new();
+        write!(XmlAttrEsc(&mut s), "a&b<c>d\"e").unwrap();
+        assert_eq!(s, "a&amp;b&lt;c&gt;d&quot;e");
+
+        let mut s = String::new();
+        write!(
+            JsonStrEsc(&mut s),
+            "q\" bs\\ nl\n cr\r tab\t u01\u{1} u1f\u{1f} end"
+        )
+        .unwrap();
+        assert_eq!(
+            s,
+            "q\\\" bs\\\\ nl\\n cr\\r tab\\t u01\\u0001 u1f\\u001f end"
+        );
+    }
+
+    /// Alert #6: on a general DAG, a transitive edge must be dropped while
+    /// essential edges are kept (reachability-based reduction).
+    #[test]
+    fn transitive_reduction_drops_transitive_edge_on_dag() {
+        let mut g: Graph<Dag> = Graph::new();
+        for id in 1..=4 {
+            g.add_node(Node::new(id, format!("n{id}")));
+        }
+        g.link(1, 2).unwrap();
+        g.link(1, 3).unwrap();
+        g.link(2, 4).unwrap();
+        g.link(3, 4).unwrap();
+        g.link(1, 4).unwrap(); // transitive: 1->2->4 and 1->3->4 exist
+
+        let tr = g.transitive_reduction();
+        assert!(!tr.has_child(1, 4), "transitive edge must be dropped");
+        assert!(tr.has_child(1, 2));
+        assert!(tr.has_child(1, 3));
+        assert!(tr.has_child(2, 4));
+        assert!(tr.has_child(3, 4));
+    }
+
+    /// Alert #6: stacked skip-edges make the number of paths between two
+    /// nodes exponential (Fibonacci). The old path-enumerating reduction
+    /// materialized all of them; the reachability-based one stays polynomial.
+    /// Chain v0..v30 with edges i->i+1 and i->i+2: exactly F(31) = 1 346 269
+    /// paths from v0 to v30 (paths follow the Fibonacci recurrence
+    /// p(n) = p(n-1) + p(n-2), so p(n) = F(n+1); the previous "~F(30) ~ 832k"
+    /// was off by one index — F(30) = 832 040). Oracle test:
+    /// `count_paths_skip_chain_matches_fibonacci_oracle` in tests/oracles.rs.
+    /// The old code would take seconds to minutes here.
+    #[test]
+    fn transitive_reduction_exponential_paths_terminates() {
+        const N: i64 = 30;
+        let mut g: Graph<Dag> = Graph::new();
+        for id in 0..=N {
+            g.add_node(Node::new(id, format!("v{id}")));
+        }
+        for i in 0..N {
+            g.link(i, i + 1).unwrap();
+            if i + 2 <= N {
+                g.link(i, i + 2).unwrap();
+            }
+        }
+
+        let tr = g.transitive_reduction();
+        // skip-edges are transitive (i->i+1->i+2), chain edges are essential
+        assert!(tr.has_child(0, 1));
+        assert!(!tr.has_child(0, 2), "skip edge must be dropped");
+        assert!(tr.has_child(N - 1, N));
+        assert!(!tr.has_child(N - 2, N));
+        // node set preserved
+        assert_eq!(tr.all_ids().len(), (N + 1) as usize);
+    }
+}
